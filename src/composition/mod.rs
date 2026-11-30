@@ -26,6 +26,7 @@ pub mod embed;
 pub mod fixtures;
 pub mod id_lister;
 pub mod prod;
+pub mod resource_end;
 pub mod status_sinks;
 
 use std::sync::Arc;
