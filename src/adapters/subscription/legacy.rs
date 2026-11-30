@@ -29,11 +29,12 @@
 //!   Subscribers see one notification per window regardless of producer
 //!   chatter; `resources/read` does the actual coalescing of bytes.
 
+use std::array;
 use std::collections::HashSet;
 use std::fmt;
 use std::sync::Arc;
 use std::sync::LazyLock;
-use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicU64, Ordering};
 
 use arc_swap::ArcSwap;
 
@@ -47,16 +48,17 @@ use rmcp::RoleServer;
 use rmcp::model::ResourceUpdatedNotificationParam;
 use tokio::sync::Notify;
 use tokio::task::JoinHandle;
-use tokio::time::{self, MissedTickBehavior, interval};
+use tokio::time::{self, Instant, MissedTickBehavior, interval};
 use tokio_util::sync::CancellationToken;
 use tracing::debug;
 
 use crate::adapters::capability::registry::CapabilityRegistry;
 use crate::adapters::config::internal::{
-    resolve_notify_debounce_ms, resolve_notify_flush_bytes, resolve_notify_force_flush_ms,
-    resolve_notify_keepalive_s,
+    resolve_notify_debounce_ms, resolve_notify_flush_bytes, resolve_notify_flush_now_min_ms,
+    resolve_notify_force_flush_ms, resolve_notify_keepalive_s,
 };
 use crate::adapters::notifier::rmcp_peer::PeerTable;
+use crate::adapters::subscription::flush_state::FlushState;
 
 /// Resource scheme handled by the subscription registry.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -75,6 +77,25 @@ pub enum ResourceKind {
     Serial,
     /// `rsync://<id>/progress` — ADR 0011 hybrid transport (v7.0).
     Rsync,
+}
+
+impl ResourceKind {
+    /// Number of resource kinds, i.e. the length of a per-kind array.
+    pub const COUNT: usize = 7;
+
+    /// Dense array index for this kind.
+    #[must_use]
+    pub const fn index(self) -> usize {
+        match self {
+            Self::Shell => 0,
+            Self::Command => 1,
+            Self::Transfer => 2,
+            Self::Session => 3,
+            Self::Forward => 4,
+            Self::Serial => 5,
+            Self::Rsync => 6,
+        }
+    }
 }
 
 /// Map the legacy module's [`ResourceKind`] onto the hexagonal port
@@ -143,19 +164,20 @@ pub struct SubscriptionRegistry {
     peer_progress: DashMap<PeerUriKey, Arc<PeerProgress>>,
     /// `(kind, resource_id)` -> running debouncer task.
     debounce_tasks: DashMap<ResourceKey, JoinHandle<()>>,
-    /// `(kind, resource_id)` -> sequence counter (allocate via
+    /// `kind[index()]` -> `resource_id` -> sequence counter (allocate via
     /// [`Self::next_seq`]).
-    sequence_counters: DashMap<ResourceKey, Arc<AtomicU64>>,
-    /// `(kind, resource_id)` -> wakeup notify shared with the debouncer.
-    wakers: DashMap<ResourceKey, Arc<Notify>>,
-    /// ADR 0006 Amendment 1 — `(kind, resource_id)` -> immediate-flush
-    /// notify. Fired by [`Self::record_bytes`] when the per-resource
-    /// byte counter crosses `SSH_NOTIFY_FLUSH_BYTES`.
-    flush_now: DashMap<ResourceKey, Arc<Notify>>,
-    /// ADR 0006 Amendment 1 — `(kind, resource_id)` ->
-    /// bytes-since-last-broadcast counter (`Relaxed` ordering — this
-    /// is a coalescing hint).
-    bytes_since_flush: DashMap<ResourceKey, Arc<AtomicUsize>>,
+    sequence_counters: [DashMap<String, Arc<AtomicU64>>; ResourceKind::COUNT],
+    /// `kind[index()]` -> `resource_id` -> wakeup notify shared with the
+    /// debouncer.
+    wakers: [DashMap<String, Arc<Notify>>; ResourceKind::COUNT],
+    /// ADR 0006 Amendment 1 — `kind[index()]` -> `resource_id` ->
+    /// immediate-flush notify. Fired by [`Self::record_bytes`] when the
+    /// per-resource byte counter crosses `SSH_NOTIFY_FLUSH_BYTES`.
+    flush_now: [DashMap<String, Arc<Notify>>; ResourceKind::COUNT],
+    /// ADR 0006 Amendment 1 — `kind[index()]` -> `resource_id` ->
+    /// bytes-since-last-broadcast gate (`Relaxed` counter — this is a
+    /// coalescing hint).
+    bytes_since_flush: [DashMap<String, Arc<FlushState>>; ResourceKind::COUNT],
     /// Cached byte-threshold (`SSH_NOTIFY_FLUSH_BYTES`). Resolved
     /// once at construction. `0` disables byte-threshold entirely.
     flush_bytes_threshold: usize,
@@ -176,10 +198,10 @@ impl SubscriptionRegistry {
             subscribers: DashMap::new(),
             peer_progress: DashMap::new(),
             debounce_tasks: DashMap::new(),
-            sequence_counters: DashMap::new(),
-            wakers: DashMap::new(),
-            flush_now: DashMap::new(),
-            bytes_since_flush: DashMap::new(),
+            sequence_counters: array::from_fn(|_| DashMap::new()),
+            wakers: array::from_fn(|_| DashMap::new()),
+            flush_now: array::from_fn(|_| DashMap::new()),
+            bytes_since_flush: array::from_fn(|_| DashMap::new()),
             flush_bytes_threshold: resolve_notify_flush_bytes(),
             byte_triggered_flushes: AtomicU64::new(0),
             forwarder: ArcSwap::from_pointee(None),
@@ -207,8 +229,8 @@ impl SubscriptionRegistry {
     /// `0` if [`Self::next_seq`] has never been called for it).
     #[must_use]
     pub fn current_seq(&self, kind: ResourceKind, id: &str) -> u64 {
-        self.sequence_counters
-            .get(&(kind, id.to_string()))
+        self.sequence_counters[kind.index()]
+            .get(id)
             .map_or(0, |entry| entry.load(Ordering::Relaxed))
     }
 
@@ -216,7 +238,8 @@ impl SubscriptionRegistry {
     /// debouncer (i.e. no subscribers). Idempotent: multiple `poke`s inside
     /// the debounce window collapse into a single notification.
     pub fn poke(&self, kind: ResourceKind, id: &str) {
-        if let Some(entry) = self.wakers.get(&(kind, id.to_string())) {
+        self.flush_state(kind, id).mark_dirty();
+        if let Some(entry) = self.wakers[kind.index()].get(id) {
             entry.notify_one();
         }
         // Forward to hexagonal registry so `sub_open` lanes also
@@ -369,6 +392,10 @@ impl SubscriptionRegistry {
 
     /// Decrement every peer cursor on `uri` by `bytes_dropped` (saturating).
     /// Call when the underlying ring buffer drops bytes from the head.
+    ///
+    /// The local walk runs first; the installed forwarder then mirrors the
+    /// compensation onto the hexagonal cursors so both indexes move
+    /// together.
     pub fn compensate_truncation(&self, uri: &str, bytes_dropped: u64) {
         if bytes_dropped == 0 {
             return;
@@ -381,18 +408,34 @@ impl SubscriptionRegistry {
                 progress.byte_cursor.store(next, Ordering::Relaxed);
             }
         }
+        let fwd = self.forwarder.load_full();
+        if let Some(forwarder) = fwd.as_ref() {
+            forwarder.forward_compensate_truncation(uri, bytes_dropped);
+        }
     }
 
     fn sequence_counter(&self, kind: ResourceKind, id: &str) -> Arc<AtomicU64> {
-        let key = (kind, id.to_string());
-        if let Some(entry) = self.sequence_counters.get(&key) {
+        let map = &self.sequence_counters[kind.index()];
+        if let Some(entry) = map.get(id) {
             return Arc::clone(entry.value());
         }
         let counter = Arc::new(AtomicU64::new(0));
-        let inserted = self
-            .sequence_counters
-            .entry(key)
+        let inserted = map
+            .entry(id.to_string())
             .or_insert_with(|| Arc::clone(&counter));
+        Arc::clone(inserted.value())
+    }
+
+    /// Get-or-create the pending-work gate of `(kind, id)`.
+    fn flush_state(&self, kind: ResourceKind, id: &str) -> Arc<FlushState> {
+        let map = &self.bytes_since_flush[kind.index()];
+        if let Some(entry) = map.get(id) {
+            return Arc::clone(entry.value());
+        }
+        let state = Arc::new(FlushState::new());
+        let inserted = map
+            .entry(id.to_string())
+            .or_insert_with(|| Arc::clone(&state));
         Arc::clone(inserted.value())
     }
 
@@ -403,23 +446,26 @@ impl SubscriptionRegistry {
         }
         let waker = Arc::new(Notify::new());
         let flush_now = Arc::new(Notify::new());
-        let bytes_counter = Arc::new(AtomicUsize::new(0));
-        self.wakers.insert(key.clone(), Arc::clone(&waker));
-        self.flush_now.insert(key.clone(), Arc::clone(&flush_now));
-        self.bytes_since_flush
-            .insert(key.clone(), Arc::clone(&bytes_counter));
+        let state = self.flush_state(kind, resource_id);
+        self.wakers[kind.index()].insert(resource_id.to_string(), Arc::clone(&waker));
+        self.flush_now[kind.index()].insert(resource_id.to_string(), Arc::clone(&flush_now));
         let uri = format_uri(kind, resource_id);
-        let debounce_ms = resolve_notify_debounce_ms();
-        let force_flush_ms = resolve_notify_force_flush_ms();
-        let keepalive_s = resolve_notify_keepalive_s();
-        let task = tokio::spawn(debouncer_task(
-            uri,
+        let debounce = Duration::from_millis(resolve_notify_debounce_ms());
+        let force_flush = Duration::from_millis(resolve_notify_force_flush_ms());
+        let keepalive = Duration::from_secs(resolve_notify_keepalive_s());
+        let cooldown = Duration::from_millis(resolve_notify_flush_now_min_ms());
+        let channels = DebouncerChannels {
             waker,
             flush_now,
-            bytes_counter,
-            debounce_ms,
-            force_flush_ms,
-            keepalive_s,
+            state,
+        };
+        let task = tokio::spawn(debouncer_task(
+            uri,
+            channels,
+            debounce,
+            force_flush,
+            keepalive,
+            cooldown,
         ));
         self.debounce_tasks.insert(key, task);
     }
@@ -429,9 +475,54 @@ impl SubscriptionRegistry {
         if let Some((_, handle)) = self.debounce_tasks.remove(&key) {
             handle.abort();
         }
-        self.wakers.remove(&key);
-        self.flush_now.remove(&key);
-        self.bytes_since_flush.remove(&key);
+        self.wakers[kind.index()].remove(resource_id);
+        self.flush_now[kind.index()].remove(resource_id);
+        self.bytes_since_flush[kind.index()].remove(resource_id);
+    }
+
+    /// End the terminal resource `(kind, id)` on the legacy side.
+    ///
+    /// Forwards to the hexagonal registry first so its final window and
+    /// lane close run, then drops every local peer subscription on the
+    /// URI, stops the local debouncer and removes the local per-resource
+    /// state. Idempotent.
+    pub fn end_resource(&self, kind: ResourceKind, id: &str) {
+        let fwd = self.forwarder.load_full();
+        if let Some(forwarder) = fwd.as_ref() {
+            forwarder.forward_resource_end(legacy_kind_to_port(kind), id);
+        }
+        let uri = format_uri(kind, id);
+        let peers: Vec<String> = self.subscribers.get(&uri).map_or_else(Vec::new, |entry| {
+            let mut peers: Vec<String> = entry
+                .value()
+                .iter()
+                .map(|subscriber| subscriber.peer_id.clone())
+                .collect();
+            peers.sort();
+            peers.dedup();
+            peers
+        });
+        for peer in peers {
+            self.unsubscribe(&peer, &uri);
+        }
+        self.stop_debouncer(kind, id);
+        self.bytes_since_flush[kind.index()].remove(id);
+        self.sequence_counters[kind.index()].remove(id);
+        self.peer_progress.retain(|key, _| key.1 != uri);
+    }
+
+    /// Peer-GC tick body: prune closed legacy peers, then ask the
+    /// installed forwarder to prune the hexagonal registry and close the
+    /// lanes of its closed peers. Returns the total number of peers
+    /// dropped.
+    fn gc_via_forwarder(&self) -> usize {
+        let dropped = self.gc_closed_peers();
+        let fwd = self.forwarder.load_full();
+        let lanes = fwd
+            .as_ref()
+            .as_ref()
+            .map_or(0, |forwarder| forwarder.forward_gc_closed_lanes());
+        dropped.saturating_add(lanes)
     }
 
     /// ADR 0006 Amendment 1 — record `bytes_added` newly produced
@@ -466,23 +557,18 @@ impl SubscriptionRegistry {
     /// Shared byte-counter pipeline used by both [`Self::record_bytes`]
     /// and [`Self::record_bytes_with_tail`].
     fn maybe_flush_local_counter(&self, kind: ResourceKind, id: &str, bytes_added: usize) {
-        if self.flush_bytes_threshold == 0 || bytes_added == 0 {
+        if bytes_added == 0 {
             return;
         }
-        let key: ResourceKey = (kind, id.to_string());
-        if !self.bytes_since_flush.contains_key(&key) {
+        let state = self.flush_state(kind, id);
+        let prev = state.add(bytes_added);
+        if self.flush_bytes_threshold == 0 {
             return;
         }
-        let Some(counter_entry) = self.bytes_since_flush.get(&key) else {
-            return;
-        };
-        let counter = Arc::clone(counter_entry.value());
-        drop(counter_entry);
-        let prev = counter.fetch_add(bytes_added, Ordering::Relaxed);
         let new = prev.saturating_add(bytes_added);
         if prev < self.flush_bytes_threshold
             && new >= self.flush_bytes_threshold
-            && let Some(notify) = self.flush_now.get(&key)
+            && let Some(notify) = self.flush_now[kind.index()].get(id)
         {
             notify.notify_one();
         }
@@ -500,6 +586,12 @@ impl SubscriptionRegistry {
     #[must_use]
     pub const fn flush_bytes_threshold(&self) -> usize {
         self.flush_bytes_threshold
+    }
+
+    /// Override the cached byte-threshold of a freshly built registry.
+    #[cfg(test)]
+    pub(crate) const fn set_flush_bytes_threshold(&mut self, threshold: usize) {
+        self.flush_bytes_threshold = threshold;
     }
 }
 
@@ -553,51 +645,156 @@ pub fn parse_uri(uri: &str) -> Option<(ResourceKind, String)> {
 pub static SUBSCRIPTION_REGISTRY: LazyLock<SubscriptionRegistry> =
     LazyLock::new(SubscriptionRegistry::new);
 
-async fn legacy_broadcast_and_reset(uri: &str, bytes_counter: &AtomicUsize) {
-    bytes_counter.store(0, Ordering::Relaxed);
-    broadcast_resource_updated(uri).await;
+/// Wakeup and pending-window handles of one debouncer task.
+struct DebouncerChannels {
+    waker: Arc<Notify>,
+    flush_now: Arc<Notify>,
+    state: Arc<FlushState>,
 }
+
+impl DebouncerChannels {
+    /// Take the pending window, or `None` when the resource is clean.
+    fn take(&self) -> Option<usize> {
+        let (dirty, bytes) = self.state.take();
+        (dirty || bytes > 0).then_some(bytes)
+    }
+}
+
+/// Sleep out the remainder of `cooldown` since the previous broadcast and
+/// stamp the new one. A `None` clock broadcasts at once.
+async fn pace(last_broadcast: &mut Option<Instant>, cooldown: Duration) {
+    if let Some(previous) = *last_broadcast {
+        let elapsed = previous.elapsed();
+        if elapsed < cooldown {
+            time::sleep(cooldown.saturating_sub(elapsed)).await;
+        }
+    }
+    *last_broadcast = Some(Instant::now());
+}
+
+/// Serve a threshold crossing: broadcast the window at once unless the
+/// cooldown still runs, and fold in whatever arrived meanwhile.
+async fn serve_flush_now(
+    uri: &str,
+    channels: &DebouncerChannels,
+    last_broadcast: &mut Option<Instant>,
+    cooldown: Duration,
+) {
+    let Some(bytes) = channels.take() else {
+        return;
+    };
+    pace(last_broadcast, cooldown).await;
+    let extra = channels.state.take().1;
+    SUBSCRIPTION_REGISTRY
+        .byte_triggered_flushes
+        .fetch_add(1, Ordering::Relaxed);
+    broadcast_resource_updated(uri, bytes.saturating_add(extra)).await;
+}
+
+/// Serve a producer wakeup after the debounce sleep; a crossing inside the
+/// sleep shortens it and counts as a byte-triggered flush.
+async fn serve_waker(
+    uri: &str,
+    channels: &DebouncerChannels,
+    last_broadcast: &mut Option<Instant>,
+    debounce: Duration,
+    cooldown: Duration,
+) {
+    let sleep = time::sleep(debounce);
+    tokio::pin!(sleep);
+    let via_flush = tokio::select! {
+        biased;
+        () = channels.flush_now.notified() => true,
+        () = &mut sleep => false,
+    };
+    let Some(bytes) = channels.take() else {
+        return;
+    };
+    pace(last_broadcast, cooldown).await;
+    let extra = channels.state.take().1;
+    if via_flush {
+        SUBSCRIPTION_REGISTRY
+            .byte_triggered_flushes
+            .fetch_add(1, Ordering::Relaxed);
+    }
+    broadcast_resource_updated(uri, bytes.saturating_add(extra)).await;
+}
+
+/// Serve the force-flush tick: silent on a clean resource.
+async fn serve_force_flush(
+    uri: &str,
+    channels: &DebouncerChannels,
+    last_broadcast: &mut Option<Instant>,
+) {
+    let Some(bytes) = channels.take() else {
+        return;
+    };
+    broadcast_resource_updated(uri, bytes).await;
+    *last_broadcast = Some(Instant::now());
+}
+
+/// Serve the keepalive tick: always broadcast, pending window or not.
+async fn serve_keepalive(
+    uri: &str,
+    channels: &DebouncerChannels,
+    last_broadcast: &mut Option<Instant>,
+) {
+    let (_, bytes) = channels.state.take();
+    broadcast_resource_updated(uri, bytes).await;
+    *last_broadcast = Some(Instant::now());
+}
+
+/// Per-URI broadcast observation for the unit tests. Off in production so
+/// the hot path keeps no extra map.
+#[cfg(test)]
+static DELIVERIES: LazyLock<DashMap<String, (usize, usize)>> = LazyLock::new(DashMap::new);
+
+#[cfg(test)]
+fn record_delivery(uri: &str, bytes_added: usize) {
+    let mut entry = DELIVERIES.entry(uri.to_string()).or_default();
+    entry.0 += 1;
+    entry.1 = bytes_added;
+}
+
+#[cfg(not(test))]
+const fn record_delivery(_uri: &str, _bytes_added: usize) {}
 
 async fn debouncer_task(
     uri: String,
-    waker: Arc<Notify>,
-    flush_now: Arc<Notify>,
-    bytes_counter: Arc<AtomicUsize>,
-    debounce_ms: u64,
-    force_flush_ms: u64,
-    keepalive_s: u64,
+    channels: DebouncerChannels,
+    debounce: Duration,
+    force_flush: Duration,
+    keepalive: Duration,
+    cooldown: Duration,
 ) {
-    let mut keepalive_tick = interval(Duration::from_secs(keepalive_s));
+    let mut keepalive_tick = interval(keepalive);
     keepalive_tick.set_missed_tick_behavior(MissedTickBehavior::Skip);
     keepalive_tick.tick().await; // initial tick fires immediately — drain.
-    let mut force_flush_tick = interval(Duration::from_millis(force_flush_ms));
+    let mut force_flush_tick = interval(force_flush);
     force_flush_tick.set_missed_tick_behavior(MissedTickBehavior::Skip);
     force_flush_tick.tick().await;
-    let debounce = Duration::from_millis(debounce_ms);
+    let mut last_broadcast: Option<Instant> = None;
     loop {
         tokio::select! {
             biased;
-            () = flush_now.notified() => {
-                SUBSCRIPTION_REGISTRY
-                    .byte_triggered_flushes
-                    .fetch_add(1, Ordering::Relaxed);
-                legacy_broadcast_and_reset(&uri, &bytes_counter).await;
+            () = channels.flush_now.notified() => {
+                serve_flush_now(&uri, &channels, &mut last_broadcast, cooldown).await;
             }
-            () = waker.notified() => {
-                time::sleep(debounce).await;
-                legacy_broadcast_and_reset(&uri, &bytes_counter).await;
+            () = channels.waker.notified() => {
+                serve_waker(&uri, &channels, &mut last_broadcast, debounce, cooldown).await;
             }
             _ = force_flush_tick.tick() => {
-                legacy_broadcast_and_reset(&uri, &bytes_counter).await;
+                serve_force_flush(&uri, &channels, &mut last_broadcast).await;
             }
             _ = keepalive_tick.tick() => {
-                legacy_broadcast_and_reset(&uri, &bytes_counter).await;
+                serve_keepalive(&uri, &channels, &mut last_broadcast).await;
             }
         }
     }
 }
 
-async fn broadcast_resource_updated(uri: &str) {
+async fn broadcast_resource_updated(uri: &str, bytes_added: usize) {
+    record_delivery(uri, bytes_added);
     let subs = SUBSCRIPTION_REGISTRY.snapshot_subscribers(uri);
     if subs.is_empty() {
         return;
@@ -661,7 +858,7 @@ pub fn spawn_peer_gc(
 /// Single peer-GC tick. Extracted from [`spawn_peer_gc`] to keep the
 /// loop body under the crate-wide method-length budget.
 fn run_peer_gc_tick(peer_table: Option<&PeerTable>, capabilities: Option<&CapabilityRegistry>) {
-    let dropped = SUBSCRIPTION_REGISTRY.gc_closed_peers();
+    let dropped = SUBSCRIPTION_REGISTRY.gc_via_forwarder();
     let table_dropped = peer_table.map_or(0, |table| {
         table.gc_closed_peers_with(|id| {
             if let Some(reg) = capabilities {
@@ -676,6 +873,10 @@ fn run_peer_gc_tick(peer_table: Option<&PeerTable>, capabilities: Option<&Capabi
 
 #[cfg(test)]
 #[allow(clippy::unwrap_used, reason = "tests use unwrap for brevity")]
+#[allow(
+    unsafe_code,
+    reason = "Rust 2024 requires unsafe for env::set_var; tests serialize via ENV_TEST_MUTEX"
+)]
 mod tests {
     use super::*;
 
@@ -902,8 +1103,477 @@ mod tests {
             // Should not panic and should not allocate a waker.
             reg.poke(ResourceKind::Forward, "id");
             // Confirm: still no waker registered for that key.
-            let key = (ResourceKind::Forward, "id".to_string());
-            assert!(reg.wakers.get(&key).is_none());
+            assert!(
+                reg.wakers[ResourceKind::Forward.index()]
+                    .get("id")
+                    .is_none()
+            );
+        }
+    }
+
+    /// Dirty-gate, cooldown and keepalive acceptance tests.
+    mod pacing {
+        use std::sync::Arc;
+        use std::time::Duration;
+
+        use tokio::sync::Notify;
+
+        use super::*;
+        use crate::adapters::subscription::flush_state::FlushState;
+
+        fn spawn(
+            reg: &SubscriptionRegistry,
+            id: &str,
+            cfg: (u64, u64, u64, u64),
+        ) -> Arc<FlushState> {
+            let (debounce_ms, force_flush_ms, keepalive_s, cooldown_ms) = cfg;
+            let state = Arc::new(FlushState::new());
+            let waker = Arc::new(Notify::new());
+            let flush_now = Arc::new(Notify::new());
+            reg.wakers[ResourceKind::Shell.index()].insert(id.to_string(), Arc::clone(&waker));
+            reg.flush_now[ResourceKind::Shell.index()]
+                .insert(id.to_string(), Arc::clone(&flush_now));
+            reg.bytes_since_flush[ResourceKind::Shell.index()]
+                .insert(id.to_string(), Arc::clone(&state));
+            let channels = super::DebouncerChannels {
+                waker,
+                flush_now,
+                state: Arc::clone(&state),
+            };
+            tokio::spawn(super::debouncer_task(
+                format_uri(ResourceKind::Shell, id),
+                channels,
+                Duration::from_millis(debounce_ms),
+                Duration::from_millis(force_flush_ms),
+                Duration::from_secs(keepalive_s),
+                Duration::from_millis(cooldown_ms),
+            ));
+            state
+        }
+
+        fn registry_with(threshold: usize) -> SubscriptionRegistry {
+            let mut reg = SubscriptionRegistry::new();
+            reg.set_flush_bytes_threshold(threshold);
+            reg
+        }
+
+        fn delivery_count(uri: &str) -> usize {
+            DELIVERIES.get(uri).map_or(0, |entry| entry.0)
+        }
+
+        fn last_delivery_bytes(uri: &str) -> Option<usize> {
+            DELIVERIES.get(uri).map(|entry| entry.1)
+        }
+
+        async fn wait_for_count(uri: &str, wanted: usize) {
+            let deadline = tokio::time::Instant::now() + Duration::from_secs(3);
+            loop {
+                if delivery_count(uri) >= wanted {
+                    return;
+                }
+                assert!(
+                    tokio::time::Instant::now() < deadline,
+                    "timed out waiting for {wanted} notification(s)"
+                );
+                tokio::time::sleep(Duration::from_millis(5)).await;
+            }
+        }
+
+        #[tokio::test(flavor = "current_thread")]
+        async fn waker_flush_with_no_pending_bytes_is_silent() {
+            let reg = SubscriptionRegistry::new();
+            let uri = format_uri(ResourceKind::Shell, "legacy-waker-clean");
+            spawn(&reg, "legacy-waker-clean", (20, 60_000, 30, 0));
+            let payload = reg.flush_bytes_threshold().max(1);
+            reg.poke(ResourceKind::Shell, "legacy-waker-clean");
+            reg.record_bytes(ResourceKind::Shell, "legacy-waker-clean", payload);
+            wait_for_count(&uri, 1).await;
+            tokio::time::sleep(Duration::from_millis(150)).await;
+            assert_eq!(delivery_count(&uri), 1);
+        }
+
+        #[tokio::test(flavor = "current_thread")]
+        async fn zero_byte_poke_delivers_once() {
+            let reg = SubscriptionRegistry::new();
+            let uri = format_uri(ResourceKind::Shell, "legacy-poke-zero");
+            spawn(&reg, "legacy-poke-zero", (20, 60_000, 30, 0));
+            reg.poke(ResourceKind::Shell, "legacy-poke-zero");
+            wait_for_count(&uri, 1).await;
+            tokio::time::sleep(Duration::from_millis(150)).await;
+            assert_eq!(delivery_count(&uri), 1);
+            assert_eq!(last_delivery_bytes(&uri), Some(0));
+        }
+
+        #[tokio::test(flavor = "current_thread")]
+        async fn stale_poke_permit_after_a_broadcast_is_silent() {
+            let reg = SubscriptionRegistry::new();
+            let uri = format_uri(ResourceKind::Shell, "legacy-poke-stale");
+            spawn(&reg, "legacy-poke-stale", (20, 60_000, 30, 0));
+            reg.poke(ResourceKind::Shell, "legacy-poke-stale");
+            reg.poke(ResourceKind::Shell, "legacy-poke-stale");
+            wait_for_count(&uri, 1).await;
+            tokio::time::sleep(Duration::from_millis(150)).await;
+            assert_eq!(delivery_count(&uri), 1);
+        }
+
+        #[tokio::test(flavor = "current_thread")]
+        async fn threshold_crossing_during_debounce_yields_one_notification() {
+            let reg = SubscriptionRegistry::new();
+            let uri = format_uri(ResourceKind::Shell, "legacy-crossing");
+            spawn(&reg, "legacy-crossing", (20, 60_000, 30, 0));
+            let payload = reg.flush_bytes_threshold().max(1);
+            reg.record_bytes(ResourceKind::Shell, "legacy-crossing", payload);
+            reg.poke(ResourceKind::Shell, "legacy-crossing");
+            wait_for_count(&uri, 1).await;
+            tokio::time::sleep(Duration::from_millis(150)).await;
+            assert_eq!(delivery_count(&uri), 1);
+        }
+
+        #[tokio::test(flavor = "current_thread")]
+        async fn zero_threshold_still_delivers_pending_bytes() {
+            let reg = registry_with(0);
+            let uri = format_uri(ResourceKind::Shell, "legacy-zero-threshold");
+            spawn(&reg, "legacy-zero-threshold", (20, 60_000, 30, 0));
+            reg.record_bytes(ResourceKind::Shell, "legacy-zero-threshold", 64);
+            reg.poke(ResourceKind::Shell, "legacy-zero-threshold");
+            wait_for_count(&uri, 1).await;
+            assert_eq!(last_delivery_bytes(&uri), Some(64));
+            tokio::time::sleep(Duration::from_millis(150)).await;
+            assert_eq!(delivery_count(&uri), 1);
+        }
+
+        #[tokio::test(flavor = "current_thread")]
+        async fn force_flush_with_no_pending_bytes_is_silent() {
+            let reg = SubscriptionRegistry::new();
+            let uri = format_uri(ResourceKind::Shell, "legacy-force-clean");
+            spawn(&reg, "legacy-force-clean", (60_000, 50, 30, 0));
+            tokio::time::sleep(Duration::from_millis(300)).await;
+            assert_eq!(delivery_count(&uri), 0);
+        }
+
+        #[tokio::test(flavor = "current_thread")]
+        async fn force_flush_delivers_pending_bytes() {
+            let reg = SubscriptionRegistry::new();
+            let uri = format_uri(ResourceKind::Shell, "legacy-force-pending");
+            spawn(&reg, "legacy-force-pending", (60_000, 50, 30, 0));
+            reg.record_bytes(ResourceKind::Shell, "legacy-force-pending", 16);
+            wait_for_count(&uri, 1).await;
+            assert_eq!(last_delivery_bytes(&uri), Some(16));
+            tokio::time::sleep(Duration::from_millis(150)).await;
+            assert_eq!(delivery_count(&uri), 1);
+        }
+
+        #[tokio::test(flavor = "current_thread")]
+        async fn force_flush_delivers_a_zero_threshold_write() {
+            let reg = registry_with(0);
+            let uri = format_uri(ResourceKind::Shell, "legacy-force-zero");
+            spawn(&reg, "legacy-force-zero", (60_000, 50, 30, 0));
+            reg.record_bytes(ResourceKind::Shell, "legacy-force-zero", 32);
+            wait_for_count(&uri, 1).await;
+            assert_eq!(last_delivery_bytes(&uri), Some(32));
+        }
+
+        #[tokio::test(flavor = "current_thread")]
+        async fn keepalive_fires_on_an_idle_resource() {
+            let reg = SubscriptionRegistry::new();
+            let uri = format_uri(ResourceKind::Shell, "legacy-keepalive-idle");
+            spawn(&reg, "legacy-keepalive-idle", (60_000, 60_000, 1, 0));
+            wait_for_count(&uri, 1).await;
+            tokio::time::sleep(Duration::from_millis(100)).await;
+            assert_eq!(reg.byte_triggered_flushes_total(), 0);
+        }
+
+        #[tokio::test(flavor = "current_thread")]
+        async fn keepalive_clears_a_pending_window() {
+            let reg = SubscriptionRegistry::new();
+            let uri = format_uri(ResourceKind::Shell, "legacy-keepalive-clears");
+            spawn(&reg, "legacy-keepalive-clears", (60_000, 60_000, 1, 0));
+            reg.record_bytes(ResourceKind::Shell, "legacy-keepalive-clears", 16);
+            wait_for_count(&uri, 1).await;
+            assert_eq!(last_delivery_bytes(&uri), Some(16));
+            tokio::time::sleep(Duration::from_millis(1_200)).await;
+            assert_eq!(
+                last_delivery_bytes(&uri),
+                Some(0),
+                "the keepalive cleared the window"
+            );
+        }
+
+        #[tokio::test(flavor = "current_thread")]
+        async fn flush_now_is_rate_limited_to_the_cooldown() {
+            let reg = registry_with(65_536);
+            let uri = format_uri(ResourceKind::Shell, "legacy-cooldown");
+            spawn(&reg, "legacy-cooldown", (60_000, 60_000, 30, 10));
+            for _ in 0..100 {
+                reg.record_bytes(ResourceKind::Shell, "legacy-cooldown", 65_536);
+                tokio::time::sleep(Duration::from_millis(1)).await;
+            }
+            tokio::time::sleep(Duration::from_millis(150)).await;
+            let delivered = delivery_count(&uri);
+            assert!(
+                (2..=25).contains(&delivered),
+                "cooldown must limit the burst; delivered {delivered}"
+            );
+        }
+
+        #[tokio::test(flavor = "current_thread")]
+        async fn bytes_recorded_during_cooldown_are_delivered_at_the_end() {
+            let reg = registry_with(1_024);
+            let uri = format_uri(ResourceKind::Shell, "legacy-cooldown-bytes");
+            spawn(&reg, "legacy-cooldown-bytes", (60_000, 60_000, 30, 100));
+            reg.record_bytes(ResourceKind::Shell, "legacy-cooldown-bytes", 1_024);
+            reg.record_bytes(ResourceKind::Shell, "legacy-cooldown-bytes", 2_048);
+            wait_for_count(&uri, 1).await;
+            assert_eq!(last_delivery_bytes(&uri), Some(3_072));
+        }
+
+        #[tokio::test(flavor = "current_thread")]
+        async fn flush_now_with_a_stale_permit_is_silent() {
+            let reg = registry_with(1_024);
+            let uri = format_uri(ResourceKind::Shell, "legacy-cooldown-stale");
+            spawn(&reg, "legacy-cooldown-stale", (60_000, 60_000, 30, 100));
+            reg.record_bytes(ResourceKind::Shell, "legacy-cooldown-stale", 1_024);
+            reg.record_bytes(ResourceKind::Shell, "legacy-cooldown-stale", 1_024);
+            wait_for_count(&uri, 1).await;
+            tokio::time::sleep(Duration::from_millis(300)).await;
+            assert_eq!(delivery_count(&uri), 1);
+        }
+    }
+
+    /// Peer-GC tick: closed-peer lanes close and the hexagonal registry is
+    /// pruned.
+    mod gc {
+        use std::sync::Arc;
+        use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+
+        use super::super::SubscriptionRegistry;
+        use crate::adapters::id_generator::uuid::UuidIds;
+        use crate::adapters::subscription::fake::StubNotifier;
+        use crate::adapters::subscription::lane_bridge::{LaneFanoutBridge, install_lane_lifetime};
+        use crate::adapters::subscription::memory_registry::MemoryRegistry;
+        use crate::adapters::subscription::subscriber_lane::SubscriberLaneAdapter;
+        use crate::domain::ids::PeerId;
+        use crate::domain::subscription::{FilterRule, LagPolicy, SubId, SubscriptionLifetime};
+        use crate::ports::notifier::{
+            DebouncerActivator, LaneNotifierBridge, PeerHandle, ProducerForwarder,
+        };
+        use crate::ports::subscriber_lane::{LanePolicy, SubscriberLaneAsync};
+        use crate::ports::subscriber_registry::{
+            ResourceKind as PortResourceKind, SubscriberRegistryPort,
+        };
+
+        #[derive(Debug)]
+        struct StubPeer {
+            id: PeerId,
+            closed: AtomicBool,
+        }
+
+        impl StubPeer {
+            fn new(id: &str) -> Arc<Self> {
+                Arc::new(Self {
+                    id: PeerId::new(id.to_string()),
+                    closed: AtomicBool::new(false),
+                })
+            }
+
+            fn close(&self) {
+                self.closed.store(true, Ordering::Relaxed);
+            }
+        }
+
+        impl PeerHandle for StubPeer {
+            fn id(&self) -> PeerId {
+                self.id.clone()
+            }
+
+            fn is_closed(&self) -> bool {
+                self.closed.load(Ordering::Relaxed)
+            }
+        }
+
+        #[derive(Debug, Default)]
+        struct RecordingForwarder {
+            gc_calls: AtomicUsize,
+        }
+
+        impl ProducerForwarder for RecordingForwarder {
+            fn forward_poke(&self, _kind: PortResourceKind, _id: &str) {}
+
+            fn forward_record_bytes(&self, _kind: PortResourceKind, _id: &str, _bytes: usize) {}
+
+            fn forward_gc_closed_lanes(&self) -> usize {
+                self.gc_calls.fetch_add(1, Ordering::Relaxed);
+                0
+            }
+        }
+
+        fn policy(peer: Arc<dyn PeerHandle>) -> LanePolicy {
+            LanePolicy {
+                lag_policy: LagPolicy::Snapshot,
+                lifetime: SubscriptionLifetime::Manual,
+                filter: FilterRule::None,
+                buffer_size: 16,
+                peer: Some(peer),
+            }
+        }
+
+        async fn wait_gone(lanes: &SubscriberLaneAdapter<UuidIds>, sub_id: &SubId) {
+            let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(2);
+            while lanes.lane_by_id(sub_id).is_some() {
+                assert!(
+                    tokio::time::Instant::now() < deadline,
+                    "the closed-peer lane was not reaped"
+                );
+                tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+            }
+        }
+
+        #[tokio::test(flavor = "multi_thread")]
+        async fn gc_calls_the_hexagonal_registry() {
+            let legacy = SubscriptionRegistry::new();
+            let forwarder = Arc::new(RecordingForwarder::default());
+            legacy.install_forwarder(Arc::clone(&forwarder) as Arc<dyn ProducerForwarder>);
+            let _ = legacy.gc_via_forwarder();
+            assert_eq!(forwarder.gc_calls.load(Ordering::Relaxed), 1);
+        }
+
+        #[tokio::test(flavor = "multi_thread")]
+        async fn gc_closes_lanes_of_closed_peers() {
+            let notifier = Arc::new(StubNotifier);
+            let hex = MemoryRegistry::new(Arc::clone(&notifier));
+            let lanes = SubscriberLaneAdapter::new(Arc::new(UuidIds), 16, 16, 64);
+            hex.install_lane_bridge(LaneFanoutBridge::with_inline_max(
+                Arc::clone(&lanes),
+                Arc::clone(&notifier),
+                1024,
+            ));
+            install_lane_lifetime(&hex, &lanes, |_| {});
+            let legacy = SubscriptionRegistry::new();
+            legacy.install_forwarder(Arc::clone(&hex) as Arc<dyn ProducerForwarder>);
+
+            let dead = StubPeer::new("peer-dead");
+            let live = StubPeer::new("peer-live");
+            let dead_uri = "shell://gc-dead/output".to_string();
+            let live_uri = "shell://gc-live/output".to_string();
+            let dead_sub = lanes
+                .open_lane(
+                    dead_uri.clone(),
+                    PortResourceKind::Shell,
+                    "gc-dead".to_string(),
+                    policy(Arc::clone(&dead) as Arc<dyn PeerHandle>),
+                )
+                .await
+                .expect("dead lane opens");
+            DebouncerActivator::ensure_for_uri(hex.as_ref(), &dead_uri);
+            let live_sub = lanes
+                .open_lane(
+                    live_uri.clone(),
+                    PortResourceKind::Shell,
+                    "gc-live".to_string(),
+                    policy(Arc::clone(&live) as Arc<dyn PeerHandle>),
+                )
+                .await
+                .expect("live lane opens");
+            DebouncerActivator::ensure_for_uri(hex.as_ref(), &live_uri);
+
+            dead.close();
+            let _ = legacy.gc_via_forwarder();
+            wait_gone(&lanes, &dead_sub).await;
+
+            assert!(lanes.lane_by_id(&dead_sub).is_none(), "closed lane stays");
+            assert!(lanes.lane_by_id(&live_sub).is_some(), "live lane is kept");
+            assert!(
+                !hex.has_debouncer(PortResourceKind::Shell, "gc-dead"),
+                "closed resource keeps its debouncer"
+            );
+            assert_eq!(hex.subscribers_for_uri(&dead_uri), 0);
+            assert_eq!(hex.peer_progress_len(), 0, "peer cursor left");
+            assert_eq!(hex.sub_progress_len(), 0, "sub cursor left");
+        }
+
+        #[tokio::test(flavor = "multi_thread")]
+        async fn gc_preserves_live_peer_lane_on_shared_uri() {
+            let notifier = Arc::new(StubNotifier);
+            let hex = MemoryRegistry::new(Arc::clone(&notifier));
+            let lanes = SubscriberLaneAdapter::new(Arc::new(UuidIds), 16, 16, 64);
+            let bridge =
+                LaneFanoutBridge::with_inline_max(Arc::clone(&lanes), Arc::clone(&notifier), 1024);
+            hex.install_lane_bridge(Arc::clone(&bridge) as Arc<dyn LaneNotifierBridge>);
+            install_lane_lifetime(&hex, &lanes, |_| {});
+            let legacy = SubscriptionRegistry::new();
+            legacy.install_forwarder(Arc::clone(&hex) as Arc<dyn ProducerForwarder>);
+            let uri = "shell://gc-shared/output".to_string();
+
+            let dead = StubPeer::new("peer-shared-dead");
+            let live = StubPeer::new("peer-shared-live");
+            let dead_sub = lanes
+                .open_lane(
+                    uri.clone(),
+                    PortResourceKind::Shell,
+                    "gc-shared".to_string(),
+                    policy(Arc::clone(&dead) as Arc<dyn PeerHandle>),
+                )
+                .await
+                .expect("dead lane opens");
+            let live_sub = lanes
+                .open_lane(
+                    uri.clone(),
+                    PortResourceKind::Shell,
+                    "gc-shared".to_string(),
+                    policy(Arc::clone(&live) as Arc<dyn PeerHandle>),
+                )
+                .await
+                .expect("live lane opens");
+            DebouncerActivator::ensure_for_uri(hex.as_ref(), &uri);
+            let seq = hex.next_seq(PortResourceKind::Shell, "gc-shared");
+
+            dead.close();
+            // Synchronous bridge call: no runtime requirement.
+            let uris = bridge.gc_closed_lanes();
+            assert_eq!(uris, vec![uri.clone()]);
+            let _ = legacy.gc_via_forwarder();
+
+            assert!(lanes.lane_by_id(&dead_sub).is_none(), "closed lane stays");
+            assert!(
+                lanes.lane_by_id(&live_sub).is_some(),
+                "the live peer's lane must survive"
+            );
+            assert!(
+                hex.has_debouncer(PortResourceKind::Shell, "gc-shared"),
+                "the live resource keeps its debouncer"
+            );
+            assert_eq!(
+                hex.current_seq(PortResourceKind::Shell, "gc-shared"),
+                seq,
+                "the live resource keeps its sequence counter"
+            );
+        }
+    }
+
+    /// Head-truncation compensation reaches the hexagonal registry.
+    mod compensation {
+        use std::sync::Arc;
+
+        use super::super::SubscriptionRegistry;
+        use crate::adapters::subscription::fake::StubNotifier;
+        use crate::adapters::subscription::memory_registry::MemoryRegistry;
+        use crate::domain::ids::PeerId;
+        use crate::ports::notifier::ProducerForwarder;
+        use crate::ports::subscriber_registry::SubscriberRegistryPort;
+
+        #[tokio::test(flavor = "multi_thread")]
+        async fn compensate_truncation_reaches_the_hexagonal_cursor() {
+            let notifier = Arc::new(StubNotifier);
+            let hex = MemoryRegistry::new(Arc::clone(&notifier));
+            let legacy = SubscriptionRegistry::new();
+            legacy.install_forwarder(Arc::clone(&hex) as Arc<dyn ProducerForwarder>);
+            let peer = PeerId::new("peer-hex-compensate".to_string());
+            let uri = "shell://hex-compensate/output";
+            let _ = hex.advance_peer_byte_cursor(&peer, uri, 100);
+
+            legacy.compensate_truncation(uri, 30);
+
+            assert_eq!(hex.peer_byte_cursor(&peer, uri), 70);
         }
     }
 }

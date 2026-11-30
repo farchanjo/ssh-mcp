@@ -30,9 +30,10 @@
 //!   subscribers, asks each [`PeerHandle::is_closed`], and drops the
 //!   ones whose transport has gone away.
 
+use std::array;
 use std::collections::HashSet;
 use std::fmt;
-use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Weak};
 use std::time::Duration;
 
@@ -40,16 +41,19 @@ use arc_swap::ArcSwap;
 use bytes::Bytes;
 use dashmap::DashMap;
 use dashmap::mapref::entry::{Entry, OccupiedEntry};
+use tokio::runtime::Handle;
 use tokio::sync::Notify;
 use tokio::task::JoinHandle;
-use tokio::time::{self, MissedTickBehavior, interval};
+use tokio::time::{self, Instant, Interval, MissedTickBehavior, interval};
 use tracing::debug;
 use uuid::Uuid;
 
 use crate::adapters::config::internal::{
     resolve_max_subs_per_uri, resolve_max_subs_total, resolve_notify_debounce_ms,
-    resolve_notify_flush_bytes, resolve_notify_force_flush_ms, resolve_notify_keepalive_s,
+    resolve_notify_flush_bytes, resolve_notify_flush_now_min_ms, resolve_notify_force_flush_ms,
+    resolve_notify_keepalive_s,
 };
+use crate::adapters::subscription::flush_state::FlushState;
 use crate::domain::error::DomainError;
 use crate::domain::ids::PeerId;
 use crate::domain::subscription::SubId;
@@ -138,28 +142,29 @@ pub struct MemoryRegistry<N> {
     sub_progress: DashMap<SubUriKey, Arc<PeerProgress>>,
     /// `(kind, resource_id)` -> running debouncer task.
     debounce_tasks: DashMap<ResourceKey, JoinHandle<()>>,
-    /// `(kind, resource_id)` -> sequence counter.
-    sequence_counters: DashMap<ResourceKey, Arc<AtomicU64>>,
-    /// `(kind, resource_id)` -> wakeup notify shared with the debouncer.
-    wakers: DashMap<ResourceKey, Arc<Notify>>,
-    /// `(kind, resource_id)` -> immediate-flush notify shared with the
-    /// debouncer. ADR 0006 Amendment 1 — fired by
+    /// `kind[index()]` -> `resource_id` -> sequence counter.
+    sequence_counters: [DashMap<String, Arc<AtomicU64>>; ResourceKind::COUNT],
+    /// `kind[index()]` -> `resource_id` -> wakeup notify shared with the
+    /// debouncer.
+    wakers: [DashMap<String, Arc<Notify>>; ResourceKind::COUNT],
+    /// `kind[index()]` -> `resource_id` -> immediate-flush notify shared
+    /// with the debouncer. ADR 0006 Amendment 1 — fired by
     /// [`MemoryRegistry::record_bytes`] when the per-resource byte
     /// counter crosses the configured threshold. Distinct from
     /// `wakers` so the debouncer can branch on the wakeup kind and
     /// skip the debounce sleep.
-    flush_now: DashMap<ResourceKey, Arc<Notify>>,
-    /// `(kind, resource_id)` -> bytes-since-last-broadcast counter.
-    /// `Relaxed` ordering throughout — this is a coalescing hint, not
-    /// a synchronisation primitive. See ADR 0006 Amendment 1.
-    bytes_since_flush: DashMap<ResourceKey, Arc<AtomicUsize>>,
-    /// `(kind, resource_id)` -> accumulated raw event tail (BUG #3 fix).
-    /// Only populated for [`ResourceKind::Forward`] — shell/command
-    /// already keep their byte history behind [`crate::ports::output_stream::OutputStreamPort`]
-    /// and don't need a second copy here. Capped at
-    /// [`FORWARD_EVENT_TAIL_CAP`]; read back via
-    /// [`SubscriberRegistryPort::tail_snapshot`].
-    event_tails: DashMap<ResourceKey, Arc<ArcSwap<Bytes>>>,
+    flush_now: [DashMap<String, Arc<Notify>>; ResourceKind::COUNT],
+    /// `kind[index()]` -> `resource_id` -> pending-work gate.
+    /// `Relaxed` counter — this is a coalescing hint, not a
+    /// synchronisation primitive. See ADR 0006 Amendment 1.
+    bytes_since_flush: [DashMap<String, Arc<FlushState>>; ResourceKind::COUNT],
+    /// `kind[index()]` -> `resource_id` -> accumulated raw event tail
+    /// (BUG #3 fix). Only populated for [`ResourceKind::Forward`] —
+    /// shell/command already keep their byte history behind
+    /// [`crate::ports::output_stream::OutputStreamPort`] and don't need a
+    /// second copy here. Capped at [`FORWARD_EVENT_TAIL_CAP`]; read back
+    /// via [`SubscriberRegistryPort::tail_snapshot`].
+    event_tails: [DashMap<String, Arc<ArcSwap<Bytes>>>; ResourceKind::COUNT],
     /// Cached byte-threshold (`SSH_NOTIFY_FLUSH_BYTES`). Resolved
     /// once at construction so the per-`record_bytes` path stays
     /// lock-free. `0` disables byte-threshold entirely.
@@ -202,7 +207,14 @@ impl<N> fmt::Debug for MemoryRegistry<N> {
         f.debug_struct("MemoryRegistry")
             .field("subscribers_uris", &self.subscribers.len())
             .field("debounce_tasks", &self.debounce_tasks.len())
-            .field("sequence_counters", &self.sequence_counters.len())
+            .field(
+                "sequence_counters",
+                &self
+                    .sequence_counters
+                    .iter()
+                    .map(DashMap::len)
+                    .sum::<usize>(),
+            )
             .finish_non_exhaustive()
     }
 }
@@ -243,19 +255,39 @@ where
     /// blocks every subscribe.
     #[must_use]
     pub fn with_caps(notifier: Arc<N>, max_per_uri: u16, max_total: u16) -> Arc<Self> {
+        Self::build(
+            notifier,
+            max_per_uri,
+            max_total,
+            resolve_notify_flush_bytes(),
+        )
+    }
+
+    /// Build with an explicit byte-threshold. The self-referential `Weak`
+    /// blocks [`Arc::get_mut`], so the tests build through here.
+    #[cfg(test)]
+    pub(crate) fn with_flush_bytes_threshold(notifier: Arc<N>, threshold: usize) -> Arc<Self> {
+        Self::build(notifier, u16::MAX, u16::MAX, threshold)
+    }
+
+    fn build(
+        notifier: Arc<N>,
+        max_per_uri: u16,
+        max_total: u16,
+        flush_bytes_threshold: usize,
+    ) -> Arc<Self> {
         let per_uri = max_per_uri.max(1);
         let total = max_total.max(1);
-        let flush_bytes_threshold = resolve_notify_flush_bytes();
         Arc::new_cyclic(|weak| Self {
             subscribers: DashMap::new(),
             peer_progress: DashMap::new(),
             sub_progress: DashMap::new(),
             debounce_tasks: DashMap::new(),
-            sequence_counters: DashMap::new(),
-            wakers: DashMap::new(),
-            flush_now: DashMap::new(),
-            bytes_since_flush: DashMap::new(),
-            event_tails: DashMap::new(),
+            sequence_counters: array::from_fn(|_| DashMap::new()),
+            wakers: array::from_fn(|_| DashMap::new()),
+            flush_now: array::from_fn(|_| DashMap::new()),
+            bytes_since_flush: array::from_fn(|_| DashMap::new()),
+            event_tails: array::from_fn(|_| DashMap::new()),
             flush_bytes_threshold,
             byte_triggered_flushes: AtomicU64::new(0),
             notifier,
@@ -308,8 +340,8 @@ where
         let Some((kind, id)) = parse_uri(uri) else {
             return;
         };
-        let key = (kind, id);
-        let entry = self.debounce_tasks.entry(key.clone());
+        let key = (kind, id.clone());
+        let entry = self.debounce_tasks.entry(key);
         if matches!(&entry, Entry::Vacant(_)) {
             return;
         }
@@ -318,30 +350,149 @@ where
             return;
         }
         if let Entry::Occupied(occupied) = entry {
-            Self::remove_debouncer(
-                &self.wakers,
-                &self.flush_now,
-                &self.bytes_since_flush,
-                &key,
-                occupied,
-            );
+            self.remove_debouncer(kind, &id, occupied);
         }
     }
 
     fn remove_debouncer(
-        wakers: &DashMap<ResourceKey, Arc<Notify>>,
-        flush_now: &DashMap<ResourceKey, Arc<Notify>>,
-        bytes_since_flush: &DashMap<ResourceKey, Arc<AtomicUsize>>,
-        key: &ResourceKey,
+        &self,
+        kind: ResourceKind,
+        id: &str,
         occupied: OccupiedEntry<'_, ResourceKey, JoinHandle<()>>,
     ) {
         // The wakeup maps go first, while the entry guard still holds the
         // shard: a concurrent `ensure_debouncer` waits on that shard, then
         // finds the entry vacant and rebuilds all four entries together.
-        wakers.remove(key);
-        flush_now.remove(key);
-        bytes_since_flush.remove(key);
+        self.wakers[kind.index()].remove(id);
+        self.flush_now[kind.index()].remove(id);
+        self.bytes_since_flush[kind.index()].remove(id);
         occupied.remove().abort();
+    }
+
+    /// Stop the debouncer of `uri` regardless of the remaining consumer
+    /// count. [`Self::release_if_idle_uri`] is the consumer-counted
+    /// variant; the resource-end operation uses this one because a
+    /// terminal resource stops its timer even when a lane is still bound.
+    fn force_stop_uri(&self, uri: &str) {
+        let Some((kind, id)) = parse_uri(uri) else {
+            return;
+        };
+        let entry = self.debounce_tasks.entry((kind, id.clone()));
+        if let Entry::Occupied(occupied) = entry {
+            self.remove_debouncer(kind, &id, occupied);
+        }
+    }
+
+    /// Collect the distinct peer ids subscribed to `uri`. The shard guard
+    /// is dropped before the returned vector is used.
+    fn peers_for_uri(&self, uri: &str) -> Vec<PeerId> {
+        self.subscribers.get(uri).map_or_else(Vec::new, |entry| {
+            let mut peers: Vec<PeerId> = entry
+                .value()
+                .iter()
+                .map(|subscriber| subscriber.peer_id.clone())
+                .collect();
+            peers.sort_by(|left, right| left.as_str().cmp(right.as_str()));
+            peers.dedup();
+            peers
+        })
+    }
+
+    /// Lane-close hook: drop the closed lane's `sub_progress` entry and
+    /// `peer_progress` only when the peer has no other lane and no peer
+    /// subscription on `uri`; then release the debouncer when both
+    /// consumer kinds are gone.
+    ///
+    /// Reached from the lane adapter's close sink so a `sub_close` (or an
+    /// expiry close) does not leave a `(peer, uri)` cursor for the
+    /// process lifetime.
+    pub fn on_lane_closed(
+        &self,
+        sub_id: &SubId,
+        uri: &str,
+        peer_id: Option<&PeerId>,
+        peer_has_other_lane: bool,
+    ) {
+        self.sub_progress.remove(&(sub_id.clone(), uri.to_string()));
+        if let Some(peer_id) = peer_id
+            && !peer_has_other_lane
+            && !self
+                .subscribers
+                .get(uri)
+                .is_some_and(|entry| entry.value().iter().any(|sub| &sub.peer_id == peer_id))
+        {
+            self.peer_progress
+                .remove(&(peer_id.clone(), uri.to_string()));
+        }
+        self.release_if_idle_uri(uri);
+    }
+
+    /// Remove every per-resource map entry of `(kind, id)` and every
+    /// cursor keyed by `uri`. Unlike [`Self::release_if_idle_uri`] this
+    /// also drops `sequence_counters` and `event_tails`, because the
+    /// resource is terminal and will not produce again.
+    fn remove_resource_state(&self, kind: ResourceKind, id: &str, uri: &str) {
+        self.bytes_since_flush[kind.index()].remove(id);
+        self.sequence_counters[kind.index()].remove(id);
+        self.event_tails[kind.index()].remove(id);
+        self.peer_progress.retain(|key, _| key.1 != uri);
+        self.sub_progress.retain(|key, _| key.1 != uri);
+    }
+
+    /// End the terminal resource `(kind, id)`.
+    ///
+    /// Spawns [`Self::finish_resource`] on the current runtime so the
+    /// sync producer call sites stay sync. Outside a runtime the call is a
+    /// no-op instead of a panic (P-03).
+    pub fn end_resource(&self, kind: ResourceKind, id: &str) {
+        let Ok(handle) = Handle::try_current() else {
+            return;
+        };
+        let Some(registry) = self.self_ref.upgrade() else {
+            return;
+        };
+        let id = id.to_string();
+        handle.spawn(async move { registry.finish_resource(kind, &id).await });
+    }
+
+    /// Run the resource-end operation for `(kind, id)`: one final
+    /// broadcast when a window is pending, close of every bound lane, drop
+    /// of every peer subscription, stop of the debouncer and removal of
+    /// every per-resource map entry.
+    ///
+    /// Idempotent and race-safe: the second call snapshots a clean window,
+    /// an empty lane list and empty peer list, and the removals are
+    /// no-ops. No map guard is held across an `.await`.
+    pub async fn finish_resource(&self, kind: ResourceKind, id: &str) {
+        let uri = format_uri(kind, id);
+        // Read-only lookup: a quiet or already-finished resource must not
+        // lazily insert a `FlushState` only to remove it below.
+        let (dirty, bytes) = self.bytes_since_flush[kind.index()]
+            .get(id)
+            .map_or((false, 0), |state| state.take());
+        debug!("finish resource uri={uri} dirty={dirty} bytes={bytes}");
+        if dirty || bytes > 0 {
+            let Some(registry) = self.self_ref.upgrade() else {
+                return;
+            };
+            broadcast(&registry, &uri, bytes).await;
+        }
+        let bridge = self.lane_bridge.load_full();
+        if let Some(bridge) = bridge.as_ref() {
+            bridge.close_lanes(&uri).await;
+            bridge.remove_inline_channel(&uri);
+        }
+        for peer in self.peers_for_uri(&uri) {
+            self.unsubscribe_sync(&peer, &uri);
+        }
+        self.force_stop_uri(&uri);
+        self.remove_resource_state(kind, id, &uri);
+        // A consumer that arrived while the cleanup ran keeps a task; give
+        // it a fresh one bound to the state this call just removed.
+        let presence = self.lane_presence.load_full();
+        if !self.consumers_empty(&uri, presence.as_deref()) {
+            self.ensure_debouncer(kind, id);
+        }
     }
 
     /// Get-or-create the cursor entry for `(sub_id, uri)`. Phase 2
@@ -413,10 +564,8 @@ where
     /// crossed (BUG #3 fix — mirrors the shell/serial ring-buffer
     /// truncation idiom via `ArcSwap::rcu`).
     fn append_event_tail(&self, resource_id: &str, bytes_added: &[u8]) {
-        let key: ResourceKey = (ResourceKind::Forward, resource_id.to_string());
-        let entry = self
-            .event_tails
-            .entry(key)
+        let entry = self.event_tails[ResourceKind::Forward.index()]
+            .entry(resource_id.to_string())
             .or_insert_with(|| Arc::new(ArcSwap::from_pointee(Bytes::new())));
         let slot = Arc::clone(entry.value());
         drop(entry);
@@ -433,15 +582,27 @@ where
     }
 
     fn sequence_counter(&self, kind: ResourceKind, id: &str) -> Arc<AtomicU64> {
-        let key = (kind, id.to_string());
-        if let Some(entry) = self.sequence_counters.get(&key) {
+        let map = &self.sequence_counters[kind.index()];
+        if let Some(entry) = map.get(id) {
             return Arc::clone(entry.value());
         }
         let counter = Arc::new(AtomicU64::new(0));
-        let inserted = self
-            .sequence_counters
-            .entry(key)
+        let inserted = map
+            .entry(id.to_string())
             .or_insert_with(|| Arc::clone(&counter));
+        Arc::clone(inserted.value())
+    }
+
+    /// Get-or-create the pending-work gate of `(kind, id)`.
+    fn flush_state(&self, kind: ResourceKind, id: &str) -> Arc<FlushState> {
+        let map = &self.bytes_since_flush[kind.index()];
+        if let Some(entry) = map.get(id) {
+            return Arc::clone(entry.value());
+        }
+        let state = Arc::new(FlushState::new());
+        let inserted = map
+            .entry(id.to_string())
+            .or_insert_with(|| Arc::clone(&state));
         Arc::clone(inserted.value())
     }
 
@@ -451,7 +612,7 @@ where
     )]
     fn ensure_debouncer(&self, kind: ResourceKind, resource_id: &str) {
         let key = (kind, resource_id.to_string());
-        let entry = self.debounce_tasks.entry(key.clone());
+        let entry = self.debounce_tasks.entry(key);
         if matches!(&entry, Entry::Occupied(_)) {
             return;
         }
@@ -470,38 +631,26 @@ where
         };
         let waker = Arc::new(Notify::new());
         let flush_now = Arc::new(Notify::new());
-        // Reuse the existing counter when the producer already wrote
-        // bytes pre-subscribe (lazy-inserted by `record_bytes`).
+        // Reuse the existing gate when the producer already wrote bytes
+        // pre-subscribe (lazy-inserted by `record_bytes`/`poke`).
         // Overwriting would lose the pre-subscribe accumulation and
         // leave `bytes_sent` permanently lagging real producer wire.
-        let bytes_counter = Arc::clone(
-            self.bytes_since_flush
-                .entry(key.clone())
-                .or_insert_with(|| Arc::new(AtomicUsize::new(0)))
-                .value(),
-        );
-        self.wakers.insert(key.clone(), Arc::clone(&waker));
-        self.flush_now.insert(key, Arc::clone(&flush_now));
+        let state = self.flush_state(kind, resource_id);
+        self.wakers[kind.index()].insert(resource_id.to_string(), Arc::clone(&waker));
+        self.flush_now[kind.index()].insert(resource_id.to_string(), Arc::clone(&flush_now));
         let cfg = DebouncerConfig {
             debounce_ms: resolve_notify_debounce_ms(),
             force_flush_ms: resolve_notify_force_flush_ms(),
             keepalive_s: resolve_notify_keepalive_s(),
+            cooldown_ms: resolve_notify_flush_now_min_ms(),
         };
-        let task = tokio::spawn(debouncer_task(
-            registry,
-            uri,
+        let channels = DebouncerChannels {
             waker,
             flush_now,
-            bytes_counter,
-            cfg,
-        ));
+            state,
+        };
+        let task = tokio::spawn(debouncer_task(registry, uri, channels, cfg));
         entry.insert(task);
-    }
-
-    #[cfg(test)]
-    pub(crate) fn has_debouncer(&self, kind: ResourceKind, resource_id: &str) -> bool {
-        self.debounce_tasks
-            .contains_key(&(kind, resource_id.to_string()))
     }
 
     /// Sync flavour of `drop_peer` used by `gc_closed_peers` (which is
@@ -612,6 +761,24 @@ where
     #[must_use]
     pub const fn flush_bytes_threshold(&self) -> usize {
         self.flush_bytes_threshold
+    }
+
+    #[cfg(test)]
+    pub(crate) fn has_debouncer(&self, kind: ResourceKind, resource_id: &str) -> bool {
+        self.debounce_tasks
+            .contains_key(&(kind, resource_id.to_string()))
+    }
+
+    /// Test-only cursor-map length probe; the maps are private.
+    #[cfg(test)]
+    pub(crate) fn peer_progress_len(&self) -> usize {
+        self.peer_progress.len()
+    }
+
+    /// Test-only cursor-map length probe; the maps are private.
+    #[cfg(test)]
+    pub(crate) fn sub_progress_len(&self) -> usize {
+        self.sub_progress.len()
     }
 
     /// Pre-check the per-URI / total caps for a peer that wants to
@@ -725,6 +892,28 @@ where
         // debouncer cadence and the inline-push lane fan-out.
         self.record_bytes_with_tail(kind, id, bytes_added);
     }
+
+    fn forward_compensate_truncation(&self, uri: &str, bytes_dropped: u64) {
+        self.compensate_truncation(uri, bytes_dropped);
+    }
+
+    fn forward_resource_end(&self, kind: ResourceKind, id: &str) {
+        self.end_resource(kind, id);
+    }
+
+    fn forward_gc_closed_lanes(&self) -> usize {
+        let dropped = self.gc_closed_peers();
+        // Closing the lanes through the close sink releases a debouncer
+        // only when no live consumer remains, so a live peer sharing the
+        // URI is untouched and its sequence/tail state survives.
+        let closed_lanes = self
+            .lane_bridge
+            .load_full()
+            .as_ref()
+            .as_ref()
+            .map_or(0, |bridge| bridge.gc_closed_lanes().len());
+        dropped.saturating_add(closed_lanes)
+    }
 }
 
 impl<N> DebouncerActivator for MemoryRegistry<N>
@@ -750,40 +939,39 @@ where
     }
 
     fn current_seq(&self, kind: ResourceKind, resource_id: &str) -> u64 {
-        self.sequence_counters
-            .get(&(kind, resource_id.to_string()))
+        self.sequence_counters[kind.index()]
+            .get(resource_id)
             .map_or(0, |entry| entry.load(Ordering::Relaxed))
     }
 
     fn poke(&self, kind: ResourceKind, resource_id: &str) {
-        if let Some(entry) = self.wakers.get(&(kind, resource_id.to_string())) {
+        self.flush_state(kind, resource_id).mark_dirty();
+        if let Some(entry) = self.wakers[kind.index()].get(resource_id) {
             entry.notify_one();
         }
     }
 
     fn record_bytes(&self, kind: ResourceKind, resource_id: &str, bytes_added: usize) {
-        // Disabled by env (`SSH_NOTIFY_FLUSH_BYTES=0`) or no-op call.
-        if self.flush_bytes_threshold == 0 || bytes_added == 0 {
+        if bytes_added == 0 {
             return;
         }
-        let key: ResourceKey = (kind, resource_id.to_string());
-        // Lazy-insert the counter — the producer may write bytes
-        // before any subscriber registers (and therefore before
-        // `ensure_debouncer` runs). Bytes accumulate regardless; the
-        // debouncer drains the counter on its first flush.
-        let counter_entry = self
-            .bytes_since_flush
-            .entry(key.clone())
-            .or_insert_with(|| Arc::new(AtomicUsize::new(0)));
-        let counter = Arc::clone(counter_entry.value());
-        drop(counter_entry);
-        let prev = counter.fetch_add(bytes_added, Ordering::Relaxed);
+        // Lazy-insert the gate — the producer may write bytes before any
+        // subscriber registers (and therefore before `ensure_debouncer`
+        // runs). Bytes accumulate regardless; the debouncer drains the
+        // gate on its first flush.
+        let state = self.flush_state(kind, resource_id);
+        let prev = state.add(bytes_added);
+        // Disabled by env (`SSH_NOTIFY_FLUSH_BYTES=0`): the dirty flag
+        // still drives the waker or force-flush arm.
+        if self.flush_bytes_threshold == 0 {
+            return;
+        }
         let new = prev.saturating_add(bytes_added);
         // First crosser wins — `notify_one` only wakes the debouncer
         // once even under contention.
         if prev < self.flush_bytes_threshold
             && new >= self.flush_bytes_threshold
-            && let Some(notify) = self.flush_now.get(&key)
+            && let Some(notify) = self.flush_now[kind.index()].get(resource_id)
         {
             notify.notify_one();
         }
@@ -805,7 +993,11 @@ where
         // debouncer-driven [`LaneNotifierBridge::notify_lanes`] path.
         if !bytes_added.is_empty() {
             let bridge_arc = self.lane_bridge.load_full();
-            if let Some(bridge) = bridge_arc.as_ref() {
+            // The gate comes before `format_uri`, so a resource with no
+            // inline lane allocates nothing here.
+            if let Some(bridge) = bridge_arc.as_ref()
+                && bridge.has_inline_lanes()
+            {
                 let uri = format_uri(kind, resource_id);
                 bridge.notify_lanes_inline(&uri, bytes_added);
             }
@@ -823,8 +1015,8 @@ where
     }
 
     fn tail_snapshot(&self, kind: ResourceKind, resource_id: &str) -> Bytes {
-        self.event_tails
-            .get(&(kind, resource_id.to_string()))
+        self.event_tails[kind.index()]
+            .get(resource_id)
             .map_or_else(Bytes::new, |entry| (*entry.value().load_full()).clone())
     }
 
@@ -984,6 +1176,7 @@ struct DebouncerConfig {
     debounce_ms: u64,
     force_flush_ms: u64,
     keepalive_s: u64,
+    cooldown_ms: u64,
 }
 
 fn collect_uris_for_peer(subs: &DashMap<String, Vec<Subscriber>>, peer_id: &PeerId) -> Vec<String> {
@@ -998,58 +1191,180 @@ fn collect_uris_for_peer(subs: &DashMap<String, Vec<Subscriber>>, peer_id: &Peer
         .collect()
 }
 
+/// Wakeup and pending-window handles of one debouncer task.
+struct DebouncerChannels {
+    waker: Arc<Notify>,
+    flush_now: Arc<Notify>,
+    state: Arc<FlushState>,
+}
+
+impl DebouncerChannels {
+    /// Take the pending window, or `None` when the resource is clean.
+    fn take(&self) -> Option<usize> {
+        let (dirty, bytes) = self.state.take();
+        (dirty || bytes > 0).then_some(bytes)
+    }
+}
+
+/// Sleep out the remainder of `cooldown` since the previous broadcast and
+/// stamp the new one. A `None` clock broadcasts at once.
+async fn pace(last_broadcast: &mut Option<Instant>, cooldown: Duration) {
+    if let Some(previous) = *last_broadcast {
+        let elapsed = previous.elapsed();
+        if elapsed < cooldown {
+            time::sleep(cooldown.saturating_sub(elapsed)).await;
+        }
+    }
+    *last_broadcast = Some(Instant::now());
+}
+
+/// Serve a threshold crossing: broadcast the window at once unless the
+/// cooldown still runs, and fold in whatever arrived meanwhile.
+async fn serve_flush_now<N>(
+    registry: &Arc<MemoryRegistry<N>>,
+    uri: &str,
+    channels: &DebouncerChannels,
+    last_broadcast: &mut Option<Instant>,
+    cooldown: Duration,
+) where
+    N: NotifierPort + Send + Sync + 'static,
+{
+    let Some(bytes) = channels.take() else {
+        return;
+    };
+    pace(last_broadcast, cooldown).await;
+    let extra = channels.state.take().1;
+    registry
+        .byte_triggered_flushes
+        .fetch_add(1, Ordering::Relaxed);
+    broadcast(registry, uri, bytes.saturating_add(extra)).await;
+}
+
+/// Serve a producer wakeup after the debounce sleep; a crossing inside the
+/// sleep shortens it and counts as a byte-triggered flush.
+async fn serve_waker<N>(
+    registry: &Arc<MemoryRegistry<N>>,
+    uri: &str,
+    channels: &DebouncerChannels,
+    last_broadcast: &mut Option<Instant>,
+    debounce: Duration,
+    cooldown: Duration,
+) where
+    N: NotifierPort + Send + Sync + 'static,
+{
+    let sleep = time::sleep(debounce);
+    tokio::pin!(sleep);
+    let via_flush = tokio::select! {
+        biased;
+        () = channels.flush_now.notified() => true,
+        () = &mut sleep => false,
+    };
+    let Some(bytes) = channels.take() else {
+        return;
+    };
+    pace(last_broadcast, cooldown).await;
+    let extra = channels.state.take().1;
+    if via_flush {
+        registry
+            .byte_triggered_flushes
+            .fetch_add(1, Ordering::Relaxed);
+    }
+    broadcast(registry, uri, bytes.saturating_add(extra)).await;
+}
+
+/// Serve the force-flush tick: silent on a clean resource.
+async fn serve_force_flush<N>(
+    registry: &Arc<MemoryRegistry<N>>,
+    uri: &str,
+    channels: &DebouncerChannels,
+    last_broadcast: &mut Option<Instant>,
+) where
+    N: NotifierPort + Send + Sync + 'static,
+{
+    let Some(bytes) = channels.take() else {
+        return;
+    };
+    broadcast(registry, uri, bytes).await;
+    *last_broadcast = Some(Instant::now());
+}
+
+/// Serve the keepalive tick: always broadcast, pending window or not.
+async fn serve_keepalive<N>(
+    registry: &Arc<MemoryRegistry<N>>,
+    uri: &str,
+    channels: &DebouncerChannels,
+    last_broadcast: &mut Option<Instant>,
+) where
+    N: NotifierPort + Send + Sync + 'static,
+{
+    let (_, bytes) = channels.state.take();
+    debug!("keepalive broadcast uri={uri} bytes={bytes}");
+    broadcast(registry, uri, bytes).await;
+    *last_broadcast = Some(Instant::now());
+}
+
+/// Build the force-flush and keepalive tickers with their first tick drained.
+async fn debouncer_ticks(cfg: DebouncerConfig) -> (Interval, Interval) {
+    let mut keepalive_tick = interval(Duration::from_secs(cfg.keepalive_s));
+    keepalive_tick.set_missed_tick_behavior(MissedTickBehavior::Skip);
+    keepalive_tick.tick().await; // drain immediate first tick
+    let mut force_flush_tick = interval(Duration::from_millis(cfg.force_flush_ms));
+    force_flush_tick.set_missed_tick_behavior(MissedTickBehavior::Skip);
+    force_flush_tick.tick().await;
+    (force_flush_tick, keepalive_tick)
+}
+
 async fn debouncer_task<N>(
     registry: Arc<MemoryRegistry<N>>,
     uri: String,
-    waker: Arc<Notify>,
-    flush_now: Arc<Notify>,
-    bytes_counter: Arc<AtomicUsize>,
+    channels: DebouncerChannels,
     cfg: DebouncerConfig,
 ) where
     N: NotifierPort + Send + Sync + 'static,
 {
-    let mut keepalive_tick = interval(Duration::from_secs(cfg.keepalive_s));
-    keepalive_tick.set_missed_tick_behavior(MissedTickBehavior::Skip);
-    keepalive_tick.tick().await; // drain immediate first tick
-
-    let mut force_flush_tick = interval(Duration::from_millis(cfg.force_flush_ms));
-    force_flush_tick.set_missed_tick_behavior(MissedTickBehavior::Skip);
-    force_flush_tick.tick().await;
-
-    let debounce = Duration::from_millis(cfg.debounce_ms);
-
-    loop {
-        tokio::select! {
-            biased;
-            () = flush_now.notified() => {
-                registry
-                    .byte_triggered_flushes
-                    .fetch_add(1, Ordering::Relaxed);
-                broadcast_and_reset(&registry, &uri, &bytes_counter).await;
-            }
-            () = waker.notified() => {
-                time::sleep(debounce).await;
-                broadcast_and_reset(&registry, &uri, &bytes_counter).await;
-            }
-            _ = force_flush_tick.tick() => {
-                broadcast_and_reset(&registry, &uri, &bytes_counter).await;
-            }
-            _ = keepalive_tick.tick() => {
-                broadcast_and_reset(&registry, &uri, &bytes_counter).await;
-            }
-        }
-    }
+    let (force_flush_tick, keepalive_tick) = debouncer_ticks(cfg).await;
+    run_debouncer(
+        &registry,
+        &uri,
+        &channels,
+        force_flush_tick,
+        keepalive_tick,
+        Duration::from_millis(cfg.debounce_ms),
+        Duration::from_millis(cfg.cooldown_ms),
+    )
+    .await;
 }
 
-async fn broadcast_and_reset<N>(
+async fn run_debouncer<N>(
     registry: &Arc<MemoryRegistry<N>>,
     uri: &str,
-    bytes_counter: &Arc<AtomicUsize>,
+    channels: &DebouncerChannels,
+    mut force_flush_tick: Interval,
+    mut keepalive_tick: Interval,
+    debounce: Duration,
+    cooldown: Duration,
 ) where
     N: NotifierPort + Send + Sync + 'static,
 {
-    let bytes_added = bytes_counter.swap(0, Ordering::Relaxed);
-    broadcast(registry, uri, bytes_added).await;
+    let mut last_broadcast: Option<Instant> = None;
+    loop {
+        tokio::select! {
+            biased;
+            () = channels.flush_now.notified() => {
+                serve_flush_now(registry, uri, channels, &mut last_broadcast, cooldown).await;
+            }
+            () = channels.waker.notified() => {
+                serve_waker(registry, uri, channels, &mut last_broadcast, debounce, cooldown)
+                    .await;
+            }
+            _ = force_flush_tick.tick() => {
+                serve_force_flush(registry, uri, channels, &mut last_broadcast).await;
+            }
+            _ = keepalive_tick.tick() => {
+                serve_keepalive(registry, uri, channels, &mut last_broadcast).await;
+            }
+        }
+    }
 }
 
 async fn broadcast<N>(registry: &Arc<MemoryRegistry<N>>, uri: &str, bytes_added: usize)
@@ -1087,6 +1402,10 @@ where
 #[allow(
     clippy::unwrap_used,
     reason = "tests use unwrap for brevity per AGENTS.md test policy"
+)]
+#[allow(
+    unsafe_code,
+    reason = "Rust 2024 requires unsafe for env::set_var; tests serialize via ENV_TEST_MUTEX"
 )]
 mod tests {
     use std::sync::Arc;
@@ -1176,6 +1495,14 @@ mod tests {
     fn registry() -> Arc<MemoryRegistry<RecordingNotifier>> {
         let notifier = Arc::new(RecordingNotifier::default());
         MemoryRegistry::new(notifier)
+    }
+
+    fn total_entries<V>(maps: &[dashmap::DashMap<String, V>]) -> usize {
+        maps.iter().map(dashmap::DashMap::len).sum()
+    }
+
+    fn all_empty<V>(maps: &[dashmap::DashMap<String, V>]) -> bool {
+        maps.iter().all(dashmap::DashMap::is_empty)
     }
 
     #[tokio::test]
@@ -2035,9 +2362,9 @@ mod tests {
         );
         assert!(!reg.has_debouncer(ResourceKind::Shell, "sh-gone"));
         assert!(reg.debounce_tasks.is_empty());
-        assert!(reg.wakers.is_empty());
-        assert!(reg.flush_now.is_empty());
-        assert!(reg.bytes_since_flush.is_empty());
+        assert!(all_empty(&reg.wakers));
+        assert!(all_empty(&reg.flush_now));
+        assert!(all_empty(&reg.bytes_since_flush));
     }
 
     #[tokio::test(flavor = "multi_thread")]
@@ -2168,20 +2495,20 @@ mod tests {
             lanes.close_lane(&sub).await.unwrap();
         }
         assert!(reg.debounce_tasks.is_empty());
-        assert!(reg.wakers.is_empty());
-        assert!(reg.flush_now.is_empty());
+        assert!(all_empty(&reg.wakers));
+        assert!(all_empty(&reg.flush_now));
         assert_eq!(
-            reg.bytes_since_flush.len(),
+            total_entries(&reg.bytes_since_flush),
             8,
             "the forward counter is a different key"
         );
         assert_eq!(
-            reg.sequence_counters.len(),
+            total_entries(&reg.sequence_counters),
             8,
             "sequence counters are not the debouncer's"
         );
         assert_eq!(
-            reg.event_tails.len(),
+            total_entries(&reg.event_tails),
             8,
             "event tails are not the debouncer's"
         );
@@ -2194,12 +2521,12 @@ mod tests {
         );
         assert_eq!(reg.debounce_tasks.len(), 1);
         assert!(
-            reg.wakers
-                .contains_key(&(ResourceKind::Shell, "race".to_string()))
+            reg.wakers[ResourceKind::Shell.index()].contains_key("race"),
+            "the waker entry must exist"
         );
         assert!(
-            reg.flush_now
-                .contains_key(&(ResourceKind::Shell, "race".to_string()))
+            reg.flush_now[ResourceKind::Shell.index()].contains_key("race"),
+            "the flush entry must exist"
         );
     }
 
@@ -2266,8 +2593,8 @@ mod tests {
             // Every round ends with the lane closed and every task joined,
             // so the only correct state is no task and no wakeup entry.
             let task = reg.debounce_tasks.len();
-            let waker = reg.wakers.len();
-            let flush = reg.flush_now.len();
+            let waker = total_entries(&reg.wakers);
+            let flush = total_entries(&reg.flush_now);
             assert_eq!(task, 0, "no consumer left, so no task");
             assert_eq!(waker, 0, "no task, so no waker");
             assert_eq!(flush, 0, "no task, so no flush entry");
@@ -2518,6 +2845,686 @@ mod tests {
             assert_one_delivery(&reg, &notifier, "peer-lane").await;
             lanes.close_lane(&lane).await.unwrap();
             assert!(reg.debounce_tasks.is_empty());
+        }
+    }
+
+    /// Dirty-gate, cooldown and keepalive acceptance tests.
+    mod pacing {
+        use std::future::Future;
+        use std::pin::Pin;
+        use std::sync::Arc;
+        use std::sync::Mutex;
+        use std::time::Duration;
+
+        use tokio::sync::Notify;
+
+        use super::{MemoryRegistry, RecordingNotifier, format_uri, registry};
+        use crate::adapters::subscription::flush_state::FlushState;
+        use crate::adapters::subscription::memory_registry::{
+            DebouncerChannels, DebouncerConfig, debouncer_task,
+        };
+        use crate::ports::notifier::LaneNotifierBridge;
+        use crate::ports::subscriber_registry::{ResourceKind, SubscriberRegistryPort};
+
+        #[derive(Debug, Default)]
+        struct RecordingBridge {
+            events: Mutex<Vec<(String, usize)>>,
+        }
+
+        impl RecordingBridge {
+            fn count(&self, uri: &str) -> usize {
+                self.events
+                    .lock()
+                    .unwrap()
+                    .iter()
+                    .filter(|(seen, _)| seen == uri)
+                    .count()
+            }
+
+            fn last_bytes(&self, uri: &str) -> Option<usize> {
+                self.events
+                    .lock()
+                    .unwrap()
+                    .iter()
+                    .rev()
+                    .find(|(seen, _)| seen == uri)
+                    .map(|(_, bytes)| *bytes)
+            }
+        }
+
+        impl LaneNotifierBridge for RecordingBridge {
+            fn notify_lanes<'a>(
+                &'a self,
+                uri: &'a str,
+                bytes_added: usize,
+            ) -> Pin<Box<dyn Future<Output = ()> + Send + 'a>> {
+                Box::pin(async move {
+                    self.events
+                        .lock()
+                        .unwrap()
+                        .push((uri.to_string(), bytes_added));
+                })
+            }
+        }
+
+        const fn cfg(
+            debounce_ms: u64,
+            force_flush_ms: u64,
+            keepalive_s: u64,
+            cooldown_ms: u64,
+        ) -> DebouncerConfig {
+            DebouncerConfig {
+                debounce_ms,
+                force_flush_ms,
+                keepalive_s,
+                cooldown_ms,
+            }
+        }
+
+        fn spawn(
+            reg: &Arc<MemoryRegistry<RecordingNotifier>>,
+            id: &str,
+            cfg: DebouncerConfig,
+        ) -> Arc<FlushState> {
+            let state = Arc::new(FlushState::new());
+            let waker = Arc::new(Notify::new());
+            let flush_now = Arc::new(Notify::new());
+            reg.wakers[ResourceKind::Shell.index()].insert(id.to_string(), Arc::clone(&waker));
+            reg.flush_now[ResourceKind::Shell.index()]
+                .insert(id.to_string(), Arc::clone(&flush_now));
+            reg.bytes_since_flush[ResourceKind::Shell.index()]
+                .insert(id.to_string(), Arc::clone(&state));
+            let channels = DebouncerChannels {
+                waker,
+                flush_now,
+                state: Arc::clone(&state),
+            };
+            tokio::spawn(debouncer_task(
+                Arc::clone(reg),
+                format_uri(ResourceKind::Shell, id),
+                channels,
+                cfg,
+            ));
+            state
+        }
+
+        fn wired() -> (Arc<MemoryRegistry<RecordingNotifier>>, Arc<RecordingBridge>) {
+            let reg = registry();
+            let bridge = Arc::new(RecordingBridge::default());
+            let installed: Arc<dyn LaneNotifierBridge> =
+                Arc::clone(&bridge) as Arc<dyn LaneNotifierBridge>;
+            reg.install_lane_bridge(installed);
+            (reg, bridge)
+        }
+
+        fn wired_with(
+            threshold: usize,
+        ) -> (Arc<MemoryRegistry<RecordingNotifier>>, Arc<RecordingBridge>) {
+            let reg = MemoryRegistry::with_flush_bytes_threshold(
+                Arc::new(RecordingNotifier::default()),
+                threshold,
+            );
+            let bridge = Arc::new(RecordingBridge::default());
+            let installed: Arc<dyn LaneNotifierBridge> =
+                Arc::clone(&bridge) as Arc<dyn LaneNotifierBridge>;
+            reg.install_lane_bridge(installed);
+            (reg, bridge)
+        }
+
+        async fn wait_for_count(bridge: &RecordingBridge, uri: &str, wanted: usize) {
+            let deadline = tokio::time::Instant::now() + Duration::from_secs(3);
+            loop {
+                if bridge.count(uri) >= wanted {
+                    return;
+                }
+                assert!(
+                    tokio::time::Instant::now() < deadline,
+                    "timed out waiting for {wanted} notification(s)"
+                );
+                tokio::time::sleep(Duration::from_millis(5)).await;
+            }
+        }
+
+        #[tokio::test(flavor = "current_thread")]
+        async fn waker_flush_with_no_pending_bytes_is_silent() {
+            let (reg, bridge) = wired();
+            let id = "pace-waker-clean";
+            let uri = format_uri(ResourceKind::Shell, id);
+            spawn(&reg, id, cfg(20, 60_000, 30, 0));
+            let payload = vec![b'x'; reg.flush_bytes_threshold().max(1)];
+            SubscriberRegistryPort::poke(reg.as_ref(), ResourceKind::Shell, id);
+            SubscriberRegistryPort::record_bytes(
+                reg.as_ref(),
+                ResourceKind::Shell,
+                id,
+                payload.len(),
+            );
+            wait_for_count(&bridge, &uri, 1).await;
+            tokio::time::sleep(Duration::from_millis(150)).await;
+            assert_eq!(
+                bridge.count(&uri),
+                1,
+                "the stale waker permit must be silent"
+            );
+        }
+
+        #[tokio::test(flavor = "current_thread")]
+        async fn zero_byte_poke_delivers_once() {
+            let (reg, bridge) = wired();
+            let id = "pace-poke-zero";
+            let uri = format_uri(ResourceKind::Shell, id);
+            spawn(&reg, id, cfg(20, 60_000, 30, 0));
+            SubscriberRegistryPort::poke(reg.as_ref(), ResourceKind::Shell, id);
+            wait_for_count(&bridge, &uri, 1).await;
+            tokio::time::sleep(Duration::from_millis(150)).await;
+            assert_eq!(bridge.count(&uri), 1);
+            assert_eq!(bridge.last_bytes(&uri), Some(0));
+        }
+
+        #[tokio::test(flavor = "current_thread")]
+        async fn stale_poke_permit_after_a_broadcast_is_silent() {
+            let (reg, bridge) = wired();
+            let id = "pace-poke-stale";
+            let uri = format_uri(ResourceKind::Shell, id);
+            spawn(&reg, id, cfg(20, 60_000, 30, 0));
+            SubscriberRegistryPort::poke(reg.as_ref(), ResourceKind::Shell, id);
+            SubscriberRegistryPort::poke(reg.as_ref(), ResourceKind::Shell, id);
+            wait_for_count(&bridge, &uri, 1).await;
+            tokio::time::sleep(Duration::from_millis(150)).await;
+            assert_eq!(bridge.count(&uri), 1, "one pending window, one delivery");
+        }
+
+        #[tokio::test(flavor = "current_thread")]
+        async fn threshold_crossing_during_debounce_yields_one_notification() {
+            let (reg, bridge) = wired();
+            let id = "pace-crossing";
+            let uri = format_uri(ResourceKind::Shell, id);
+            spawn(&reg, id, cfg(20, 60_000, 30, 0));
+            let payload = vec![b'x'; reg.flush_bytes_threshold().max(1)];
+            SubscriberRegistryPort::record_bytes(
+                reg.as_ref(),
+                ResourceKind::Shell,
+                id,
+                payload.len(),
+            );
+            SubscriberRegistryPort::poke(reg.as_ref(), ResourceKind::Shell, id);
+            wait_for_count(&bridge, &uri, 1).await;
+            tokio::time::sleep(Duration::from_millis(150)).await;
+            assert_eq!(bridge.count(&uri), 1);
+        }
+
+        #[tokio::test(flavor = "current_thread")]
+        async fn zero_threshold_still_delivers_pending_bytes() {
+            let (reg, bridge) = wired_with(0);
+            let id = "pace-zero-threshold";
+            let uri = format_uri(ResourceKind::Shell, id);
+            spawn(&reg, id, cfg(20, 60_000, 30, 0));
+            SubscriberRegistryPort::record_bytes(reg.as_ref(), ResourceKind::Shell, id, 64);
+            SubscriberRegistryPort::poke(reg.as_ref(), ResourceKind::Shell, id);
+            wait_for_count(&bridge, &uri, 1).await;
+            assert_eq!(bridge.last_bytes(&uri), Some(64));
+            tokio::time::sleep(Duration::from_millis(150)).await;
+            assert_eq!(bridge.count(&uri), 1);
+        }
+
+        #[tokio::test(flavor = "current_thread")]
+        async fn force_flush_with_no_pending_bytes_is_silent() {
+            let (reg, bridge) = wired();
+            let id = "pace-force-clean";
+            let uri = format_uri(ResourceKind::Shell, id);
+            spawn(&reg, id, cfg(60_000, 50, 30, 0));
+            tokio::time::sleep(Duration::from_millis(300)).await;
+            assert_eq!(bridge.count(&uri), 0);
+        }
+
+        #[tokio::test(flavor = "current_thread")]
+        async fn force_flush_delivers_pending_bytes() {
+            let (reg, bridge) = wired();
+            let id = "pace-force-pending";
+            let uri = format_uri(ResourceKind::Shell, id);
+            spawn(&reg, id, cfg(60_000, 50, 30, 0));
+            SubscriberRegistryPort::record_bytes(reg.as_ref(), ResourceKind::Shell, id, 16);
+            wait_for_count(&bridge, &uri, 1).await;
+            assert_eq!(bridge.last_bytes(&uri), Some(16));
+            tokio::time::sleep(Duration::from_millis(150)).await;
+            assert_eq!(bridge.count(&uri), 1);
+        }
+
+        #[tokio::test(flavor = "current_thread")]
+        async fn force_flush_delivers_a_zero_threshold_write() {
+            let (reg, bridge) = wired_with(0);
+            let id = "pace-force-zero";
+            let uri = format_uri(ResourceKind::Shell, id);
+            spawn(&reg, id, cfg(60_000, 50, 30, 0));
+            SubscriberRegistryPort::record_bytes(reg.as_ref(), ResourceKind::Shell, id, 32);
+            wait_for_count(&bridge, &uri, 1).await;
+            assert_eq!(bridge.last_bytes(&uri), Some(32));
+        }
+
+        #[tokio::test(flavor = "current_thread")]
+        async fn keepalive_fires_on_an_idle_resource() {
+            let (reg, bridge) = wired();
+            let id = "pace-keepalive-idle";
+            let uri = format_uri(ResourceKind::Shell, id);
+            spawn(&reg, id, cfg(60_000, 60_000, 1, 0));
+            wait_for_count(&bridge, &uri, 1).await;
+            tokio::time::sleep(Duration::from_millis(100)).await;
+            assert_eq!(reg.byte_triggered_flushes_total(), 0);
+        }
+
+        #[tokio::test(flavor = "current_thread")]
+        async fn keepalive_clears_a_pending_window() {
+            let (reg, bridge) = wired();
+            let id = "pace-keepalive-clears";
+            let uri = format_uri(ResourceKind::Shell, id);
+            spawn(&reg, id, cfg(60_000, 60_000, 1, 0));
+            SubscriberRegistryPort::record_bytes(reg.as_ref(), ResourceKind::Shell, id, 16);
+            wait_for_count(&bridge, &uri, 1).await;
+            assert_eq!(bridge.last_bytes(&uri), Some(16));
+            tokio::time::sleep(Duration::from_millis(1_200)).await;
+            assert_eq!(
+                bridge.last_bytes(&uri),
+                Some(0),
+                "the keepalive cleared the window"
+            );
+        }
+
+        #[tokio::test(flavor = "current_thread")]
+        async fn flush_now_is_rate_limited_to_the_cooldown() {
+            let (reg, bridge) = wired_with(65_536);
+            let id = "pace-cooldown";
+            let uri = format_uri(ResourceKind::Shell, id);
+            spawn(&reg, id, cfg(60_000, 60_000, 30, 10));
+            for _ in 0..100 {
+                SubscriberRegistryPort::record_bytes(reg.as_ref(), ResourceKind::Shell, id, 65_536);
+                tokio::time::sleep(Duration::from_millis(1)).await;
+            }
+            tokio::time::sleep(Duration::from_millis(150)).await;
+            let delivered = bridge.count(&uri);
+            assert!(
+                (2..=25).contains(&delivered),
+                "cooldown must limit the burst; delivered {delivered}"
+            );
+        }
+
+        #[tokio::test(flavor = "current_thread")]
+        async fn bytes_recorded_during_cooldown_are_delivered_at_the_end() {
+            let (reg, bridge) = wired_with(1_024);
+            let id = "pace-cooldown-bytes";
+            let uri = format_uri(ResourceKind::Shell, id);
+            spawn(&reg, id, cfg(60_000, 60_000, 30, 100));
+            SubscriberRegistryPort::record_bytes(reg.as_ref(), ResourceKind::Shell, id, 1_024);
+            SubscriberRegistryPort::record_bytes(reg.as_ref(), ResourceKind::Shell, id, 2_048);
+            wait_for_count(&bridge, &uri, 1).await;
+            assert_eq!(bridge.last_bytes(&uri), Some(3_072));
+        }
+
+        #[tokio::test(flavor = "current_thread")]
+        async fn flush_now_with_a_stale_permit_is_silent() {
+            let (reg, bridge) = wired_with(1_024);
+            let id = "pace-cooldown-stale";
+            let uri = format_uri(ResourceKind::Shell, id);
+            spawn(&reg, id, cfg(60_000, 60_000, 30, 100));
+            SubscriberRegistryPort::record_bytes(reg.as_ref(), ResourceKind::Shell, id, 1_024);
+            SubscriberRegistryPort::record_bytes(reg.as_ref(), ResourceKind::Shell, id, 1_024);
+            wait_for_count(&bridge, &uri, 1).await;
+            tokio::time::sleep(Duration::from_millis(300)).await;
+            assert_eq!(bridge.count(&uri), 1);
+        }
+    }
+
+    /// Resource-end operation: idempotence, races, map cleanup and release.
+    mod resource_end {
+        use std::sync::Arc;
+        use std::time::Duration;
+
+        use super::super::{MemoryRegistry, format_uri};
+        use super::{RecordingNotifier, StubPeer, all_empty};
+        use crate::adapters::id_generator::uuid::UuidIds;
+        use crate::adapters::subscription::lane_bridge::LaneFanoutBridge;
+        use crate::adapters::subscription::lane_bridge::install_lane_lifetime;
+        use crate::adapters::subscription::subscriber_lane::SubscriberLaneAdapter;
+        use crate::domain::subscription::{FilterRule, LagPolicy, SubId, SubscriptionLifetime};
+        use crate::ports::notifier::PeerHandle;
+        use crate::ports::subscriber_lane::{LanePolicy, SubscriberLaneAsync, SubscriberLanePort};
+        use crate::ports::subscriber_registry::{
+            ResourceKind, SubscriberRegistryAsync, SubscriberRegistryPort,
+        };
+
+        fn lanes() -> Arc<SubscriberLaneAdapter<UuidIds>> {
+            SubscriberLaneAdapter::new(Arc::new(UuidIds), 16, 16, 64)
+        }
+
+        fn lane_policy(peer: Option<Arc<dyn PeerHandle>>) -> LanePolicy {
+            LanePolicy {
+                lag_policy: LagPolicy::Snapshot,
+                lifetime: SubscriptionLifetime::Manual,
+                filter: FilterRule::None,
+                buffer_size: 16,
+                peer,
+            }
+        }
+
+        fn wired() -> (
+            Arc<MemoryRegistry<RecordingNotifier>>,
+            Arc<SubscriberLaneAdapter<UuidIds>>,
+            Arc<RecordingNotifier>,
+        ) {
+            let notifier = Arc::new(RecordingNotifier::default());
+            let reg = MemoryRegistry::new(Arc::clone(&notifier));
+            let lanes = lanes();
+            reg.install_lane_bridge(LaneFanoutBridge::with_inline_max(
+                Arc::clone(&lanes),
+                Arc::clone(&notifier),
+                1024,
+            ));
+            install_lane_lifetime(&reg, &lanes, |_| {});
+            (reg, lanes, notifier)
+        }
+
+        async fn wait_until(mut condition: impl FnMut() -> bool) {
+            let deadline = tokio::time::Instant::now() + Duration::from_secs(2);
+            while !condition() {
+                assert!(
+                    tokio::time::Instant::now() < deadline,
+                    "condition not reached in time"
+                );
+                tokio::time::sleep(Duration::from_millis(5)).await;
+            }
+        }
+
+        fn assert_no_resource_state(reg: &MemoryRegistry<RecordingNotifier>, uri: &str) {
+            assert!(all_empty(&reg.wakers), "wakers not empty");
+            assert!(all_empty(&reg.flush_now), "flush_now not empty");
+            assert!(all_empty(&reg.bytes_since_flush), "gate not empty");
+            assert!(all_empty(&reg.sequence_counters), "sequences not empty");
+            assert!(all_empty(&reg.event_tails), "event tails not empty");
+            assert!(reg.debounce_tasks.is_empty(), "debouncer task left");
+            assert_eq!(reg.subscribers_for_uri(uri), 0, "subscriber left");
+        }
+
+        #[tokio::test(flavor = "multi_thread")]
+        async fn finish_without_pending_window_inserts_no_gate() {
+            // The terminal read must not lazily create a `FlushState`
+            // that the cleanup removes again.
+            let reg = MemoryRegistry::new(Arc::new(RecordingNotifier::default()));
+            reg.finish_resource(ResourceKind::Command, "never-written")
+                .await;
+            assert!(all_empty(&reg.bytes_since_flush));
+            assert!(all_empty(&reg.sequence_counters));
+            assert!(all_empty(&reg.event_tails));
+        }
+
+        #[tokio::test(flavor = "multi_thread")]
+        async fn double_terminal_is_a_noop() {
+            let notifier = Arc::new(RecordingNotifier::default());
+            let reg = MemoryRegistry::new(Arc::clone(&notifier));
+            let uri = "command://double-terminal/output";
+            let peer: Arc<dyn PeerHandle> = StubPeer::new("peer-double");
+            let _ = reg
+                .subscribe(
+                    ResourceKind::Command,
+                    "double-terminal".to_string(),
+                    uri.to_string(),
+                    peer,
+                )
+                .await;
+            reg.record_bytes(ResourceKind::Command, "double-terminal", 8);
+            reg.finish_resource(ResourceKind::Command, "double-terminal")
+                .await;
+            reg.finish_resource(ResourceKind::Command, "double-terminal")
+                .await;
+            let events = notifier.events.lock().unwrap();
+            assert_eq!(events.len(), 1, "exactly one final notification");
+            drop(events);
+            assert_no_resource_state(&reg, uri);
+        }
+
+        #[tokio::test(flavor = "multi_thread")]
+        async fn terminal_racing_open_leaves_one_live_consumer() {
+            let (reg, _lanes, _notifier) = wired();
+            for round in 0..200_u32 {
+                let id = format!("race-open-{round}");
+                let uri = format_uri(ResourceKind::Command, &id);
+                let old: Arc<dyn PeerHandle> = StubPeer::new("peer-old");
+                let _ = reg
+                    .subscribe(ResourceKind::Command, id.clone(), uri.clone(), old)
+                    .await
+                    .expect("old consumer subscribes");
+                reg.end_resource(ResourceKind::Command, &id);
+                let fresh: Arc<dyn PeerHandle> = StubPeer::new("peer-new");
+                let _fresh_sub = reg
+                    .subscribe_with_sub_id(
+                        ResourceKind::Command,
+                        &id,
+                        &uri,
+                        Arc::clone(&fresh),
+                        SubId::new(format!("sub-{round}")),
+                    )
+                    .expect("racing open");
+                // The cleanup may close the racing consumer; either way it
+                // converges on a consistent (subscriber, task) pair with no
+                // survivor of the old state. Wait for it to stay put.
+                let deadline = tokio::time::Instant::now() + Duration::from_secs(2);
+                let mut stable = 0_u8;
+                let mut last: Option<(usize, usize)> = None;
+                while stable < 4 {
+                    let subscribers = reg.subscribers_for_uri(&uri);
+                    let tasks = usize::from(reg.has_debouncer(ResourceKind::Command, &id));
+                    last = Some((subscribers, tasks));
+                    // Both consumers can overlap while the cleanup is in
+                    // flight; one task serves both.
+                    assert!(subscribers <= 2, "round {round}: leaked subscriber");
+                    assert!(tasks <= 1, "round {round}: orphaned debouncer");
+                    if subscribers <= 1 && subscribers == tasks {
+                        stable = stable.saturating_add(1);
+                    } else {
+                        stable = 0;
+                    }
+                    assert!(
+                        tokio::time::Instant::now() < deadline,
+                        "round {round}: cleanup did not settle"
+                    );
+                    tokio::time::sleep(Duration::from_millis(3)).await;
+                }
+                if last.is_some_and(|(subscribers, _)| subscribers == 1) {
+                    // The racing consumer won: exactly one task serves it.
+                    assert_eq!(
+                        last.map(|(_, tasks)| tasks),
+                        Some(1),
+                        "round {round}: surviving consumer lost its task"
+                    );
+                    assert!(
+                        SubscriberRegistryAsync::unsubscribe(reg.as_ref(), &fresh.id(), &uri).await
+                    );
+                } else {
+                    // The cleanup won; a genuinely new consumer gets
+                    // exactly one task and one subscription.
+                    let later: Arc<dyn PeerHandle> = StubPeer::new("peer-later");
+                    reg.subscribe_with_sub_id(
+                        ResourceKind::Command,
+                        &id,
+                        &uri,
+                        Arc::clone(&later),
+                        SubId::new(format!("later-{round}")),
+                    )
+                    .expect("later open");
+                    assert_eq!(reg.subscribers_for_uri(&uri), 1, "round {round}");
+                    assert!(
+                        reg.has_debouncer(ResourceKind::Command, &id),
+                        "round {round}"
+                    );
+                    assert!(
+                        SubscriberRegistryAsync::unsubscribe(reg.as_ref(), &later.id(), &uri).await
+                    );
+                }
+                assert_eq!(reg.subscribers_for_uri(&uri), 0);
+                assert!(!reg.has_debouncer(ResourceKind::Command, &id));
+            }
+        }
+
+        #[tokio::test(flavor = "multi_thread")]
+        async fn terminal_racing_close_is_idempotent() {
+            let notifier = Arc::new(RecordingNotifier::default());
+            let reg = MemoryRegistry::new(Arc::clone(&notifier));
+            for round in 0..200_u32 {
+                let id = format!("race-close-{round}");
+                let uri = format_uri(ResourceKind::Command, &id);
+                let peer: Arc<dyn PeerHandle> = StubPeer::new("peer-race-close");
+                let _ = reg
+                    .subscribe(ResourceKind::Command, id.clone(), uri.clone(), peer)
+                    .await
+                    .expect("consumer subscribes");
+                reg.record_bytes(ResourceKind::Command, &id, 8);
+                tokio::join!(
+                    reg.finish_resource(ResourceKind::Command, &id),
+                    reg.finish_resource(ResourceKind::Command, &id),
+                );
+                assert_eq!(
+                    notifier.events.lock().unwrap().len(),
+                    round as usize + 1,
+                    "at most one final notification per round"
+                );
+                assert_no_resource_state(&reg, &uri);
+            }
+        }
+
+        #[tokio::test(flavor = "multi_thread")]
+        async fn resource_end_removes_every_per_resource_map() {
+            let (reg, lanes, _notifier) = wired();
+            for i in 0..8_u8 {
+                let id = format!("end-{i}");
+                let uri = format_uri(ResourceKind::Command, &id);
+                let peer: Arc<dyn PeerHandle> = StubPeer::new(&format!("peer-end-{i}"));
+                lanes
+                    .open_lane(
+                        uri.clone(),
+                        ResourceKind::Command,
+                        id.clone(),
+                        lane_policy(Some(Arc::clone(&peer))),
+                    )
+                    .await
+                    .expect("lane opens");
+                reg.subscribe_with_sub_id(
+                    ResourceKind::Command,
+                    &id,
+                    &uri,
+                    peer,
+                    SubId::new(format!("sub-end-{i}")),
+                )
+                .expect("peer subscribes");
+                reg.record_bytes(ResourceKind::Command, &id, 12);
+                let _ = reg.next_seq(ResourceKind::Command, &id);
+                reg.finish_resource(ResourceKind::Command, &id).await;
+                assert_no_resource_state(&reg, &uri);
+                assert!(reg.peer_progress.is_empty(), "peer cursor left");
+                assert!(reg.sub_progress.is_empty(), "sub cursor left");
+                assert!(lanes.list_subs().is_empty(), "lane left");
+            }
+        }
+
+        #[tokio::test(flavor = "multi_thread")]
+        async fn post_terminal_read_restarts_at_zero() {
+            let reg = MemoryRegistry::new(Arc::new(RecordingNotifier::default()));
+            let uri = "command://post-terminal/output";
+            let peer: Arc<dyn PeerHandle> = StubPeer::new("peer-post");
+            let _ = reg
+                .subscribe(
+                    ResourceKind::Command,
+                    "post-terminal".to_string(),
+                    uri.to_string(),
+                    Arc::clone(&peer),
+                )
+                .await;
+            let peer_id = peer.id();
+            let _ = reg.advance_peer_byte_cursor(&peer_id, uri, 5);
+            assert_eq!(reg.peer_byte_cursor(&peer_id, uri), 5);
+            reg.finish_resource(ResourceKind::Command, "post-terminal")
+                .await;
+            assert_eq!(
+                reg.peer_byte_cursor(&peer_id, uri),
+                0,
+                "the first read after a terminal restarts at zero"
+            );
+            assert_eq!(reg.advance_peer_byte_cursor(&peer_id, uri, 3), 3);
+        }
+
+        #[tokio::test(flavor = "multi_thread")]
+        async fn sub_close_removes_the_peer_cursor() {
+            let (reg, lanes, _notifier) = wired();
+            let uri = "shell://sub-close-cursor/output";
+            let peer: Arc<dyn PeerHandle> = StubPeer::new("peer-close");
+            let peer_id = peer.id();
+            let sub_id = lanes
+                .open_lane(
+                    uri.to_string(),
+                    ResourceKind::Shell,
+                    "sub-close-cursor".to_string(),
+                    lane_policy(Some(Arc::clone(&peer))),
+                )
+                .await
+                .expect("lane opens");
+            // No peer subscription here: the peer cursor must go with its
+            // last lane alone.
+            let _ = reg.advance_peer_byte_cursor(&peer_id, uri, 9);
+            let _ = reg.advance_sub_byte_cursor(&sub_id, uri, 9);
+            lanes.close_lane(&sub_id).await.expect("lane closes");
+            assert!(
+                !reg.peer_progress.contains_key(&(peer_id, uri.to_string())),
+                "peer cursor must go with its last lane"
+            );
+            assert!(
+                !reg.sub_progress.contains_key(&(sub_id, uri.to_string())),
+                "sub cursor must go with its lane"
+            );
+        }
+
+        #[tokio::test(flavor = "multi_thread")]
+        async fn terminal_cleanup_holds_no_strong_cycle() {
+            let notifier = Arc::new(RecordingNotifier::default());
+            let lanes = lanes();
+            let weak_lanes = Arc::downgrade(&lanes);
+            let weak_registry = {
+                let reg = MemoryRegistry::new(Arc::clone(&notifier));
+                let bridge = LaneFanoutBridge::with_inline_max(
+                    Arc::clone(&lanes),
+                    Arc::clone(&notifier),
+                    1024,
+                );
+                reg.install_lane_bridge(bridge);
+                install_lane_lifetime(&reg, &lanes, |_| {});
+                let weak_registry = Arc::downgrade(&reg);
+                let uri = "shell://cycle/output".to_string();
+                let peer: Arc<dyn PeerHandle> = StubPeer::new("peer-cycle");
+                lanes
+                    .open_lane(
+                        uri.clone(),
+                        ResourceKind::Shell,
+                        "cycle".to_string(),
+                        lane_policy(Some(Arc::clone(&peer))),
+                    )
+                    .await
+                    .expect("lane opens");
+                reg.subscribe_with_sub_id(
+                    ResourceKind::Shell,
+                    "cycle",
+                    &uri,
+                    peer,
+                    SubId::new("cycle-sub".to_string()),
+                )
+                .expect("peer subscribes");
+                reg.end_resource(ResourceKind::Shell, "cycle");
+                wait_until(|| {
+                    !reg.has_debouncer(ResourceKind::Shell, "cycle")
+                        && reg.subscribers_for_uri(&uri) == 0
+                })
+                .await;
+                weak_registry
+            };
+            drop(lanes);
+            drop(notifier);
+            wait_until(|| weak_registry.upgrade().is_none() && weak_lanes.upgrade().is_none())
+                .await;
         }
     }
 }

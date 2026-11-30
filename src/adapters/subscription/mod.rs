@@ -20,8 +20,16 @@ pub mod channel_mux;
 #[cfg(any(test, feature = "test-fixtures"))]
 pub mod fake;
 pub mod filter;
+pub(crate) mod flush_state;
 pub mod lane_bridge;
 pub mod legacy;
 pub mod memory_registry;
 pub mod replay;
 pub mod subscriber_lane;
+
+/// Serializes unit tests that install a forwarder on the process-wide
+/// `legacy::SUBSCRIPTION_REGISTRY`. Async so a waiting test yields its
+/// worker thread instead of blocking it.
+#[cfg(test)]
+pub(crate) static GLOBAL_FORWARDER_TEST_LOCK: std::sync::LazyLock<tokio::sync::Mutex<()>> =
+    std::sync::LazyLock::new(|| tokio::sync::Mutex::new(()));

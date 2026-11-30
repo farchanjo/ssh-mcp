@@ -38,6 +38,25 @@ pub enum ResourceKind {
     Rsync,
 }
 
+impl ResourceKind {
+    /// Number of resource kinds, i.e. the length of a per-kind array.
+    pub const COUNT: usize = 7;
+
+    /// Dense array index for this kind.
+    #[must_use]
+    pub const fn index(self) -> usize {
+        match self {
+            Self::Shell => 0,
+            Self::Command => 1,
+            Self::Transfer => 2,
+            Self::Session => 3,
+            Self::Forward => 4,
+            Self::Serial => 5,
+            Self::Rsync => 6,
+        }
+    }
+}
+
 /// Snapshot of a single subscription record returned by the registry.
 #[derive(Debug, Clone)]
 pub struct SubscriberSnapshot {
@@ -219,5 +238,27 @@ mod tests {
         set.insert(ResourceKind::Shell);
         set.insert(ResourceKind::Command);
         assert_eq!(set.len(), 2);
+    }
+
+    #[test]
+    fn resource_kind_index_is_dense_and_unique() {
+        let kinds = [
+            ResourceKind::Shell,
+            ResourceKind::Command,
+            ResourceKind::Transfer,
+            ResourceKind::Session,
+            ResourceKind::Forward,
+            ResourceKind::Serial,
+            ResourceKind::Rsync,
+        ];
+        let mut seen = [false; ResourceKind::COUNT];
+        for kind in kinds {
+            let index = kind.index();
+            assert!(index < ResourceKind::COUNT, "index out of range");
+            assert!(!seen[index], "duplicate index {index}");
+            seen[index] = true;
+        }
+        assert_eq!(kinds.len(), ResourceKind::COUNT);
+        assert!(seen.iter().all(|slot| *slot));
     }
 }

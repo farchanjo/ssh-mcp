@@ -182,6 +182,34 @@ pub const NOTIFY_KEEPALIVE_S_MIN: u64 = 5;
 /// Cap for the keepalive interval.
 pub const NOTIFY_KEEPALIVE_S_MAX: u64 = 300;
 
+/// Default cooldown (milliseconds) between two threshold-triggered flushes.
+///
+/// The debouncer serves at most one byte-triggered broadcast per cooldown;
+/// bytes recorded inside the window are delivered by the next broadcast.
+pub const DEFAULT_NOTIFY_FLUSH_NOW_MIN_MS: u64 = 10;
+/// Cap for the threshold-flush cooldown.
+pub const NOTIFY_FLUSH_NOW_MIN_MS_MAX: u64 = 1_000;
+
+/// Default per-call payload cap (bytes) for `resources/read`.
+///
+/// The cap bounds one JSON-RPC line for the byte-stream schemes; the read
+/// cursor advances only by the bytes a response actually returned.
+pub const DEFAULT_RESOURCE_READ_MAX_BYTES: usize = 64 * 1024;
+/// Floor for the read cap (`0` is the special "disabled" value handled by
+/// [`resolve_resource_read_max_bytes`]).
+pub const RESOURCE_READ_MAX_BYTES_MIN: usize = 1_024;
+/// Cap for the read cap (1 MiB).
+pub const RESOURCE_READ_MAX_BYTES_MAX: usize = 1_048_576;
+
+/// Default coalescing window (milliseconds) for inline push bursts.
+///
+/// The synchronous inline path accumulates byte windows for a URI and ships
+/// them coalesced when the window elapses; `0` ships one notification per
+/// producer write.
+pub const DEFAULT_INLINE_PUSH_COALESCE_MS: u64 = 10;
+/// Cap for the inline coalescing window.
+pub const INLINE_PUSH_COALESCE_MS_MAX: u64 = 1_000;
+
 /// v5 Phase 2 — default per-`SubId` lane mpsc capacity.
 pub const DEFAULT_LANE_BUFFER: usize = 1024;
 /// v5 Phase 2 — floor for the lane mpsc capacity.
@@ -250,6 +278,12 @@ pub const NOTIFY_FLUSH_BYTES_ENV_VAR: &str = "SSH_NOTIFY_FLUSH_BYTES";
 pub const NOTIFY_KEEPALIVE_S_ENV_VAR: &str = "SSH_NOTIFY_KEEPALIVE_S";
 /// Environment variable name for the binary peer-GC scan interval.
 pub const PEER_GC_INTERVAL_S_ENV_VAR: &str = "SSH_MCP_PEER_GC_INTERVAL_S";
+/// Environment variable name for the threshold-flush cooldown.
+pub const NOTIFY_FLUSH_NOW_MIN_MS_ENV_VAR: &str = "SSH_NOTIFY_FLUSH_NOW_MIN_MS";
+/// Environment variable name for the per-call `resources/read` cap.
+pub const RESOURCE_READ_MAX_BYTES_ENV_VAR: &str = "SSH_RESOURCE_READ_MAX_BYTES";
+/// Environment variable name for the inline push coalescing window.
+pub const INLINE_PUSH_COALESCE_MS_ENV_VAR: &str = "SSH_INLINE_PUSH_COALESCE_MS";
 
 /// Environment variable name for the v4.7 `structured_content` runtime gate.
 ///
@@ -818,6 +852,59 @@ pub fn resolve_notify_keepalive_s() -> u64 {
         .and_then(|v| v.parse::<u64>().ok())
         .unwrap_or(DEFAULT_NOTIFY_KEEPALIVE_S);
     raw.clamp(NOTIFY_KEEPALIVE_S_MIN, NOTIFY_KEEPALIVE_S_MAX)
+}
+
+/// Resolve the cooldown between two threshold-triggered flushes
+/// (milliseconds).
+///
+/// Reads `SSH_NOTIFY_FLUSH_NOW_MIN_MS` (default 10) and clamps to
+/// `[0, NOTIFY_FLUSH_NOW_MIN_MS_MAX]`. `0` disables the cooldown, so every
+/// threshold crossing flushes immediately.
+#[must_use]
+pub fn resolve_notify_flush_now_min_ms() -> u64 {
+    let raw = env::var(NOTIFY_FLUSH_NOW_MIN_MS_ENV_VAR)
+        .ok()
+        .and_then(|v| v.parse::<u64>().ok())
+        .unwrap_or(DEFAULT_NOTIFY_FLUSH_NOW_MIN_MS);
+    raw.min(NOTIFY_FLUSH_NOW_MIN_MS_MAX)
+}
+
+/// Resolve the per-call `resources/read` payload cap (bytes).
+///
+/// Reads `SSH_RESOURCE_READ_MAX_BYTES` (default `65_536` / 64 KiB) and
+/// accepts the same `bytesize` grammar as [`resolve_notify_flush_bytes`].
+/// `0` returns `0`, meaning the cap is disabled and a read returns the whole
+/// window. Any non-zero value is clamped to
+/// `[RESOURCE_READ_MAX_BYTES_MIN, RESOURCE_READ_MAX_BYTES_MAX]`.
+#[must_use]
+pub fn resolve_resource_read_max_bytes() -> usize {
+    let Ok(raw) = env::var(RESOURCE_READ_MAX_BYTES_ENV_VAR) else {
+        return DEFAULT_RESOURCE_READ_MAX_BYTES;
+    };
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return DEFAULT_RESOURCE_READ_MAX_BYTES;
+    }
+    let parsed = parse_bytesize(trimmed).unwrap_or(DEFAULT_RESOURCE_READ_MAX_BYTES);
+    if parsed == 0 {
+        0
+    } else {
+        parsed.clamp(RESOURCE_READ_MAX_BYTES_MIN, RESOURCE_READ_MAX_BYTES_MAX)
+    }
+}
+
+/// Resolve the inline push coalescing window (milliseconds).
+///
+/// Reads `SSH_INLINE_PUSH_COALESCE_MS` (default 10) and clamps to
+/// `[0, INLINE_PUSH_COALESCE_MS_MAX]`. `0` ships one notification per
+/// producer write.
+#[must_use]
+pub fn resolve_inline_push_coalesce_ms() -> u64 {
+    let raw = env::var(INLINE_PUSH_COALESCE_MS_ENV_VAR)
+        .ok()
+        .and_then(|v| v.parse::<u64>().ok())
+        .unwrap_or(DEFAULT_INLINE_PUSH_COALESCE_MS);
+    raw.min(INLINE_PUSH_COALESCE_MS_MAX)
 }
 
 /// Resolve the peer-GC scan interval (seconds).
@@ -2471,6 +2558,228 @@ mod tests {
                 // SAFETY: Holding ENV_TEST_MUTEX, no concurrent env access
                 unsafe { remove_env(NOTIFY_KEEPALIVE_S_ENV_VAR) };
                 assert_eq!(result, NOTIFY_KEEPALIVE_S_MAX);
+            }
+        }
+
+        mod notify_flush_now_min_ms {
+            use super::*;
+
+            #[test]
+            fn defaults_when_env_unset() {
+                let _guard = ENV_TEST_MUTEX.lock().unwrap();
+                // SAFETY: held mutex, no concurrent env access
+                unsafe { remove_env(NOTIFY_FLUSH_NOW_MIN_MS_ENV_VAR) };
+                assert_eq!(
+                    resolve_notify_flush_now_min_ms(),
+                    DEFAULT_NOTIFY_FLUSH_NOW_MIN_MS
+                );
+            }
+
+            #[test]
+            fn uses_env_var_when_in_range() {
+                let _guard = ENV_TEST_MUTEX.lock().unwrap();
+                // SAFETY: held mutex, no concurrent env access
+                unsafe { set_env(NOTIFY_FLUSH_NOW_MIN_MS_ENV_VAR, "250") };
+                let result = resolve_notify_flush_now_min_ms();
+                // SAFETY: held mutex, no concurrent env access
+                unsafe { remove_env(NOTIFY_FLUSH_NOW_MIN_MS_ENV_VAR) };
+                assert_eq!(result, 250);
+            }
+
+            #[test]
+            fn zero_disables_the_cooldown() {
+                let _guard = ENV_TEST_MUTEX.lock().unwrap();
+                // SAFETY: held mutex, no concurrent env access
+                unsafe { set_env(NOTIFY_FLUSH_NOW_MIN_MS_ENV_VAR, "0") };
+                let result = resolve_notify_flush_now_min_ms();
+                // SAFETY: held mutex, no concurrent env access
+                unsafe { remove_env(NOTIFY_FLUSH_NOW_MIN_MS_ENV_VAR) };
+                assert_eq!(result, 0);
+            }
+
+            #[test]
+            fn above_cap_clamps_down() {
+                let _guard = ENV_TEST_MUTEX.lock().unwrap();
+                // SAFETY: held mutex, no concurrent env access
+                unsafe { set_env(NOTIFY_FLUSH_NOW_MIN_MS_ENV_VAR, "999999") };
+                let result = resolve_notify_flush_now_min_ms();
+                // SAFETY: held mutex, no concurrent env access
+                unsafe { remove_env(NOTIFY_FLUSH_NOW_MIN_MS_ENV_VAR) };
+                assert_eq!(result, NOTIFY_FLUSH_NOW_MIN_MS_MAX);
+            }
+
+            #[test]
+            fn invalid_value_falls_back_to_default() {
+                let _guard = ENV_TEST_MUTEX.lock().unwrap();
+                // SAFETY: held mutex, no concurrent env access
+                unsafe { set_env(NOTIFY_FLUSH_NOW_MIN_MS_ENV_VAR, "soon") };
+                let result = resolve_notify_flush_now_min_ms();
+                // SAFETY: held mutex, no concurrent env access
+                unsafe { remove_env(NOTIFY_FLUSH_NOW_MIN_MS_ENV_VAR) };
+                assert_eq!(result, DEFAULT_NOTIFY_FLUSH_NOW_MIN_MS);
+            }
+
+            #[test]
+            fn constants_are_consistent() {
+                assert_eq!(DEFAULT_NOTIFY_FLUSH_NOW_MIN_MS, 10);
+                assert_eq!(NOTIFY_FLUSH_NOW_MIN_MS_MAX, 1_000);
+                assert!(DEFAULT_NOTIFY_FLUSH_NOW_MIN_MS <= NOTIFY_FLUSH_NOW_MIN_MS_MAX);
+            }
+        }
+
+        mod resource_read_max_bytes {
+            use super::*;
+
+            #[test]
+            fn defaults_when_env_unset() {
+                let _guard = ENV_TEST_MUTEX.lock().unwrap();
+                // SAFETY: held mutex, no concurrent env access
+                unsafe { remove_env(RESOURCE_READ_MAX_BYTES_ENV_VAR) };
+                assert_eq!(
+                    resolve_resource_read_max_bytes(),
+                    DEFAULT_RESOURCE_READ_MAX_BYTES
+                );
+            }
+
+            #[test]
+            fn parses_bare_integer_bytes() {
+                let _guard = ENV_TEST_MUTEX.lock().unwrap();
+                // SAFETY: held mutex, no concurrent env access
+                unsafe { set_env(RESOURCE_READ_MAX_BYTES_ENV_VAR, "32768") };
+                let result = resolve_resource_read_max_bytes();
+                // SAFETY: held mutex, no concurrent env access
+                unsafe { remove_env(RESOURCE_READ_MAX_BYTES_ENV_VAR) };
+                assert_eq!(result, 32_768);
+            }
+
+            #[test]
+            fn parses_kilobyte_suffix() {
+                let _guard = ENV_TEST_MUTEX.lock().unwrap();
+                // SAFETY: held mutex, no concurrent env access
+                unsafe { set_env(RESOURCE_READ_MAX_BYTES_ENV_VAR, "8k") };
+                let result = resolve_resource_read_max_bytes();
+                // SAFETY: held mutex, no concurrent env access
+                unsafe { remove_env(RESOURCE_READ_MAX_BYTES_ENV_VAR) };
+                assert_eq!(result, 8_000);
+            }
+
+            #[test]
+            fn zero_disables_the_cap() {
+                let _guard = ENV_TEST_MUTEX.lock().unwrap();
+                // SAFETY: held mutex, no concurrent env access
+                unsafe { set_env(RESOURCE_READ_MAX_BYTES_ENV_VAR, "0") };
+                let result = resolve_resource_read_max_bytes();
+                // SAFETY: held mutex, no concurrent env access
+                unsafe { remove_env(RESOURCE_READ_MAX_BYTES_ENV_VAR) };
+                assert_eq!(result, 0);
+            }
+
+            #[test]
+            fn below_floor_clamps_up() {
+                let _guard = ENV_TEST_MUTEX.lock().unwrap();
+                // SAFETY: held mutex, no concurrent env access
+                unsafe { set_env(RESOURCE_READ_MAX_BYTES_ENV_VAR, "100") };
+                let result = resolve_resource_read_max_bytes();
+                // SAFETY: held mutex, no concurrent env access
+                unsafe { remove_env(RESOURCE_READ_MAX_BYTES_ENV_VAR) };
+                assert_eq!(result, RESOURCE_READ_MAX_BYTES_MIN);
+            }
+
+            #[test]
+            fn above_cap_clamps_down() {
+                let _guard = ENV_TEST_MUTEX.lock().unwrap();
+                // SAFETY: held mutex, no concurrent env access
+                unsafe { set_env(RESOURCE_READ_MAX_BYTES_ENV_VAR, "10mib") };
+                let result = resolve_resource_read_max_bytes();
+                // SAFETY: held mutex, no concurrent env access
+                unsafe { remove_env(RESOURCE_READ_MAX_BYTES_ENV_VAR) };
+                assert_eq!(result, RESOURCE_READ_MAX_BYTES_MAX);
+            }
+
+            #[test]
+            fn unknown_suffix_falls_back_to_default() {
+                let _guard = ENV_TEST_MUTEX.lock().unwrap();
+                // SAFETY: held mutex, no concurrent env access
+                unsafe { set_env(RESOURCE_READ_MAX_BYTES_ENV_VAR, "8x") };
+                let result = resolve_resource_read_max_bytes();
+                // SAFETY: held mutex, no concurrent env access
+                unsafe { remove_env(RESOURCE_READ_MAX_BYTES_ENV_VAR) };
+                assert_eq!(result, DEFAULT_RESOURCE_READ_MAX_BYTES);
+            }
+
+            #[test]
+            fn constants_are_consistent() {
+                assert_eq!(DEFAULT_RESOURCE_READ_MAX_BYTES, 65_536);
+                assert_eq!(RESOURCE_READ_MAX_BYTES_MIN, 1_024);
+                assert_eq!(RESOURCE_READ_MAX_BYTES_MAX, 1_048_576);
+                assert!(RESOURCE_READ_MAX_BYTES_MIN <= DEFAULT_RESOURCE_READ_MAX_BYTES);
+                assert!(DEFAULT_RESOURCE_READ_MAX_BYTES <= RESOURCE_READ_MAX_BYTES_MAX);
+            }
+        }
+
+        mod inline_push_coalesce_ms {
+            use super::*;
+
+            #[test]
+            fn defaults_when_env_unset() {
+                let _guard = ENV_TEST_MUTEX.lock().unwrap();
+                // SAFETY: held mutex, no concurrent env access
+                unsafe { remove_env(INLINE_PUSH_COALESCE_MS_ENV_VAR) };
+                assert_eq!(
+                    resolve_inline_push_coalesce_ms(),
+                    DEFAULT_INLINE_PUSH_COALESCE_MS
+                );
+            }
+
+            #[test]
+            fn uses_env_var_when_in_range() {
+                let _guard = ENV_TEST_MUTEX.lock().unwrap();
+                // SAFETY: held mutex, no concurrent env access
+                unsafe { set_env(INLINE_PUSH_COALESCE_MS_ENV_VAR, "250") };
+                let result = resolve_inline_push_coalesce_ms();
+                // SAFETY: held mutex, no concurrent env access
+                unsafe { remove_env(INLINE_PUSH_COALESCE_MS_ENV_VAR) };
+                assert_eq!(result, 250);
+            }
+
+            #[test]
+            fn zero_ships_per_write() {
+                let _guard = ENV_TEST_MUTEX.lock().unwrap();
+                // SAFETY: held mutex, no concurrent env access
+                unsafe { set_env(INLINE_PUSH_COALESCE_MS_ENV_VAR, "0") };
+                let result = resolve_inline_push_coalesce_ms();
+                // SAFETY: held mutex, no concurrent env access
+                unsafe { remove_env(INLINE_PUSH_COALESCE_MS_ENV_VAR) };
+                assert_eq!(result, 0);
+            }
+
+            #[test]
+            fn above_cap_clamps_down() {
+                let _guard = ENV_TEST_MUTEX.lock().unwrap();
+                // SAFETY: held mutex, no concurrent env access
+                unsafe { set_env(INLINE_PUSH_COALESCE_MS_ENV_VAR, "999999") };
+                let result = resolve_inline_push_coalesce_ms();
+                // SAFETY: held mutex, no concurrent env access
+                unsafe { remove_env(INLINE_PUSH_COALESCE_MS_ENV_VAR) };
+                assert_eq!(result, INLINE_PUSH_COALESCE_MS_MAX);
+            }
+
+            #[test]
+            fn invalid_value_falls_back_to_default() {
+                let _guard = ENV_TEST_MUTEX.lock().unwrap();
+                // SAFETY: held mutex, no concurrent env access
+                unsafe { set_env(INLINE_PUSH_COALESCE_MS_ENV_VAR, "later") };
+                let result = resolve_inline_push_coalesce_ms();
+                // SAFETY: held mutex, no concurrent env access
+                unsafe { remove_env(INLINE_PUSH_COALESCE_MS_ENV_VAR) };
+                assert_eq!(result, DEFAULT_INLINE_PUSH_COALESCE_MS);
+            }
+
+            #[test]
+            fn constants_are_consistent() {
+                assert_eq!(DEFAULT_INLINE_PUSH_COALESCE_MS, 10);
+                assert_eq!(INLINE_PUSH_COALESCE_MS_MAX, 1_000);
+                assert!(DEFAULT_INLINE_PUSH_COALESCE_MS <= INLINE_PUSH_COALESCE_MS_MAX);
             }
         }
 
