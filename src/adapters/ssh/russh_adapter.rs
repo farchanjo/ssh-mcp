@@ -44,6 +44,7 @@
 //!   binary boots with no sessions, identical to the v3 server.
 
 use std::fmt;
+use std::mem;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
@@ -86,6 +87,7 @@ use crate::adapters::ssh::internal::status_sink::{
     SharedShellRegistrationSink, SharedShellStatusSink,
 };
 use crate::adapters::ssh::internal::types::{AsyncCommandInfo, AsyncCommandStatus};
+use crate::adapters::subscription::legacy::{ResourceKind, SUBSCRIPTION_REGISTRY};
 use crate::domain::auth::AuthError;
 use crate::domain::command::{CommandEntity, CommandRequest};
 use crate::domain::error::DomainError;
@@ -445,6 +447,8 @@ impl RusshAdapter {
             if let Some((_, record)) = self.forwards.remove(&port) {
                 record.cancel.cancel();
                 record.accept_handle.abort();
+                SUBSCRIPTION_REGISTRY
+                    .end_resource(ResourceKind::Forward, record.forward_id.as_ref());
             }
         }
     }
@@ -814,6 +818,7 @@ impl SshClientPort for RusshAdapter {
         // keeps the repo in sync if a non-use-case path (inactivity
         // sweep, future bulk-close) drives the close. v4.3 fix.
         self.shell_registration_sink.unregister(shell_id).await;
+        SUBSCRIPTION_REGISTRY.end_resource(ResourceKind::Shell, shell_id.as_str());
         Ok(())
     }
 
@@ -873,6 +878,9 @@ impl SshClientPort for RusshAdapter {
             channel_open_timeout: self.config.channel_open_timeout,
             forward_id: Arc::from(forward_id),
         };
+        // Keep the id on the record so both close paths can end the
+        // `forward://<id>/events` resource after aborting the listener.
+        let record_forward_id = Arc::clone(&route.forward_id);
         let task = tokio::spawn(async move {
             run_forward_accept_loop(listener, task_handle, route, task_cancel).await;
         });
@@ -882,6 +890,7 @@ impl SshClientPort for RusshAdapter {
                 cancel,
                 accept_handle: task,
                 session_id: session_id.clone(),
+                forward_id: record_forward_id,
             },
         );
         Ok(ForwardHandle { bound_addr })
@@ -893,6 +902,7 @@ impl SshClientPort for RusshAdapter {
         };
         record.cancel.cancel();
         record.accept_handle.abort();
+        SUBSCRIPTION_REGISTRY.end_resource(ResourceKind::Forward, record.forward_id.as_ref());
         Ok(())
     }
 }
@@ -904,6 +914,9 @@ struct ForwardRecord {
     cancel: CancellationToken,
     accept_handle: JoinHandle<()>,
     session_id: SessionId,
+    /// `forward://<id>/events` resource id, kept so both close paths can
+    /// end the resource.
+    forward_id: Arc<str>,
 }
 
 /// Per-forward routing + identity bundle threaded through the accept-loop
@@ -1347,7 +1360,12 @@ impl RusshAdapter {
         let running = Arc::new(RunningShell::new(cancel_token.clone(), buffer_cap));
 
         spawn_shell_writer_task(write_half, input_rx, cancel_token.clone());
-        spawn_shell_reader_task(read_half, &running, shell_id.clone());
+        spawn_shell_reader_task(
+            read_half,
+            &running,
+            shell_id.clone(),
+            Arc::clone(&self.shell_status_sink),
+        );
 
         match self.shells.entry(shell_id.clone()) {
             Entry::Vacant(slot) => {
@@ -1455,13 +1473,20 @@ struct ShellReaderHandles {
     last_activity_ms: Arc<AtomicU64>,
     produced_total: Arc<AtomicU64>,
     shell_id: ShellId,
+    /// Status sink used to mark the shell `Closed` when the remote side
+    /// reaches EOF without an explicit `close_shell`.
+    shell_status_sink: SharedShellStatusSink,
 }
 
 impl ShellReaderHandles {
     /// Build the bundle from a borrowed [`Arc<RunningShell>`] without
     /// consuming it — the caller still needs the `Arc` to register the
     /// shell record.
-    fn from_running(running: &Arc<RunningShell>, shell_id: ShellId) -> Self {
+    fn from_running(
+        running: &Arc<RunningShell>,
+        shell_id: ShellId,
+        shell_status_sink: SharedShellStatusSink,
+    ) -> Self {
         Self {
             history: Arc::clone(&running.history),
             output_tx: running.output_tx.clone(),
@@ -1471,6 +1496,7 @@ impl ShellReaderHandles {
             last_activity_ms: Arc::clone(&running.last_activity_ms),
             produced_total: Arc::clone(&running.produced_total),
             shell_id,
+            shell_status_sink,
         }
     }
 }
@@ -1485,8 +1511,9 @@ fn spawn_shell_reader_task(
     read_half: russh::ChannelReadHalf,
     running: &Arc<RunningShell>,
     shell_id: ShellId,
+    shell_status_sink: SharedShellStatusSink,
 ) {
-    let handles = ShellReaderHandles::from_running(running, shell_id);
+    let handles = ShellReaderHandles::from_running(running, shell_id, shell_status_sink);
     tokio::spawn(async move {
         run_shell_reader(read_half, handles).await;
     });
@@ -1524,6 +1551,22 @@ async fn run_shell_reader(mut read_half: russh::ChannelReadHalf, handles: ShellR
         );
         notify_shell_resource(handles.shell_id.as_str(), &tail);
     }
+    finish_shell_reader(&handles).await;
+}
+
+/// Terminal half of [`run_shell_reader`]: a remote EOF / Close / None
+/// marks the shell `Closed` through the status sink and ends the resource
+/// so its lanes, peers and per-resource state go with it.
+///
+/// The repository row is deliberately kept (unlike `close_shell`, which
+/// unregisters it) so a `resources/read` of the final tail still resolves
+/// after the last EOF notification.
+async fn finish_shell_reader(handles: &ShellReaderHandles) {
+    handles
+        .shell_status_sink
+        .mark_closed(&handles.shell_id)
+        .await;
+    SUBSCRIPTION_REGISTRY.end_resource(ResourceKind::Shell, handles.shell_id.as_str());
 }
 
 fn notify_shell_resource(shell_id: &str, bytes_added: &[u8]) {
@@ -1580,8 +1623,7 @@ fn flush_shell_buffer(
     shell_id: &str,
     produced_total: &AtomicU64,
 ) {
-    let chunk = Bytes::copy_from_slice(local);
-    local.clear();
+    let chunk = Bytes::from(mem::take(local));
     // Count every produced byte *before* head-truncation so long-poll /
     // `wait_for` readers can still detect fresh output once the rolling
     // buffer has reached its cap and stopped growing.
@@ -1590,28 +1632,17 @@ fn flush_shell_buffer(
         Ordering::Relaxed,
     );
     let max_size = usize::try_from(max_buffer_size.load(Ordering::Relaxed)).unwrap_or(usize::MAX);
-    // Capture the buffer length either side of the rcu so head-eviction is
-    // measured outside the (potentially retried) closure. The shell reader
-    // task is the sole writer of `history`, so these loads are exact.
-    let before = history.load().data.len();
-    history.rcu(|current| {
-        let mut combined = Vec::with_capacity(current.data.len() + chunk.len());
-        combined.extend_from_slice(&current.data);
-        combined.extend_from_slice(&chunk);
-        if max_size > 0 && combined.len() > max_size {
-            let excess = combined.len() - max_size;
-            combined.drain(..excess);
-        }
-        RingBuffer {
-            data: Bytes::from(combined),
-        }
-    });
-    let after = history.load().data.len();
+    // The shell reader task is the sole writer of `history`; cloning the
+    // snapshot only bumps the chunk `Arc`, and `push` copies the new chunk
+    // alone.
+    let snapshot = history.load_full();
+    let mut next = RingBuffer::clone(&snapshot);
+    let dropped = next.data.push(chunk.clone(), max_size);
+    history.store(Arc::new(next));
     // Decrement per-peer byte cursors in lockstep with head-eviction so
     // `resources/read shell://<id>/output?cursor=auto` keeps producing a
     // valid start offset — mirrors the async-command path in
     // `internal::client::publish_stdout`.
-    let dropped = chunk.len().saturating_add(before).saturating_sub(after);
     if dropped > 0 {
         use crate::adapters::subscription::legacy::SUBSCRIPTION_REGISTRY;
         let uri = format!("shell://{shell_id}/output");
@@ -2022,7 +2053,7 @@ mod tests {
         // After the head-truncation, only the most recent 4 KiB ('b's)
         // should survive — the original 'a's are head-dropped.
         assert!(
-            snapshot.data.iter().all(|&b| b == b'b'),
+            snapshot.data.to_bytes().iter().all(|&b| b == b'b'),
             "head-truncated buffer must retain only the freshest cap bytes"
         );
     }
@@ -2102,5 +2133,247 @@ mod tests {
         let cap = Arc::new(AtomicU64::new(0));
         cap.store(4096, Ordering::Relaxed);
         assert_eq!(cap.load(Ordering::Relaxed), 4096);
+    }
+
+    /// Shell terminal paths: `close_shell` and a remote EOF both deliver
+    /// the pending bytes once, close the lane and remove the state.
+    mod terminal {
+        use std::sync::atomic::AtomicBool;
+        use std::sync::{Arc, Mutex};
+        use std::time::Duration;
+
+        use super::super::{ForwardRecord, ShellReaderHandles, ShellRecord, finish_shell_reader};
+        use crate::adapters::id_generator::uuid::UuidIds;
+        use crate::adapters::ssh::internal::shell::{RunningShell, WriteRequest};
+        use crate::adapters::ssh::internal::status_sink::ShellStatusSink;
+        use crate::adapters::subscription::GLOBAL_FORWARDER_TEST_LOCK;
+        use crate::adapters::subscription::lane_bridge::{LaneFanoutBridge, install_lane_lifetime};
+        use crate::adapters::subscription::legacy::{ResourceKind, SUBSCRIPTION_REGISTRY};
+        use crate::adapters::subscription::memory_registry::MemoryRegistry;
+        use crate::adapters::subscription::subscriber_lane::SubscriberLaneAdapter;
+        use crate::domain::error::DomainError;
+        use crate::domain::ids::{PeerId, SessionId, ShellId};
+        use crate::domain::inline_payload::InlinePayload;
+        use crate::domain::subscription::{FilterRule, LagPolicy, SubId, SubscriptionLifetime};
+        use crate::ports::notifier::{NotifierPort, PeerHandle, ProducerForwarder};
+        use crate::ports::ssh_client::SshClientPort;
+        use crate::ports::subscriber_lane::{LanePolicy, SubscriberLaneAsync};
+        use crate::ports::subscriber_registry::ResourceKind as PortKind;
+
+        #[derive(Debug, Default)]
+        pub(super) struct RecordingNotifier {
+            pub(super) events: Mutex<Vec<String>>,
+        }
+
+        impl NotifierPort for RecordingNotifier {
+            async fn notify_resource_updated(
+                &self,
+                _peer: Arc<dyn PeerHandle>,
+                uri: &str,
+            ) -> Result<(), DomainError> {
+                self.events
+                    .lock()
+                    .unwrap_or_else(|poisoned| poisoned.into_inner())
+                    .push(uri.to_string());
+                Ok(())
+            }
+
+            async fn notify_ssh_output(
+                &self,
+                _peer: Arc<dyn PeerHandle>,
+                _payload: InlinePayload,
+            ) -> Result<(), DomainError> {
+                Ok(())
+            }
+        }
+
+        #[derive(Debug)]
+        pub(super) struct StubPeer {
+            id: PeerId,
+        }
+
+        impl StubPeer {
+            pub(super) fn new(id: &str) -> Arc<Self> {
+                Arc::new(Self {
+                    id: PeerId::new(id.to_string()),
+                })
+            }
+        }
+
+        impl PeerHandle for StubPeer {
+            fn id(&self) -> PeerId {
+                self.id.clone()
+            }
+
+            fn is_closed(&self) -> bool {
+                false
+            }
+        }
+
+        pub(super) struct Fixture {
+            pub(super) registry: Arc<MemoryRegistry<RecordingNotifier>>,
+            pub(super) lanes: Arc<SubscriberLaneAdapter<UuidIds>>,
+            pub(super) notifier: Arc<RecordingNotifier>,
+            _guard: tokio::sync::MutexGuard<'static, ()>,
+        }
+
+        pub(super) async fn install() -> Fixture {
+            let guard = GLOBAL_FORWARDER_TEST_LOCK.lock().await;
+            let notifier = Arc::new(RecordingNotifier::default());
+            let registry = MemoryRegistry::new(Arc::clone(&notifier));
+            let lanes = SubscriberLaneAdapter::new(Arc::new(UuidIds), 16, 16, 64);
+            registry.install_lane_bridge(LaneFanoutBridge::with_inline_max(
+                Arc::clone(&lanes),
+                Arc::clone(&notifier),
+                1024,
+            ));
+            install_lane_lifetime(&registry, &lanes, |_| {});
+            SUBSCRIPTION_REGISTRY
+                .install_forwarder(Arc::clone(&registry) as Arc<dyn ProducerForwarder>);
+            Fixture {
+                registry,
+                lanes,
+                notifier,
+                _guard: guard,
+            }
+        }
+
+        impl Fixture {
+            pub(super) async fn open(&self, uri: &str, id: &str) -> SubId {
+                self.lanes
+                    .open_lane(
+                        uri.to_string(),
+                        PortKind::Shell,
+                        id.to_string(),
+                        LanePolicy {
+                            lag_policy: LagPolicy::Snapshot,
+                            lifetime: SubscriptionLifetime::Manual,
+                            filter: FilterRule::None,
+                            buffer_size: 16,
+                            peer: Some(StubPeer::new("peer-shell") as Arc<dyn PeerHandle>),
+                        },
+                    )
+                    .await
+                    .expect("lane opens")
+            }
+
+            pub(super) async fn wait_gone(&self, sub_id: &SubId, id: &str, uri: &str) {
+                let deadline = tokio::time::Instant::now() + Duration::from_secs(2);
+                while self.lanes.lane_by_id(sub_id).is_some()
+                    || self.registry.subscribers_for_uri(uri) != 0
+                {
+                    assert!(
+                        tokio::time::Instant::now() < deadline,
+                        "terminal cleanup did not converge"
+                    );
+                    tokio::time::sleep(Duration::from_millis(5)).await;
+                }
+                assert!(!self.registry.has_debouncer(PortKind::Shell, id));
+            }
+        }
+
+        fn record_pending(kind: ResourceKind, id: &str) {
+            SUBSCRIPTION_REGISTRY.record_bytes_with_tail(kind, id, b"pending");
+        }
+
+        #[tokio::test(flavor = "multi_thread")]
+        async fn shell_close_delivers_the_pending_bytes_then_closes_the_lane() {
+            let fixture = install().await;
+            let adapter = super::super::RusshAdapter::new();
+            let id = "sh-terminal-close";
+            let shell_id = ShellId::new(id.to_string());
+            let uri = format!("shell://{id}/output");
+            let sub = fixture.open(&uri, id).await;
+            let (input_tx, _input_rx) = tokio::sync::mpsc::channel::<WriteRequest>(4);
+            let cancel_token = tokio_util::sync::CancellationToken::new();
+            let running = Arc::new(RunningShell::new(cancel_token.clone(), 1024));
+            adapter.shells.insert(
+                shell_id.clone(),
+                ShellRecord {
+                    session_id: SessionId::new("sess-terminal".to_string()),
+                    input_tx,
+                    cancel_token,
+                    running,
+                },
+            );
+            record_pending(ResourceKind::Shell, id);
+            adapter.close_shell(&shell_id).await.expect("close shell");
+            fixture.wait_gone(&sub, id, &uri).await;
+            assert_eq!(
+                fixture.notifier.events.lock().unwrap().len(),
+                1,
+                "exactly one final notification"
+            );
+        }
+
+        #[tokio::test(flavor = "multi_thread")]
+        async fn remote_shell_eof_closes_the_lane_and_marks_the_shell_closed() {
+            use chrono::Utc;
+
+            use crate::adapters::repo::dashmap::shell::DashMapShellRepo;
+            use crate::composition::status_sinks::RepoShellStatusSink;
+            use crate::domain::shell::{ShellEntity, ShellStatus, ShellTerminal};
+            use crate::ports::shell_repo::ShellRepository;
+
+            let fixture = install().await;
+            let id = "sh-terminal-eof";
+            let shell_id = ShellId::new(id.to_string());
+            let uri = format!("shell://{id}/output");
+            let sub = fixture.open(&uri, id).await;
+            let repo = Arc::new(DashMapShellRepo::new());
+            repo.insert(ShellEntity::new(
+                shell_id.clone(),
+                SessionId::new("sess-terminal".to_string()),
+                ShellTerminal::new("xterm".to_string(), 80, 24),
+                Utc::now(),
+                Duration::from_secs(60),
+                1_024,
+            ))
+            .await
+            .expect("shell row inserts");
+            let cancel_token = tokio_util::sync::CancellationToken::new();
+            let running = Arc::new(RunningShell::new(cancel_token, 1_024));
+            let sink: Arc<dyn ShellStatusSink> =
+                Arc::new(RepoShellStatusSink::new(Arc::clone(&repo)));
+            let handles = ShellReaderHandles::from_running(&running, shell_id.clone(), sink);
+            record_pending(ResourceKind::Shell, id);
+            finish_shell_reader(&handles).await;
+            fixture.wait_gone(&sub, id, &uri).await;
+            let row = repo
+                .get(&shell_id)
+                .await
+                .expect("get")
+                .expect("the row must stay after a remote EOF");
+            assert_eq!(row.status, ShellStatus::Closed);
+            assert_eq!(fixture.notifier.events.lock().unwrap().len(), 1);
+        }
+
+        #[tokio::test(flavor = "multi_thread")]
+        async fn forward_close_delivers_then_closes_the_lane() {
+            let fixture = install().await;
+            let adapter = super::super::RusshAdapter::new();
+            let id = "fwd-terminal";
+            let uri = format!("forward://{id}/events");
+            let sub = fixture.open(&uri, id).await;
+            adapter.forwards.insert(
+                7_777,
+                ForwardRecord {
+                    cancel: tokio_util::sync::CancellationToken::new(),
+                    accept_handle: tokio::spawn(async {}),
+                    session_id: SessionId::new("sess-terminal".to_string()),
+                    forward_id: Arc::from(id),
+                },
+            );
+            record_pending(ResourceKind::Forward, id);
+            adapter.close_forward(7_777).await.expect("close forward");
+            fixture.wait_gone(&sub, id, &uri).await;
+            assert_eq!(fixture.notifier.events.lock().unwrap().len(), 1);
+        }
+
+        // Keep the `AtomicBool` import path exercised by a stub peer that
+        // can be marked closed; the shell and forward paths do not need it.
+        fn _closed_flag_is_live() {
+            let _ = AtomicBool::new(false);
+        }
     }
 }

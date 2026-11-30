@@ -49,6 +49,7 @@ use crate::domain::subscription::SubId;
 use crate::domain::transfer::TransferStatus;
 use crate::ports::command_repo::CommandRepository;
 use crate::ports::lifecycle_policy::LifecyclePolicyPort;
+use crate::ports::resource_end::ResourceEndSink;
 use crate::ports::session_repo::SessionRepository;
 use crate::ports::shell_repo::ShellRepository;
 use crate::ports::ssh_client::SshClientPort;
@@ -112,6 +113,9 @@ where
     /// bound to the resources owned by this session so they don't
     /// outlive their producer. Optional for the same fixture reason.
     lane_admin: Option<Arc<dyn LaneAdmin>>,
+    /// Terminal hook for `session://<id>/health`. Optional so hand-built
+    /// fixtures keep compiling; production composition installs it.
+    resource_end: Option<Arc<dyn ResourceEndSink>>,
 }
 
 impl<S, R, CR, ShR, TR> DisconnectSessionUseCase<S, R, CR, ShR, TR>
@@ -141,7 +145,16 @@ where
             transfers,
             lifecycle: None,
             lane_admin: None,
+            resource_end: None,
         }
+    }
+
+    /// Install the terminal hook that ends `session://<id>/health` on the
+    /// disconnect path.
+    #[must_use]
+    pub fn with_resource_end(mut self, resource_end: Arc<dyn ResourceEndSink>) -> Self {
+        self.resource_end = Some(resource_end);
+        self
     }
 
     /// Wire the use case with the lifecycle cascade installed —
@@ -166,6 +179,7 @@ where
             transfers,
             lifecycle: Some(lifecycle),
             lane_admin: Some(lane_admin),
+            resource_end: None,
         }
     }
 
@@ -211,6 +225,14 @@ where
         let commands_cancelled = self.cancel_session_commands(&req.session_id).await?;
 
         self.purge_session_entry(&session).await?;
+        // The session's own health lane is a resource of the session and
+        // must not survive it. The child resources above already closed
+        // theirs; this covers `session://<id>/health` and the remaining
+        // per-resource state.
+        self.close_lanes_for_resource(req.session_id.as_str()).await;
+        if let Some(sink) = self.resource_end.as_ref() {
+            sink.terminal(ResourceKind::Session, req.session_id.as_str());
+        }
         self.ssh.disconnect(&req.session_id).await?;
 
         Ok(DisconnectOutcome {
@@ -331,10 +353,21 @@ mod tests {
     use crate::adapters::subscription::subscriber_lane::SubscriberLaneAdapter;
     use crate::ports::lifecycle_policy::LifecyclePolicyPort;
     use crate::ports::notifier::DebouncerActivator;
+    use crate::ports::resource_end::ResourceEndSink;
     use crate::ports::subscriber_lane::{
         LaneAdmin, LanePolicy, SubscriberLaneAsync, SubscriberLanePort,
     };
     use crate::ports::subscriber_registry::ResourceKind;
+
+    /// End sink over the test-local registry.
+    #[derive(Debug)]
+    struct TestEndSink(Arc<MemoryRegistry<StubNotifier>>);
+
+    impl ResourceEndSink for TestEndSink {
+        fn end(&self, kind: ResourceKind, id: &str) {
+            self.0.end_resource(kind, id);
+        }
+    }
 
     type UseCaseUnderTest = DisconnectSessionUseCase<
         FakeSshClient,
@@ -856,7 +889,7 @@ mod tests {
     }
 
     #[tokio::test(flavor = "multi_thread")]
-    async fn session_cascade_stops_child_debouncers_and_spares_the_health_one() {
+    async fn session_disconnect_closes_the_health_lane_too() {
         let ssh = Arc::new(FakeSshClient::new());
         ssh.queue_disconnect_ok();
         let sessions = Arc::new(DashMapSessionRepo::new());
@@ -889,14 +922,25 @@ mod tests {
             transfers,
             lifecycle,
             Arc::clone(&lanes) as Arc<dyn LaneAdmin>,
-        );
+        )
+        .with_resource_end(Arc::new(TestEndSink(Arc::clone(&reg))));
         uc.execute(DisconnectRequest {
             session_id: seeded.id,
         })
         .await
         .unwrap();
+        let deadline = tokio::time::Instant::now() + Duration::from_secs(2);
+        while reg.has_debouncer(ResourceKind::Session, "sess-r") || !lanes.list_subs().is_empty() {
+            assert!(
+                tokio::time::Instant::now() < deadline,
+                "the health lane cleanup did not converge"
+            );
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
         assert!(!reg.has_debouncer(ResourceKind::Shell, "sh-0"));
-        assert!(reg.has_debouncer(ResourceKind::Session, "sess-r"));
-        assert_eq!(lanes.list_subs().len(), 1);
+        assert!(!reg.has_debouncer(ResourceKind::Session, "sess-r"));
+        assert!(lanes.list_subs().is_empty());
+        assert_eq!(reg.peer_progress_len(), 0);
+        assert_eq!(reg.sub_progress_len(), 0);
     }
 }

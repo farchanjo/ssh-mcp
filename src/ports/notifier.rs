@@ -124,6 +124,31 @@ pub trait ProducerForwarder: Send + Sync + Debug + 'static {
     ) {
         self.forward_record_bytes(kind, id, bytes_added.len());
     }
+
+    /// Forward a head-truncation compensation to the hexagonal registry.
+    ///
+    /// Called by
+    /// [`crate::adapters::subscription::legacy::SubscriptionRegistry::compensate_truncation`]
+    /// after its local cursor walk so both cursor indexes move together.
+    /// Default impl is a no-op for fakes that keep no hexagonal cursors.
+    fn forward_compensate_truncation(&self, _uri: &str, _bytes_dropped: u64) {}
+
+    /// Forward a terminal resource to the hexagonal registry.
+    ///
+    /// Called by
+    /// [`crate::adapters::subscription::legacy::SubscriptionRegistry::end_resource`]
+    /// so the resource-end operation runs on the hexagonal side as well.
+    /// Default impl is a no-op for fakes without a hexagonal registry.
+    fn forward_resource_end(&self, _kind: super::subscriber_registry::ResourceKind, _id: &str) {}
+
+    /// Run the hexagonal peer GC and close the lanes of every closed peer.
+    ///
+    /// Called once per peer-GC tick by
+    /// [`crate::adapters::subscription::legacy`]. Returns the number of
+    /// peers dropped. Default impl reports `0`.
+    fn forward_gc_closed_lanes(&self) -> usize {
+        0
+    }
 }
 
 /// URI-keyed bridge for the legacy broadcast pipeline.
@@ -179,15 +204,97 @@ pub trait LaneNotifierBridge: Send + Sync + Debug + 'static {
     ) -> Pin<Box<dyn Future<Output = ()> + Send + 'a>> {
         Box::pin(async {})
     }
+
+    /// Close every lane bound to `uri`.
+    ///
+    /// Called by the resource-end operation of
+    /// [`crate::adapters::subscription::memory_registry::MemoryRegistry`]
+    /// before the per-resource maps are removed, so no lane survives its
+    /// resource. Best-effort: a per-lane close failure is swallowed.
+    /// Default impl closes nothing.
+    fn close_lanes<'a>(&'a self, _uri: &'a str) -> Pin<Box<dyn Future<Output = ()> + Send + 'a>> {
+        Box::pin(async {})
+    }
+
+    /// Close every lane whose stored peer transport is closed and return
+    /// the distinct URIs touched.
+    ///
+    /// Called once per peer-GC tick by the hexagonal registry forwarder.
+    /// Default impl returns an empty list.
+    fn gc_closed_lanes(&self) -> Vec<String> {
+        Vec::new()
+    }
+
+    /// Drop the inline-dispatch channel of `uri`, if any.
+    ///
+    /// Called by the resource-end operation after [`Self::close_lanes`] so
+    /// the channel map cannot outlive its resource. Default impl is a
+    /// no-op.
+    fn remove_inline_channel(&self, _uri: &str) {}
+
+    /// Whether any live lane is currently opted into inline push.
+    ///
+    /// The registry reads this before formatting a URI or touching the
+    /// lane fan-out, so a resource without an inline lane keeps the
+    /// producer path allocation-free. Default impl reports `false` for
+    /// bridges that never deliver inline.
+    fn has_inline_lanes(&self) -> bool {
+        false
+    }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{NotifierPort, PeerHandle};
+    use super::{LaneNotifierBridge, NotifierPort, PeerHandle, ProducerForwarder};
 
     fn _assert_peer_dyn_safe(_h: &dyn PeerHandle) {}
 
     fn _assert_notifier_port<T: NotifierPort>() {}
+
+    #[derive(Debug)]
+    struct ForwarderStub;
+
+    impl ProducerForwarder for ForwarderStub {
+        fn forward_poke(&self, _kind: crate::ports::subscriber_registry::ResourceKind, _id: &str) {}
+
+        fn forward_record_bytes(
+            &self,
+            _kind: crate::ports::subscriber_registry::ResourceKind,
+            _id: &str,
+            _bytes_added: usize,
+        ) {
+        }
+    }
+
+    #[derive(Debug)]
+    struct BridgeStub;
+
+    impl LaneNotifierBridge for BridgeStub {
+        fn notify_lanes<'a>(
+            &'a self,
+            _uri: &'a str,
+            _bytes_added: usize,
+        ) -> std::pin::Pin<Box<dyn std::future::Future<Output = ()> + Send + 'a>> {
+            Box::pin(async {})
+        }
+    }
+
+    #[test]
+    fn producer_forwarder_defaults_are_noops() {
+        let forwarder = ForwarderStub;
+        forwarder.forward_compensate_truncation("shell://x/output", 16);
+        forwarder.forward_resource_end(crate::ports::subscriber_registry::ResourceKind::Shell, "x");
+        assert_eq!(forwarder.forward_gc_closed_lanes(), 0);
+    }
+
+    #[tokio::test]
+    async fn lane_bridge_defaults_are_noops() {
+        let bridge = BridgeStub;
+        bridge.close_lanes("shell://x/output").await;
+        bridge.remove_inline_channel("shell://x/output");
+        assert!(bridge.gc_closed_lanes().is_empty());
+        assert!(!bridge.has_inline_lanes());
+    }
 
     #[test]
     fn dyn_peer_handle_compiles_in_arc() {

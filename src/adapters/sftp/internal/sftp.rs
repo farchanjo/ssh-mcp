@@ -806,6 +806,7 @@ fn finalize_cancelled(
     let seq = SUBSCRIPTION_REGISTRY.next_seq(ResourceKind::Transfer, &shared.transfer_id);
     let _ = shared.progress_tx.send(ProgressEvent::Cancelled { seq });
     SUBSCRIPTION_REGISTRY.poke(ResourceKind::Transfer, &shared.transfer_id);
+    SUBSCRIPTION_REGISTRY.end_resource(ResourceKind::Transfer, &shared.transfer_id);
     shared.data_notify.notify_waiters();
 }
 
@@ -828,6 +829,7 @@ fn finalize_completed(
         bytes_transferred: bytes,
     });
     SUBSCRIPTION_REGISTRY.poke(ResourceKind::Transfer, &shared.transfer_id);
+    SUBSCRIPTION_REGISTRY.end_resource(ResourceKind::Transfer, &shared.transfer_id);
     shared.data_notify.notify_waiters();
 }
 
@@ -850,6 +852,7 @@ fn finalize_failed(
     let seq = SUBSCRIPTION_REGISTRY.next_seq(ResourceKind::Transfer, &shared.transfer_id);
     let _ = shared.progress_tx.send(ProgressEvent::Failed { seq });
     SUBSCRIPTION_REGISTRY.poke(ResourceKind::Transfer, &shared.transfer_id);
+    SUBSCRIPTION_REGISTRY.end_resource(ResourceKind::Transfer, &shared.transfer_id);
     shared.data_notify.notify_waiters();
 }
 
@@ -1863,6 +1866,194 @@ mod tests {
         fn test_disk_full_takes_precedence_over_io() {
             let result = classify_transfer_error("write", "No space left on device");
             assert!(result.starts_with("[DISK_FULL]"));
+        }
+    }
+
+    /// Terminal transfer paths deliver the pending window once, then close
+    /// the lane and remove the state.
+    mod terminal {
+        use std::path::Path;
+        use std::sync::atomic::{AtomicU64, Ordering};
+        use std::sync::{Arc, Mutex};
+        use std::time::Duration;
+
+        use super::super::{
+            ResumePlan, TransferShared, finalize_cancelled, finalize_completed, finalize_failed,
+        };
+        use crate::adapters::id_generator::uuid::UuidIds;
+        use crate::adapters::sftp::internal::transfer::TransferStatus;
+        use crate::adapters::subscription::GLOBAL_FORWARDER_TEST_LOCK;
+        use crate::adapters::subscription::lane_bridge::{LaneFanoutBridge, install_lane_lifetime};
+        use crate::adapters::subscription::legacy::{ResourceKind, SUBSCRIPTION_REGISTRY};
+        use crate::adapters::subscription::memory_registry::MemoryRegistry;
+        use crate::adapters::subscription::subscriber_lane::SubscriberLaneAdapter;
+        use crate::domain::error::DomainError;
+        use crate::domain::ids::PeerId;
+        use crate::domain::inline_payload::InlinePayload;
+        use crate::domain::subscription::{FilterRule, LagPolicy, SubId, SubscriptionLifetime};
+        use crate::ports::notifier::{NotifierPort, PeerHandle, ProducerForwarder};
+        use crate::ports::subscriber_lane::{LanePolicy, SubscriberLaneAsync};
+        use crate::ports::subscriber_registry::ResourceKind as PortKind;
+
+        #[derive(Debug, Default)]
+        struct RecordingNotifier {
+            events: Mutex<Vec<String>>,
+        }
+
+        impl NotifierPort for RecordingNotifier {
+            async fn notify_resource_updated(
+                &self,
+                _peer: Arc<dyn PeerHandle>,
+                uri: &str,
+            ) -> Result<(), DomainError> {
+                self.events
+                    .lock()
+                    .unwrap_or_else(|poisoned| poisoned.into_inner())
+                    .push(uri.to_string());
+                Ok(())
+            }
+
+            async fn notify_ssh_output(
+                &self,
+                _peer: Arc<dyn PeerHandle>,
+                _payload: InlinePayload,
+            ) -> Result<(), DomainError> {
+                Ok(())
+            }
+        }
+
+        #[derive(Debug)]
+        struct StubPeer {
+            id: PeerId,
+        }
+
+        impl StubPeer {
+            fn new(id: &str) -> Arc<Self> {
+                Arc::new(Self {
+                    id: PeerId::new(id.to_string()),
+                })
+            }
+        }
+
+        impl PeerHandle for StubPeer {
+            fn id(&self) -> PeerId {
+                self.id.clone()
+            }
+
+            fn is_closed(&self) -> bool {
+                false
+            }
+        }
+
+        struct Fixture {
+            registry: Arc<MemoryRegistry<RecordingNotifier>>,
+            lanes: Arc<SubscriberLaneAdapter<UuidIds>>,
+            notifier: Arc<RecordingNotifier>,
+            _guard: tokio::sync::MutexGuard<'static, ()>,
+        }
+
+        async fn install() -> Fixture {
+            let guard = GLOBAL_FORWARDER_TEST_LOCK.lock().await;
+            let notifier = Arc::new(RecordingNotifier::default());
+            let registry = MemoryRegistry::new(Arc::clone(&notifier));
+            let lanes = SubscriberLaneAdapter::new(Arc::new(UuidIds), 16, 16, 64);
+            registry.install_lane_bridge(LaneFanoutBridge::with_inline_max(
+                Arc::clone(&lanes),
+                Arc::clone(&notifier),
+                1024,
+            ));
+            install_lane_lifetime(&registry, &lanes, |_| {});
+            SUBSCRIPTION_REGISTRY
+                .install_forwarder(Arc::clone(&registry) as Arc<dyn ProducerForwarder>);
+            Fixture {
+                registry,
+                lanes,
+                notifier,
+                _guard: guard,
+            }
+        }
+
+        impl Fixture {
+            async fn open(&self, uri: &str, id: &str) -> SubId {
+                self.lanes
+                    .open_lane(
+                        uri.to_string(),
+                        PortKind::Transfer,
+                        id.to_string(),
+                        LanePolicy {
+                            lag_policy: LagPolicy::Snapshot,
+                            lifetime: SubscriptionLifetime::Manual,
+                            filter: FilterRule::None,
+                            buffer_size: 16,
+                            peer: Some(StubPeer::new("peer-transfer") as Arc<dyn PeerHandle>),
+                        },
+                    )
+                    .await
+                    .expect("lane opens")
+            }
+
+            async fn wait_gone(&self, sub_id: &SubId, id: &str, uri: &str) {
+                let deadline = tokio::time::Instant::now() + Duration::from_secs(2);
+                while self.lanes.lane_by_id(sub_id).is_some()
+                    || self.registry.subscribers_for_uri(uri) != 0
+                {
+                    assert!(
+                        tokio::time::Instant::now() < deadline,
+                        "terminal cleanup did not converge"
+                    );
+                    tokio::time::sleep(Duration::from_millis(5)).await;
+                }
+                assert!(!self.registry.has_debouncer(PortKind::Transfer, id));
+            }
+        }
+
+        fn shared(id: &str) -> TransferShared {
+            let (progress_tx, _progress_rx) = tokio::sync::broadcast::channel(8);
+            let (status_tx, _status_rx) = tokio::sync::watch::channel(TransferStatus::Running);
+            TransferShared {
+                transfer_id: id.to_string(),
+                bytes_transferred: Arc::new(AtomicU64::new(3)),
+                total_bytes: Arc::new(AtomicU64::new(3)),
+                progress_tx,
+                data_notify: Arc::new(tokio::sync::Notify::new()),
+                cancel_token: tokio_util::sync::CancellationToken::new(),
+                status_tx,
+                error: Arc::new(tokio::sync::OnceCell::new()),
+                resume_plan: ResumePlan::Truncate,
+            }
+        }
+
+        async fn assert_terminal_path(finalize: fn(&str, &Path, &str, &TransferShared)) {
+            let fixture = install().await;
+            let id = "xfer-terminal";
+            let uri = format!("transfer://{id}/progress");
+            let sub = fixture.open(&uri, id).await;
+            SUBSCRIPTION_REGISTRY.record_bytes_with_tail(ResourceKind::Transfer, id, b"pending");
+            let shared = shared(id);
+            finalize("upload", Path::new("/tmp/x"), "/r/x", &shared);
+            fixture.wait_gone(&sub, id, &uri).await;
+            assert_eq!(fixture.notifier.events.lock().unwrap().len(), 1);
+        }
+
+        #[tokio::test(flavor = "multi_thread")]
+        async fn transfer_terminal_delivers_then_closes_the_lane() {
+            assert_terminal_path(finalize_completed).await;
+        }
+
+        #[tokio::test(flavor = "multi_thread")]
+        async fn transfer_failure_and_cancel_paths_close_the_lane_too() {
+            assert_terminal_path(|direction, local, remote, shared| {
+                finalize_failed(direction, local, remote, shared, "boom".to_string());
+            })
+            .await;
+            assert_terminal_path(finalize_cancelled).await;
+        }
+
+        // Keep the `bytes_transferred` counter observable in this fixture.
+        #[test]
+        fn shared_fixture_counts_bytes() {
+            let shared = shared("x");
+            assert_eq!(shared.bytes_transferred.load(Ordering::Relaxed), 3);
         }
     }
 }

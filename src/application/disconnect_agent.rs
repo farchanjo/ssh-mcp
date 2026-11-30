@@ -54,6 +54,7 @@ use crate::domain::subscription::SubId;
 use crate::domain::transfer::TransferStatus;
 use crate::ports::command_repo::CommandRepository;
 use crate::ports::lifecycle_policy::LifecyclePolicyPort;
+use crate::ports::resource_end::ResourceEndSink;
 use crate::ports::session_repo::SessionRepository;
 use crate::ports::shell_repo::ShellRepository;
 use crate::ports::ssh_client::SshClientPort;
@@ -115,6 +116,9 @@ where
     /// v5.3.2 lane cascade — closes orphaned `sub_open` lanes
     /// bound to the resources owned by sessions of this agent.
     lane_admin: Option<Arc<dyn LaneAdmin>>,
+    /// Terminal hook for `session://<id>/health`. Optional so hand-built
+    /// fixtures keep compiling; production composition installs it.
+    resource_end: Option<Arc<dyn ResourceEndSink>>,
 }
 
 impl<S, R, CR, ShR, TR> DisconnectAgentUseCase<S, R, CR, ShR, TR>
@@ -144,7 +148,16 @@ where
             transfers,
             lifecycle: None,
             lane_admin: None,
+            resource_end: None,
         }
+    }
+
+    /// Install the terminal hook that ends `session://<id>/health` for
+    /// every session the agent owns.
+    #[must_use]
+    pub fn with_resource_end(mut self, resource_end: Arc<dyn ResourceEndSink>) -> Self {
+        self.resource_end = Some(resource_end);
+        self
     }
 
     /// Wire the use case with the lifecycle cascade installed —
@@ -169,6 +182,7 @@ where
             transfers,
             lifecycle: Some(lifecycle),
             lane_admin: Some(lane_admin),
+            resource_end: None,
         }
     }
 
@@ -321,6 +335,12 @@ where
         let _ = self.ssh.disconnect(session_id).await;
         let _ = self.sessions.remove(session_id).await;
         let _ = self.sessions.unregister_agent(agent_id, session_id).await;
+        // The session's health lane is a resource of the session and must
+        // not survive it.
+        self.close_lanes_for_resource(session_id.as_str()).await;
+        if let Some(sink) = self.resource_end.as_ref() {
+            sink.terminal(ResourceKind::Session, session_id.as_str());
+        }
     }
 }
 
@@ -368,10 +388,21 @@ mod tests {
     use crate::adapters::subscription::subscriber_lane::SubscriberLaneAdapter;
     use crate::ports::lifecycle_policy::LifecyclePolicyPort;
     use crate::ports::notifier::DebouncerActivator;
+    use crate::ports::resource_end::ResourceEndSink;
     use crate::ports::subscriber_lane::{
         LaneAdmin, LanePolicy, SubscriberLaneAsync, SubscriberLanePort,
     };
     use crate::ports::subscriber_registry::ResourceKind;
+
+    /// End sink over the test-local registry.
+    #[derive(Debug)]
+    struct TestEndSink(Arc<MemoryRegistry<StubNotifier>>);
+
+    impl ResourceEndSink for TestEndSink {
+        fn end(&self, kind: ResourceKind, id: &str) {
+            self.0.end_resource(kind, id);
+        }
+    }
 
     type UseCaseUnderTest = DisconnectAgentUseCase<
         FakeSshClient,
@@ -848,7 +879,7 @@ mod tests {
     }
 
     #[tokio::test(flavor = "multi_thread")]
-    async fn agent_cascade_stops_child_debouncers_and_spares_the_health_one() {
+    async fn agent_disconnect_closes_the_health_lane_too() {
         let h = build_harness();
         let agent = AgentId::new("host-instance-r".to_string());
         seed_session(&h.sessions, "sess-ar", Some(&agent)).await;
@@ -877,10 +908,21 @@ mod tests {
             Arc::clone(&h.transfers),
             lifecycle,
             Arc::clone(&lanes) as Arc<dyn LaneAdmin>,
-        );
+        )
+        .with_resource_end(Arc::new(TestEndSink(Arc::clone(&reg))));
         uc.execute(req(&agent)).await.unwrap();
+        let deadline = tokio::time::Instant::now() + Duration::from_secs(2);
+        while reg.has_debouncer(ResourceKind::Session, "sess-ar") || !lanes.list_subs().is_empty() {
+            assert!(
+                tokio::time::Instant::now() < deadline,
+                "the health lane cleanup did not converge"
+            );
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
         assert!(!reg.has_debouncer(ResourceKind::Shell, "sh-ar"));
-        assert!(reg.has_debouncer(ResourceKind::Session, "sess-ar"));
-        assert_eq!(lanes.list_subs().len(), 1);
+        assert!(!reg.has_debouncer(ResourceKind::Session, "sess-ar"));
+        assert!(lanes.list_subs().is_empty());
+        assert_eq!(reg.peer_progress_len(), 0);
+        assert_eq!(reg.sub_progress_len(), 0);
     }
 }

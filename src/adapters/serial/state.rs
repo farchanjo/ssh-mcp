@@ -6,10 +6,11 @@
 //! OS write half. Subscribers attach to `serial://<id>/output` via the
 //! shared subscription pipeline and never contend with the reader.
 
+use std::mem;
 use std::str::FromStr;
 use std::sync::Arc;
 use std::sync::LazyLock;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::time::Duration;
 
 use arc_swap::ArcSwap;
@@ -266,6 +267,10 @@ pub struct SerialPortState {
     /// internal long-poll readers (currently unused; reserved for the
     /// MCP read path) wake without consulting the OS.
     pub data_notify: Arc<Notify>,
+    /// Set by the first terminal path. `close_port` and the cancelled
+    /// reader both reach the terminal emitter; the flag makes the final
+    /// sequence/poke/end run at most once.
+    terminal_emitted: AtomicBool,
 }
 
 impl SerialPortState {
@@ -369,7 +374,9 @@ fn open_native_stream(config: &SerialConfig) -> Result<SerialStream, SerialOpenE
         })
 }
 
-fn build_port_state(config: &SerialConfig) -> (Arc<SerialPortState>, mpsc::Receiver<Bytes>) {
+pub(crate) fn build_port_state(
+    config: &SerialConfig,
+) -> (Arc<SerialPortState>, mpsc::Receiver<Bytes>) {
     let serial_id = SerialId::new(Uuid::now_v7().to_string());
     let (write_tx, write_rx) = mpsc::channel::<Bytes>(WRITE_QUEUE_CAP);
     let max_buffer_size = if config.max_buffer_size == 0 {
@@ -386,6 +393,7 @@ fn build_port_state(config: &SerialConfig) -> (Arc<SerialPortState>, mpsc::Recei
         last_activity_ms: AtomicU64::new(now_ms()),
         max_buffer_size: AtomicU64::new(max_buffer_size),
         data_notify: Arc::new(Notify::new()),
+        terminal_emitted: AtomicBool::new(false),
     });
     (state, write_rx)
 }
@@ -401,7 +409,9 @@ pub fn close_port(id: &SerialId) -> bool {
         return false;
     };
     state.cancel_token.cancel();
-    clear_peer_cursors_for(&state.uri());
+    let uri = state.uri();
+    emit_terminal_event(&state);
+    clear_peer_cursors_for(&uri);
     true
 }
 
@@ -432,18 +442,25 @@ pub fn available_ports() -> Vec<String> {
 
 /// Read history bytes from `cursor` onward. Returns `(slice, new_cursor)`.
 ///
-/// The slice is borrowed from a snapshot of the ring buffer, so
-/// readers never block writers and writers never block readers — pure
-/// `ArcSwap::load`.
+/// The slice is copied out of a snapshot of the ring buffer, so readers
+/// never block writers and writers never block readers — pure
+/// `ArcSwap::load`. Only the window behind `cursor` is copied.
 #[must_use]
 pub fn read_history_from_cursor(state: &SerialPortState, cursor: u64) -> (Bytes, u64) {
+    read_history_window(state, cursor, 0)
+}
+
+/// Read at most `max` history bytes from `cursor` onward, plus the total
+/// buffer length. `max == 0` returns everything from `cursor` to the tail.
+///
+/// Only the requested window is copied, so a read with a cap costs
+/// `O(window)` no matter how large the ring grew.
+#[must_use]
+pub fn read_history_window(state: &SerialPortState, cursor: u64, max: usize) -> (Bytes, u64) {
     let snapshot = state.history.load();
-    let total_usize = snapshot.data.len();
-    let total = u64::try_from(total_usize).unwrap_or(u64::MAX);
+    let total = u64::try_from(snapshot.data.len()).unwrap_or(u64::MAX);
     let cursor_clamped = cursor.min(total);
-    let cursor_usize = usize::try_from(cursor_clamped).unwrap_or(usize::MAX);
-    let slice = snapshot.data.slice(cursor_usize..total_usize);
-    (slice, total)
+    (snapshot.data.slice_from(cursor_clamped, max), total)
 }
 
 // ---------------------------------------------------------------------------
@@ -493,6 +510,25 @@ pub fn advance_peer_cursor(peer_id: &PeerId, uri: &str, target: u64) -> u64 {
 /// accumulates stale rows.
 fn clear_peer_cursors_for(uri: &str) {
     SERIAL_PEER_CURSORS.retain(|(_, entry_uri), _| entry_uri != uri);
+}
+
+/// Decrement every recorded cursor for `uri` by `bytes_dropped`
+/// (saturating at zero).
+///
+/// Called after the ring dropped bytes from its head so a
+/// `?cursor=auto` reader resumes at the oldest surviving byte instead of
+/// stalling past the tail and reading zero bytes forever.
+pub fn compensate_peer_cursor(uri: &str, bytes_dropped: u64) {
+    if bytes_dropped == 0 {
+        return;
+    }
+    for entry in &*SERIAL_PEER_CURSORS {
+        if entry.key().1 == uri {
+            let cursor = entry.value();
+            let current = cursor.load(Ordering::Relaxed);
+            cursor.store(current.saturating_sub(bytes_dropped), Ordering::Relaxed);
+        }
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -624,31 +660,50 @@ fn flush_if_pending(state: &Arc<SerialPortState>, local: &mut Vec<u8>) {
 /// token may already be cancelled.
 fn deregister_reader(state: &Arc<SerialPortState>) {
     state.cancel_token.cancel();
+    let uri = state.uri();
+    emit_terminal_event(state);
     SERIAL_REGISTRY.ports.remove(&state.id);
-    clear_peer_cursors_for(&state.uri());
+    clear_peer_cursors_for(&uri);
+}
+
+/// Emit one final sequence and poke for `serial://<id>/output`, then end
+/// the resource. Both terminal paths (`serial_close` and the reader exit)
+/// run this before the port leaves the registry and its cursors are
+/// cleared, so a waiting consumer still observes the last event.
+///
+/// The cancelled reader reaches this after `close_port` already did; the
+/// flag makes the terminal triple run at most once so no duplicate
+/// notification is published and no removed state is re-created.
+fn emit_terminal_event(state: &SerialPortState) {
+    if state.terminal_emitted.swap(true, Ordering::AcqRel) {
+        return;
+    }
+    let id = state.id.as_str();
+    let _ = SUBSCRIPTION_REGISTRY.next_seq(ResourceKind::Serial, id);
+    SUBSCRIPTION_REGISTRY.poke(ResourceKind::Serial, id);
+    SUBSCRIPTION_REGISTRY.end_resource(ResourceKind::Serial, id);
 }
 
 /// Flush a local staging buffer into [`SerialPortState::history`] via
-/// `ArcSwap::rcu`, head-truncate to `max_buffer_size`, and feed the
+/// `ArcSwap::store`, head-truncate to `max_buffer_size`, and feed the
 /// subscription pipeline (`next_seq`, `poke`, `record_bytes` —
 /// ADR 0006 Amendment 1).
+///
+/// The snapshot clone is an `Arc` bump and the push copies the new chunk
+/// alone; the dropped count feeds the per-peer cursor compensation.
 fn flush_serial_buffer(state: &Arc<SerialPortState>, local: &mut Vec<u8>) {
-    let chunk = Bytes::copy_from_slice(local);
-    local.clear();
+    let chunk = Bytes::from(mem::take(local));
     let max_size =
         usize::try_from(state.max_buffer_size.load(Ordering::Relaxed)).unwrap_or(usize::MAX);
-    state.history.rcu(|current| {
-        let mut combined = Vec::with_capacity(current.data.len() + chunk.len());
-        combined.extend_from_slice(&current.data);
-        combined.extend_from_slice(&chunk);
-        if max_size > 0 && combined.len() > max_size {
-            let excess = combined.len() - max_size;
-            combined.drain(..excess);
-        }
-        RingBuffer {
-            data: Bytes::from(combined),
-        }
-    });
+    // The reader task is the sole writer of `history`; cloning the snapshot
+    // only bumps the chunk `Arc`, and `push` copies the new chunk alone.
+    let snapshot = state.history.load_full();
+    let mut next = RingBuffer::clone(&snapshot);
+    let dropped = next.data.push(chunk.clone(), max_size);
+    state.history.store(Arc::new(next));
+    if dropped > 0 {
+        compensate_peer_cursor(&state.uri(), u64::try_from(dropped).unwrap_or(u64::MAX));
+    }
     let _ = SUBSCRIPTION_REGISTRY.next_seq(ResourceKind::Serial, state.id.as_str());
     SUBSCRIPTION_REGISTRY.poke(ResourceKind::Serial, state.id.as_str());
     // ADR 0012 phase 9 — raw tail feeds inline-push lanes; the
@@ -660,6 +715,22 @@ fn flush_serial_buffer(state: &Arc<SerialPortState>, local: &mut Vec<u8>) {
         chunk.as_ref(),
     );
     state.data_notify.notify_waiters();
+}
+
+#[cfg(test)]
+impl SerialRegistry {
+    /// Register a state built by [`build_port_state`] without an OS
+    /// device.
+    pub(crate) fn insert_for_test(&self, state: Arc<SerialPortState>) {
+        self.ports.insert(state.id.clone(), state);
+    }
+}
+
+/// Push bytes through the production flush path (test fixture).
+#[cfg(test)]
+pub(crate) fn append_history_for_test(state: &Arc<SerialPortState>, bytes: &[u8]) {
+    let mut local = bytes.to_vec();
+    flush_serial_buffer(state, &mut local);
 }
 
 // ---------------------------------------------------------------------------
@@ -791,6 +862,28 @@ mod tests {
         assert_eq!(peer_cursor(&peer, uri), 25);
     }
 
+    #[tokio::test(flavor = "multi_thread")]
+    async fn serial_flush_shares_chunks() {
+        let (state, _write_rx) = build_port_state(&SerialConfig::new("/dev/null", 9_600));
+        append_history_for_test(&state, &[b'a'; 64 * 1024]);
+        let first = state.history.load_full();
+        append_history_for_test(&state, b"tail");
+        let second = state.history.load_full();
+        assert!(second.data.shares_blocks(&first.data));
+        assert_eq!(second.data.len(), 64 * 1024 + 4);
+    }
+
+    #[test]
+    fn serial_cursor_is_compensated_on_truncation() {
+        let (state, _write_rx) = build_port_state(&SerialConfig::new("/dev/null", 9_600));
+        state.max_buffer_size.store(16, Ordering::Relaxed);
+        let peer = PeerId::new("peer-serial-compensate".to_string());
+        let uri = state.uri();
+        let _ = advance_peer_cursor(&peer, &uri, 8);
+        append_history_for_test(&state, &[b'x'; 32]);
+        assert_eq!(peer_cursor(&peer, &uri), 0);
+    }
+
     #[test]
     fn clear_peer_cursors_for_only_drops_matching_uri() {
         let peer = PeerId::new("peer-cursor-test-clear".to_string());
@@ -801,5 +894,127 @@ mod tests {
         clear_peer_cursors_for(uri_a);
         assert_eq!(peer_cursor(&peer, uri_a), 0);
         assert_eq!(peer_cursor(&peer, uri_b), 7);
+    }
+
+    /// Terminal serial paths emit one final event and then close.
+    mod terminal {
+        use std::sync::Arc;
+        use std::sync::atomic::{AtomicUsize, Ordering};
+
+        use super::super::{
+            SERIAL_REGISTRY, SerialConfig, advance_peer_cursor, build_port_state,
+            clear_peer_cursors_for, close_port, deregister_reader, peer_cursor,
+        };
+        use crate::adapters::subscription::GLOBAL_FORWARDER_TEST_LOCK;
+        use crate::adapters::subscription::legacy::SUBSCRIPTION_REGISTRY;
+        use crate::domain::ids::PeerId;
+        use crate::ports::notifier::ProducerForwarder;
+        use crate::ports::subscriber_registry::ResourceKind as PortKind;
+
+        #[derive(Debug, Default)]
+        struct RecordingForwarder {
+            pokes: AtomicUsize,
+            ends: AtomicUsize,
+        }
+
+        impl ProducerForwarder for RecordingForwarder {
+            fn forward_poke(&self, kind: PortKind, _id: &str) {
+                if kind == PortKind::Serial {
+                    self.pokes.fetch_add(1, Ordering::Relaxed);
+                }
+            }
+
+            fn forward_record_bytes(&self, _kind: PortKind, _id: &str, _bytes: usize) {}
+
+            fn forward_resource_end(&self, kind: PortKind, _id: &str) {
+                if kind == PortKind::Serial {
+                    self.ends.fetch_add(1, Ordering::Relaxed);
+                }
+            }
+        }
+
+        struct Fixture {
+            forwarder: Arc<RecordingForwarder>,
+            _guard: tokio::sync::MutexGuard<'static, ()>,
+        }
+
+        async fn install() -> Fixture {
+            let guard = GLOBAL_FORWARDER_TEST_LOCK.lock().await;
+            let forwarder = Arc::new(RecordingForwarder::default());
+            SUBSCRIPTION_REGISTRY
+                .install_forwarder(Arc::clone(&forwarder) as Arc<dyn ProducerForwarder>);
+            Fixture {
+                forwarder,
+                _guard: guard,
+            }
+        }
+
+        fn register_port() -> Arc<super::super::SerialPortState> {
+            let (state, _write_rx) = build_port_state(&SerialConfig::new("/dev/null", 9_600));
+            SERIAL_REGISTRY
+                .ports
+                .insert(state.id.clone(), Arc::clone(&state));
+            state
+        }
+
+        fn assert_terminal(
+            fixture: &Fixture,
+            state: &super::super::SerialPortState,
+            peer: &PeerId,
+        ) {
+            let uri = state.uri();
+            assert_eq!(
+                fixture.forwarder.pokes.load(Ordering::Relaxed),
+                1,
+                "exactly one final poke"
+            );
+            assert_eq!(
+                fixture.forwarder.ends.load(Ordering::Relaxed),
+                1,
+                "exactly one resource-end call"
+            );
+            assert_eq!(peer_cursor(peer, &uri), 0, "serial cursor survives");
+            assert!(
+                SERIAL_REGISTRY.get(&state.id).is_none(),
+                "port entry survives"
+            );
+            // Keep the helper referenced for the unused-import lint and
+            // the empty-map assertion explicit.
+            clear_peer_cursors_for(&uri);
+        }
+
+        #[tokio::test(flavor = "multi_thread")]
+        async fn serial_close_delivers_then_closes_the_lane() {
+            let fixture = install().await;
+            let state = register_port();
+            let peer = PeerId::new("peer-serial-close".to_string());
+            let _ = advance_peer_cursor(&peer, &state.uri(), 9);
+            assert!(close_port(&state.id));
+            assert_terminal(&fixture, &state, &peer);
+        }
+
+        #[tokio::test(flavor = "multi_thread")]
+        async fn serial_reader_eof_delivers_then_closes_the_lane() {
+            let fixture = install().await;
+            let state = register_port();
+            let peer = PeerId::new("peer-serial-eof".to_string());
+            let _ = advance_peer_cursor(&peer, &state.uri(), 9);
+            deregister_reader(&state);
+            assert_terminal(&fixture, &state, &peer);
+        }
+
+        #[tokio::test(flavor = "multi_thread")]
+        async fn close_then_reader_exit_emits_one_terminal() {
+            // `close_port` cancels the reader; the woken reader reaches
+            // `deregister_reader`. The terminal triple must run once, not
+            // twice.
+            let fixture = install().await;
+            let state = register_port();
+            let peer = PeerId::new("peer-serial-double".to_string());
+            let _ = advance_peer_cursor(&peer, &state.uri(), 9);
+            assert!(close_port(&state.id));
+            deregister_reader(&state);
+            assert_terminal(&fixture, &state, &peer);
+        }
     }
 }

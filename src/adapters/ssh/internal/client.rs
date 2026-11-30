@@ -42,6 +42,7 @@ use std::borrow::Cow;
 use std::env;
 use std::fmt;
 use std::future::Future;
+use std::mem;
 use std::path::Path;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU32, Ordering};
@@ -1057,11 +1058,8 @@ fn publish_stdout(
     command: &Arc<RunningCommand>,
     max_buffer: usize,
 ) {
-    let chunk = Bytes::copy_from_slice(local);
-    let before = owned.stdout.len();
-    owned.append_stdout_slice(local, max_buffer);
-    let after = owned.stdout.len();
-    let dropped = chunk.len().saturating_add(before).saturating_sub(after);
+    let chunk = Bytes::from(mem::take(local));
+    let dropped = owned.stdout.push(chunk.clone(), max_buffer);
     if dropped > 0 {
         let dropped_u64 = u64::try_from(dropped).unwrap_or(u64::MAX);
         let uri = format!("command://{}/output", command.info.command_id);
@@ -1094,11 +1092,8 @@ fn publish_stderr(
     command: &Arc<RunningCommand>,
     max_buffer: usize,
 ) {
-    let chunk = Bytes::copy_from_slice(local);
-    let before = owned.stderr.len();
-    owned.append_stderr_slice(local, max_buffer);
-    let after = owned.stderr.len();
-    let dropped = chunk.len().saturating_add(before).saturating_sub(after);
+    let chunk = Bytes::from(mem::take(local));
+    let dropped = owned.stderr.push(chunk.clone(), max_buffer);
     if dropped > 0 {
         let dropped_u64 = u64::try_from(dropped).unwrap_or(u64::MAX);
         let uri = format!("command://{}/output", command.info.command_id);
@@ -1141,12 +1136,18 @@ fn flush_local_buffers(
 
 /// Broadcast the terminal `Closed` frame. Errors are intentionally ignored:
 /// no subscribers means there's nobody to notify.
-fn broadcast_close(command: &Arc<RunningCommand>, exit_code: Option<i32>) {
+///
+/// Every terminal command path funnels through here (completion, failure,
+/// cancellation and timeout), so the resource-end operation lands here too:
+/// the pending window flushes, the lanes close and the per-resource state
+/// is removed.
+pub fn broadcast_close(command: &Arc<RunningCommand>, exit_code: Option<i32>) {
     let seq = SUBSCRIPTION_REGISTRY.next_seq(ResourceKind::Command, &command.info.command_id);
     let _ = command
         .output_tx
         .send(OutputChunk::Closed { seq, exit_code });
     SUBSCRIPTION_REGISTRY.poke(ResourceKind::Command, &command.info.command_id);
+    SUBSCRIPTION_REGISTRY.end_resource(ResourceKind::Command, &command.info.command_id);
 }
 
 #[cfg(test)]
@@ -1459,6 +1460,180 @@ mod tests {
             assert_eq!(open_backoff_ms(4), 800);
             assert_eq!(open_backoff_ms(5), 1_000);
             assert_eq!(open_backoff_ms(u32::MAX), 1_000);
+        }
+    }
+
+    /// Terminal command paths: pending bytes are delivered once, then the
+    /// lane, the peer and the per-resource state go.
+    mod terminal {
+        use std::sync::Arc;
+        use std::sync::Mutex;
+        use std::time::Duration;
+
+        use super::super::{AsyncCommandStatus, RunningCommand, broadcast_close};
+        use crate::adapters::id_generator::uuid::UuidIds;
+        use crate::adapters::ssh::internal::types::AsyncCommandInfo;
+        use crate::adapters::subscription::GLOBAL_FORWARDER_TEST_LOCK;
+        use crate::adapters::subscription::lane_bridge::{LaneFanoutBridge, install_lane_lifetime};
+        use crate::adapters::subscription::legacy::{ResourceKind, SUBSCRIPTION_REGISTRY};
+        use crate::adapters::subscription::memory_registry::MemoryRegistry;
+        use crate::adapters::subscription::subscriber_lane::SubscriberLaneAdapter;
+        use crate::domain::error::DomainError;
+        use crate::domain::ids::PeerId;
+        use crate::domain::inline_payload::InlinePayload;
+        use crate::domain::subscription::{FilterRule, LagPolicy, SubId, SubscriptionLifetime};
+        use crate::ports::notifier::{NotifierPort, PeerHandle, ProducerForwarder};
+        use crate::ports::subscriber_lane::{LanePolicy, SubscriberLaneAsync};
+        use crate::ports::subscriber_registry::ResourceKind as PortKind;
+
+        #[derive(Debug, Default)]
+        pub(super) struct RecordingNotifier {
+            pub(super) events: Mutex<Vec<String>>,
+        }
+
+        impl NotifierPort for RecordingNotifier {
+            async fn notify_resource_updated(
+                &self,
+                _peer: Arc<dyn PeerHandle>,
+                uri: &str,
+            ) -> Result<(), DomainError> {
+                self.events
+                    .lock()
+                    .unwrap_or_else(|poisoned| poisoned.into_inner())
+                    .push(uri.to_string());
+                Ok(())
+            }
+
+            async fn notify_ssh_output(
+                &self,
+                _peer: Arc<dyn PeerHandle>,
+                _payload: InlinePayload,
+            ) -> Result<(), DomainError> {
+                Ok(())
+            }
+        }
+
+        #[derive(Debug)]
+        pub(super) struct StubPeer {
+            id: PeerId,
+        }
+
+        impl StubPeer {
+            pub(super) fn new(id: &str) -> Arc<Self> {
+                Arc::new(Self {
+                    id: PeerId::new(id.to_string()),
+                })
+            }
+        }
+
+        impl PeerHandle for StubPeer {
+            fn id(&self) -> PeerId {
+                self.id.clone()
+            }
+
+            fn is_closed(&self) -> bool {
+                false
+            }
+        }
+
+        pub(super) struct Fixture {
+            pub(super) registry: Arc<MemoryRegistry<RecordingNotifier>>,
+            pub(super) lanes: Arc<SubscriberLaneAdapter<UuidIds>>,
+            pub(super) notifier: Arc<RecordingNotifier>,
+            _guard: tokio::sync::MutexGuard<'static, ()>,
+        }
+
+        pub(super) async fn install() -> Fixture {
+            let guard = GLOBAL_FORWARDER_TEST_LOCK.lock().await;
+            let notifier = Arc::new(RecordingNotifier::default());
+            let registry = MemoryRegistry::new(Arc::clone(&notifier));
+            let lanes = SubscriberLaneAdapter::new(Arc::new(UuidIds), 16, 16, 64);
+            registry.install_lane_bridge(LaneFanoutBridge::with_inline_max(
+                Arc::clone(&lanes),
+                Arc::clone(&notifier),
+                1024,
+            ));
+            install_lane_lifetime(&registry, &lanes, |_| {});
+            SUBSCRIPTION_REGISTRY
+                .install_forwarder(Arc::clone(&registry) as Arc<dyn ProducerForwarder>);
+            Fixture {
+                registry,
+                lanes,
+                notifier,
+                _guard: guard,
+            }
+        }
+
+        impl Fixture {
+            pub(super) async fn open(&self, uri: &str, id: &str) -> SubId {
+                self.lanes
+                    .open_lane(
+                        uri.to_string(),
+                        PortKind::Command,
+                        id.to_string(),
+                        LanePolicy {
+                            lag_policy: LagPolicy::Snapshot,
+                            lifetime: SubscriptionLifetime::Manual,
+                            filter: FilterRule::None,
+                            buffer_size: 16,
+                            peer: Some(StubPeer::new("peer-command") as Arc<dyn PeerHandle>),
+                        },
+                    )
+                    .await
+                    .expect("lane opens")
+            }
+
+            pub(super) async fn wait_gone(&self, sub_id: &SubId, id: &str, uri: &str) {
+                let deadline = tokio::time::Instant::now() + Duration::from_secs(2);
+                while self.lanes.lane_by_id(sub_id).is_some()
+                    || self.registry.subscribers_for_uri(uri) != 0
+                {
+                    assert!(
+                        tokio::time::Instant::now() < deadline,
+                        "terminal cleanup did not converge"
+                    );
+                    tokio::time::sleep(Duration::from_millis(5)).await;
+                }
+                assert!(!self.registry.has_debouncer(PortKind::Command, id));
+            }
+        }
+
+        fn running_command(id: &str) -> Arc<RunningCommand> {
+            Arc::new(RunningCommand::new(AsyncCommandInfo {
+                command_id: id.to_string(),
+                session_id: "sess-terminal".to_string(),
+                command: "true".to_string(),
+                status: AsyncCommandStatus::Running,
+                started_at: String::new(),
+            }))
+        }
+
+        #[tokio::test(flavor = "multi_thread")]
+        async fn command_completion_delivers_the_pending_bytes_then_closes_the_lane() {
+            let fixture = install().await;
+            let id = "cmd-terminal-complete";
+            let uri = format!("command://{id}/output");
+            let sub = fixture.open(&uri, id).await;
+            SUBSCRIPTION_REGISTRY.record_bytes_with_tail(ResourceKind::Command, id, b"pending");
+            broadcast_close(&running_command(id), Some(0));
+            fixture.wait_gone(&sub, id, &uri).await;
+            assert_eq!(
+                fixture.notifier.events.lock().unwrap().len(),
+                1,
+                "exactly one final notification"
+            );
+        }
+
+        #[tokio::test(flavor = "multi_thread")]
+        async fn command_cancel_delivers_the_pending_bytes_then_closes_the_lane() {
+            let fixture = install().await;
+            let id = "cmd-terminal-cancel";
+            let uri = format!("command://{id}/output");
+            let sub = fixture.open(&uri, id).await;
+            SUBSCRIPTION_REGISTRY.record_bytes_with_tail(ResourceKind::Command, id, b"pending");
+            broadcast_close(&running_command(id), None);
+            fixture.wait_gone(&sub, id, &uri).await;
+            assert_eq!(fixture.notifier.events.lock().unwrap().len(), 1);
         }
     }
 }

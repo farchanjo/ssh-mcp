@@ -21,17 +21,22 @@
 //! [ADR 0006](../docs/adr/0006-backpressure-policies.md) for the spec.
 
 use std::fmt;
-use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
+use std::sync::{Arc, OnceLock, Weak};
+use std::time::Duration;
 
 use arc_swap::ArcSwap;
 use dashmap::DashMap;
 use tokio::sync::Mutex as AsyncMutex;
 use tokio::sync::mpsc;
 use tokio::sync::mpsc::error::TrySendError;
+use tokio::task::JoinHandle;
+use tokio::time;
+use tokio_util::sync::CancellationToken;
 
 use crate::adapters::subscription::filter::FilterPipeline;
 use crate::domain::error::DomainError;
+use crate::domain::ids::PeerId;
 use crate::domain::subscription::{
     FilterRule, LagPolicy, SubId, SubscriberStats, SubscriptionLifetime,
 };
@@ -206,6 +211,11 @@ pub struct LaneState {
     /// Stored as `Option<Arc<dyn PeerHandle>>` so the NDJSON daemon
     /// transport can keep using lanes without a peer concept.
     peer: Option<Arc<dyn PeerHandle>>,
+    /// Wall-clock millis at lane open. Anchors the `lease` TTL.
+    pub opened_at_ms: u64,
+    /// Wall-clock millis of the last successful delivery or cursor
+    /// advance. Anchors the `auto_close` grace window.
+    pub last_activity_ms: AtomicU64,
 }
 
 impl fmt::Debug for LaneState {
@@ -255,6 +265,8 @@ impl LaneState {
             capacity,
             fallback_rx: AsyncMutex::new(Some(rx)),
             peer: policy.peer,
+            opened_at_ms: now_ms(),
+            last_activity_ms: AtomicU64::new(now_ms()),
         }
     }
 
@@ -270,6 +282,7 @@ impl LaneState {
     /// observable on stdio/HTTP transports.
     pub fn record_notify(&self, bytes_added: usize) {
         self.atomics.record_send(bytes_added);
+        self.last_activity_ms.store(now_ms(), Ordering::Relaxed);
     }
 
     /// ADR 0012 phase 4 -- flip the inline-push gate.
@@ -339,6 +352,30 @@ pub struct SubscriberLaneAdapter<I: IdGeneratorPort> {
     /// `remove_lane`, so two concurrent opens cannot both slip past the
     /// global cap through a racy `self.lanes.len()` read (BUG #25).
     total_lanes: AtomicUsize,
+    /// Number of live lanes whose `inline_push` gate is on.
+    ///
+    /// Lets the registry skip the URI formatting and the lane fan-out
+    /// entirely while no lane opted in. Only the `false -> true` and
+    /// `true -> false` transitions move it, so concurrent flips and a
+    /// close racing a flip can never double count.
+    inline_lanes: AtomicUsize,
+    /// Weak self-reference so the lazily spawned reaper can hold the
+    /// adapter without forming a cycle.
+    self_ref: Weak<Self>,
+    /// Join handle of the lifetime reaper, spawned once on the first
+    /// successful open.
+    reaper: OnceLock<JoinHandle<()>>,
+    /// Cancellation token the reaper parks on; cancelled from `Drop` so
+    /// the task exits immediately instead of at the next tick.
+    reaper_cancel: CancellationToken,
+}
+
+/// Cadence of the lifetime reaper. Bounds how late an expired
+/// `auto_close` / `lease` lane can be closed.
+const REAPER_TICK: Duration = Duration::from_millis(250);
+
+fn now_ms() -> u64 {
+    u64::try_from(chrono::Utc::now().timestamp_millis()).unwrap_or(0)
 }
 
 impl<I: IdGeneratorPort + fmt::Debug> fmt::Debug for SubscriberLaneAdapter<I> {
@@ -348,6 +385,7 @@ impl<I: IdGeneratorPort + fmt::Debug> fmt::Debug for SubscriberLaneAdapter<I> {
             .field("default_capacity", &self.default_capacity)
             .field("max_per_uri", &self.max_per_uri)
             .field("max_total", &self.max_total)
+            .field("inline_lanes", &self.inline_lanes.load(Ordering::Relaxed))
             .finish_non_exhaustive()
     }
 }
@@ -360,10 +398,14 @@ pub type RxSink = Box<dyn Fn(SubId, mpsc::Receiver<LaneMsg>) + Send + Sync>;
 /// Closure invoked when a lane closes.
 ///
 /// The composition root installs a sink that unregisters the lane from
-/// the channel mux. Without it the mux lane table grows unbounded for the
-/// process lifetime because `close_lane` only drops the adapter-local
-/// maps.
-pub type CloseSink = Box<dyn Fn(&SubId, &str) + Send + Sync>;
+/// the channel mux and drops the lane's registry cursors. Without it the
+/// mux lane table grows unbounded for the process lifetime because
+/// `close_lane` only drops the adapter-local maps.
+///
+/// Arguments: the closed `sub_id`, its `uri`, the lane peer (when the
+/// transport has one) and whether that peer still has another lane on the
+/// URI — the registry removes `peer_progress` only when it has none.
+pub type CloseSink = Box<dyn Fn(&SubId, &str, Option<&PeerId>, bool) + Send + Sync>;
 
 impl<I: IdGeneratorPort> SubscriberLaneAdapter<I> {
     /// Build a fresh adapter.
@@ -374,7 +416,7 @@ impl<I: IdGeneratorPort> SubscriberLaneAdapter<I> {
         max_per_uri: u16,
         max_total: u16,
     ) -> Arc<Self> {
-        Arc::new(Self {
+        Arc::new_cyclic(|weak| Self {
             lanes: DashMap::new(),
             by_uri: DashMap::new(),
             ids,
@@ -388,7 +430,21 @@ impl<I: IdGeneratorPort> SubscriberLaneAdapter<I> {
             rx_sink: ArcSwap::from_pointee(None),
             close_sink: ArcSwap::from_pointee(None),
             total_lanes: AtomicUsize::new(0),
+            inline_lanes: AtomicUsize::new(0),
+            self_ref: Weak::clone(weak),
+            reaper: OnceLock::new(),
+            reaper_cancel: CancellationToken::new(),
         })
+    }
+
+    /// Spawn the lifetime reaper once. Idempotent; later calls are
+    /// no-ops.
+    fn ensure_reaper(&self) {
+        self.reaper.get_or_init(|| {
+            let weak = Weak::clone(&self.self_ref);
+            let cancel = self.reaper_cancel.clone();
+            tokio::spawn(run_reaper(weak, cancel))
+        });
     }
 
     /// Install the rx sink. Idempotent: a later install replaces the
@@ -406,10 +462,16 @@ impl<I: IdGeneratorPort> SubscriberLaneAdapter<I> {
     }
 
     /// Invoke the installed close sink (if any) for `sub_id`.
-    fn fire_close_sink(&self, sub_id: &SubId, uri: &str) {
+    fn fire_close_sink(
+        &self,
+        sub_id: &SubId,
+        uri: &str,
+        peer_id: Option<&PeerId>,
+        peer_has_other_lane: bool,
+    ) {
         let sink = self.close_sink.load_full();
         if let Some(sink) = sink.as_ref() {
-            (sink)(sub_id, uri);
+            (sink)(sub_id, uri, peer_id, peer_has_other_lane);
         }
     }
 
@@ -441,6 +503,15 @@ impl<I: IdGeneratorPort> SubscriberLaneAdapter<I> {
     /// channel-mux outbound sink instead).
     pub fn lanes_for_uri_public(&self, uri: &str) -> Vec<Arc<LaneState>> {
         self.snapshot_lanes_for_uri(uri)
+    }
+
+    /// Whether at least one live lane opted into inline push.
+    ///
+    /// The registry reads this before formatting a URI or touching the
+    /// lane fan-out, so the no-inline fast path stays allocation-free.
+    #[must_use]
+    pub fn has_inline_lanes(&self) -> bool {
+        self.inline_lanes.load(Ordering::Acquire) > 0
     }
 
     /// Resolve one lane by id. Cold path; used by the resume catch-up.
@@ -556,9 +627,41 @@ impl<I: IdGeneratorPort> SubscriberLaneAdapter<I> {
         }
     }
 
+    /// Close `sub_id` without awaiting. [`SubscriberLaneAsync::close_lane`]
+    /// delegates here, and the sync peer-GC tick calls it directly so the
+    /// close never needs a runtime.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`DomainError::SubNotFound`] for an unknown lane.
+    pub fn close_lane_sync(&self, sub_id: &SubId) -> Result<(), DomainError> {
+        self.remove_lane(sub_id).map_or_else(
+            || Err(DomainError::SubNotFound(sub_id.clone())),
+            |lane| {
+                // BUG #3: drop the channel-mux registration too, else the
+                // mux lane table grows unbounded for the process lifetime.
+                // The registry also drops this lane's cursors here; the
+                // peer cursor goes only when the peer has no other lane.
+                let peer_id = lane.peer().map(|peer| peer.id());
+                let peer_has_other_lane = peer_id.as_ref().is_some_and(|peer_id| {
+                    self.lanes_for_uri_public(&lane.uri)
+                        .iter()
+                        .any(|other| other.peer().is_some_and(|peer| &peer.id() == peer_id))
+                });
+                self.fire_close_sink(sub_id, &lane.uri, peer_id.as_ref(), peer_has_other_lane);
+                Ok(())
+            },
+        )
+    }
+
     /// Drop the lane and its `by_uri` entry. Idempotent.
     fn remove_lane(&self, sub_id: &SubId) -> Option<Arc<LaneState>> {
         let lane = self.lanes.remove(sub_id).map(|(_, lane)| lane)?;
+        // The swap keeps the counter exact when a close races a flip:
+        // only one of the two sees `true` and decrements.
+        if lane.inline_push.swap(false, Ordering::AcqRel) {
+            self.inline_lanes.fetch_sub(1, Ordering::AcqRel);
+        }
         if let Some(mut entry) = self.by_uri.get_mut(&lane.uri) {
             entry.retain(|s| s != sub_id);
         }
@@ -568,6 +671,72 @@ impl<I: IdGeneratorPort> SubscriberLaneAdapter<I> {
         self.total_lanes.fetch_sub(1, Ordering::AcqRel);
         Some(lane)
     }
+}
+
+impl<I: IdGeneratorPort> Drop for SubscriberLaneAdapter<I> {
+    fn drop(&mut self) {
+        // Wake the parked reaper so it returns at once instead of at the
+        // next tick; the task holds only a `Weak`, so it cannot keep the
+        // adapter alive on its own.
+        self.reaper_cancel.cancel();
+    }
+}
+
+/// Lifetime reaper: closes every lane whose `auto_close` grace window or
+/// `lease` TTL has elapsed, then parks for [`REAPER_TICK`].
+///
+/// The upgraded `Arc` is dropped before every `.await`, so a parked
+/// reaper keeps no strong handle: when the adapter goes, the next upgrade
+/// fails and the task returns. `Manual` lanes never expire.
+async fn run_reaper<I: IdGeneratorPort>(
+    weak: Weak<SubscriberLaneAdapter<I>>,
+    cancel: CancellationToken,
+) {
+    loop {
+        // The upgraded `Arc` is dropped at the end of the block, before
+        // any await.
+        let expired = {
+            let Some(adapter) = weak.upgrade() else {
+                return;
+            };
+            expired_lanes(&adapter, now_ms())
+        };
+        for sub_id in expired {
+            let Some(adapter) = weak.upgrade() else {
+                return;
+            };
+            let _ = adapter.close_lane(&sub_id).await;
+        } // each upgraded `Arc` is dropped before the next await
+        tokio::select! {
+            biased;
+            () = cancel.cancelled() => return,
+            () = time::sleep(REAPER_TICK) => {}
+        }
+    }
+}
+
+/// Collect the lanes whose lifetime has expired at `now`. `Manual` lanes
+/// never expire.
+fn expired_lanes<I: IdGeneratorPort>(adapter: &SubscriberLaneAdapter<I>, now: u64) -> Vec<SubId> {
+    adapter
+        .lanes
+        .iter()
+        .filter_map(|entry| {
+            let lane = entry.value();
+            let expired = match lane.lifetime {
+                SubscriptionLifetime::Manual => false,
+                SubscriptionLifetime::AutoClose { grace_ms } => {
+                    now.saturating_sub(lane.last_activity_ms.load(Ordering::Relaxed))
+                        >= u64::from(grace_ms)
+                }
+                SubscriptionLifetime::Lease { ttl_secs } => {
+                    now.saturating_sub(lane.opened_at_ms)
+                        >= u64::from(ttl_secs).saturating_mul(1_000)
+                }
+            };
+            expired.then(|| lane.sub_id.clone())
+        })
+        .collect()
 }
 
 fn lane_dispatch(lane: &LaneState, msg: LaneMsg, payload_size: usize) -> Result<(), DomainError> {
@@ -708,6 +877,10 @@ impl<I: IdGeneratorPort> SubscriberLanePort for SubscriberLaneAdapter<I> {
     fn advance_cursor(&self, sub_id: &SubId, _uri: &str, target: u64) -> u64 {
         self.lanes.get(sub_id).map_or(0, |entry| {
             entry.value().cursor.fetch_max(target, Ordering::Relaxed);
+            entry
+                .value()
+                .last_activity_ms
+                .store(now_ms(), Ordering::Relaxed);
             entry.value().cursor.load(Ordering::Relaxed)
         })
     }
@@ -775,7 +948,15 @@ impl<I: IdGeneratorPort + fmt::Debug> LaneAdmin for SubscriberLaneAdapter<I> {
 
     fn set_inline_push(&self, sub_id: &SubId, enabled: bool) -> bool {
         self.lanes.get(sub_id).is_some_and(|entry| {
-            entry.value().set_inline_push(enabled);
+            let lane = entry.value();
+            // The swap return value names the previous state, so only the
+            // transition that changes it moves the counter.
+            let was_enabled = lane.inline_push.swap(enabled, Ordering::AcqRel);
+            if !was_enabled && enabled {
+                self.inline_lanes.fetch_add(1, Ordering::AcqRel);
+            } else if was_enabled && !enabled {
+                self.inline_lanes.fetch_sub(1, Ordering::AcqRel);
+            }
             true
         })
     }
@@ -812,6 +993,7 @@ impl<I: IdGeneratorPort> SubscriberLaneAsync for SubscriberLaneAdapter<I> {
         match self.allocate_lane_checked(&uri, kind, &resource_id, policy) {
             Ok(lane) => {
                 self.forward_rx(&lane).await;
+                self.ensure_reaper();
                 Ok(lane.sub_id.clone())
             }
             Err(e) => {
@@ -822,15 +1004,7 @@ impl<I: IdGeneratorPort> SubscriberLaneAsync for SubscriberLaneAdapter<I> {
     }
 
     async fn close_lane(&self, sub_id: &SubId) -> Result<(), DomainError> {
-        self.remove_lane(sub_id).map_or_else(
-            || Err(DomainError::SubNotFound(sub_id.clone())),
-            |lane| {
-                // BUG #3: drop the channel-mux registration too, else the
-                // mux lane table grows unbounded for the process lifetime.
-                self.fire_close_sink(sub_id, &lane.uri);
-                Ok(())
-            },
-        )
+        self.close_lane_sync(sub_id)
     }
 
     async fn pause_lane(&self, sub_id: &SubId) -> Result<(), DomainError> {
@@ -900,7 +1074,9 @@ mod tests {
     use crate::adapters::id_generator::uuid::UuidIds;
     use crate::domain::error::DomainError;
     use crate::domain::subscription::{FilterRule, LagPolicy, SubId, SubscriptionLifetime};
-    use crate::ports::subscriber_lane::{LanePolicy, SubscriberLaneAsync, SubscriberLanePort};
+    use crate::ports::subscriber_lane::{
+        LaneAdmin, LanePolicy, SubscriberLaneAsync, SubscriberLanePort,
+    };
     use crate::ports::subscriber_registry::ResourceKind;
 
     fn adapter() -> Arc<SubscriberLaneAdapter<UuidIds>> {
@@ -1025,6 +1201,32 @@ mod tests {
     }
 
     #[tokio::test(flavor = "multi_thread")]
+    async fn inline_lane_counter_tracks_opt_in_and_close() {
+        let a = adapter();
+        let sid = a
+            .open_lane(
+                "shell://x/output".to_string(),
+                ResourceKind::Shell,
+                "x".to_string(),
+                policy(LagPolicy::Snapshot),
+            )
+            .await
+            .unwrap();
+        assert!(!a.has_inline_lanes(), "a fresh lane is not opted in");
+        assert!(a.set_inline_push(&sid, true));
+        assert!(a.has_inline_lanes(), "the opt-in must be counted once");
+        assert!(a.set_inline_push(&sid, false));
+        assert!(!a.has_inline_lanes(), "the opt-out must undo the count");
+        assert!(a.set_inline_push(&sid, true));
+        assert!(a.has_inline_lanes());
+        a.close_lane(&sid).await.unwrap();
+        assert!(
+            !a.has_inline_lanes(),
+            "closing an opted-in lane must release the count"
+        );
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
     async fn pause_unknown_sub_returns_sub_not_found() {
         let a = adapter();
         let err = a
@@ -1046,10 +1248,12 @@ mod tests {
             )
             .await
             .unwrap();
-        a.set_filter(&sid, FilterRule::Regex("ERROR.*".to_string()))
+        LaneAdmin::set_filter(a.as_ref(), &sid, FilterRule::Regex("ERROR.*".to_string()))
             .await
             .unwrap();
-        a.set_filter(&sid, FilterRule::None).await.unwrap();
+        LaneAdmin::set_filter(a.as_ref(), &sid, FilterRule::None)
+            .await
+            .unwrap();
     }
 
     #[tokio::test(flavor = "multi_thread")]
@@ -1064,8 +1268,7 @@ mod tests {
             )
             .await
             .unwrap();
-        let err = a
-            .set_filter(&sid, FilterRule::Regex("([".to_string()))
+        let err = LaneAdmin::set_filter(a.as_ref(), &sid, FilterRule::Regex("([".to_string()))
             .await
             .unwrap_err();
         assert!(matches!(err, DomainError::InvalidArgument(_)));

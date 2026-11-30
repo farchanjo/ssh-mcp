@@ -691,7 +691,7 @@ mod tests {
     use crate::application::resource_guard::{RepositoryGuard, ResourceGuard};
     use crate::domain::command::{CommandEntity, CommandStatus};
     use crate::domain::error::DomainError;
-    use crate::domain::ids::{CommandId, SessionId, ShellId, TransferId};
+    use crate::domain::ids::{CommandId, PeerId, SessionId, ShellId, TransferId};
     use crate::domain::shell::{ShellEntity, ShellTerminal};
     use crate::domain::subscription::{FilterRule, LagPolicy, SubId, SubscriptionLifetime};
     use crate::domain::transfer::{TransferDirection, TransferEntity, TransferStatus};
@@ -1608,7 +1608,6 @@ mod tests {
     use std::sync::atomic::{AtomicBool, Ordering};
 
     use crate::adapters::capability::registry::{CapabilityFlag, CapabilityRegistry};
-    use crate::domain::ids::PeerId;
     use crate::ports::notifier::PeerHandle;
 
     #[derive(Debug)]
@@ -1946,5 +1945,177 @@ mod tests {
         ));
         let uc = SubscribeUseCase::new(lane_admin()).with_resource_guard(guard);
         uc.execute(req("transfer://x-done/progress")).await.unwrap();
+    }
+
+    // ------------------------------------------------------------------
+    // Lifetime reaper (`auto_close` / `lease`)
+    // ------------------------------------------------------------------
+
+    #[derive(Debug)]
+    struct ReaperPeer {
+        id: PeerId,
+    }
+
+    impl ReaperPeer {
+        fn new(id: &str) -> Arc<Self> {
+            Arc::new(Self {
+                id: PeerId::new(id.to_string()),
+            })
+        }
+    }
+
+    impl PeerHandle for ReaperPeer {
+        fn id(&self) -> PeerId {
+            self.id.clone()
+        }
+
+        fn is_closed(&self) -> bool {
+            false
+        }
+    }
+
+    fn reaper_request(uri: &str, lifetime: SubscriptionLifetime) -> SubscribeRequest {
+        SubscribeRequest {
+            uri: uri.to_string(),
+            lifetime,
+            lag_policy: LagPolicy::Snapshot,
+            filter: FilterRule::None,
+            peer: Some(ReaperPeer::new("peer-reaper")),
+            inline_push: false,
+        }
+    }
+
+    async fn wait_gone(adapter: &SubscriberLaneAdapter<UuidIds>, sub_id: &SubId) {
+        let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(2);
+        while adapter.stats_snapshot(sub_id).is_some() {
+            assert!(
+                tokio::time::Instant::now() < deadline,
+                "the lane was not reaped in time"
+            );
+            tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+        }
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn auto_close_lane_is_reaped_after_grace_window() {
+        let adapter = lane_admin_concrete();
+        let lane: Arc<dyn LaneAdmin> = Arc::clone(&adapter) as Arc<dyn LaneAdmin>;
+        let uc = SubscribeUseCase::new(lane);
+        let outcome = uc
+            .execute(reaper_request(
+                "shell://reap/output",
+                SubscriptionLifetime::AutoClose { grace_ms: 0 },
+            ))
+            .await
+            .unwrap();
+        wait_gone(&adapter, &outcome.sub_id).await;
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn lease_lane_outlives_its_ttl() {
+        // A zero TTL is the tight form of the check: the lane must be
+        // gone on the first reaper tick, so it cannot outlive its lease.
+        let adapter = lane_admin_concrete();
+        let lane: Arc<dyn LaneAdmin> = Arc::clone(&adapter) as Arc<dyn LaneAdmin>;
+        let uc = SubscribeUseCase::new(lane);
+        let outcome = uc
+            .execute(reaper_request(
+                "shell://lease/output",
+                SubscriptionLifetime::Lease { ttl_secs: 0 },
+            ))
+            .await
+            .unwrap();
+        wait_gone(&adapter, &outcome.sub_id).await;
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn auto_close_activity_extends_the_grace_window() {
+        let adapter = lane_admin_concrete();
+        let lane: Arc<dyn LaneAdmin> = Arc::clone(&adapter) as Arc<dyn LaneAdmin>;
+        let uc = SubscribeUseCase::new(lane);
+        let outcome = uc
+            .execute(reaper_request(
+                "shell://reap-activity/output",
+                SubscriptionLifetime::AutoClose { grace_ms: 200 },
+            ))
+            .await
+            .unwrap();
+        tokio::time::sleep(std::time::Duration::from_millis(150)).await;
+        let _ = adapter.advance_cursor(&outcome.sub_id, "shell://reap-activity/output", 1);
+        tokio::time::sleep(std::time::Duration::from_millis(150)).await;
+        assert!(
+            adapter.stats_snapshot(&outcome.sub_id).is_some(),
+            "activity must extend the grace window"
+        );
+        wait_gone(&adapter, &outcome.sub_id).await;
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn auto_close_zero_grace_closes_on_the_first_tick() {
+        let adapter = lane_admin_concrete();
+        let lane: Arc<dyn LaneAdmin> = Arc::clone(&adapter) as Arc<dyn LaneAdmin>;
+        let uc = SubscribeUseCase::new(lane);
+        let outcome = uc
+            .execute(reaper_request(
+                "shell://reap-zero/output",
+                SubscriptionLifetime::AutoClose { grace_ms: 0 },
+            ))
+            .await
+            .unwrap();
+        wait_gone(&adapter, &outcome.sub_id).await;
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn lease_zero_ttl_closes_on_the_first_tick() {
+        let adapter = lane_admin_concrete();
+        let lane: Arc<dyn LaneAdmin> = Arc::clone(&adapter) as Arc<dyn LaneAdmin>;
+        let uc = SubscribeUseCase::new(lane);
+        let outcome = uc
+            .execute(reaper_request(
+                "shell://lease-zero/output",
+                SubscriptionLifetime::Lease { ttl_secs: 0 },
+            ))
+            .await
+            .unwrap();
+        wait_gone(&adapter, &outcome.sub_id).await;
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn manual_lane_is_never_reaped() {
+        let adapter = lane_admin_concrete();
+        let lane: Arc<dyn LaneAdmin> = Arc::clone(&adapter) as Arc<dyn LaneAdmin>;
+        let uc = SubscribeUseCase::new(lane);
+        let outcome = uc
+            .execute(reaper_request(
+                "shell://reap-manual/output",
+                SubscriptionLifetime::Manual,
+            ))
+            .await
+            .unwrap();
+        tokio::time::sleep(std::time::Duration::from_millis(600)).await;
+        assert!(adapter.stats_snapshot(&outcome.sub_id).is_some());
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn close_after_expiry_returns_sub_not_found() {
+        let adapter = lane_admin_concrete();
+        let lane: Arc<dyn LaneAdmin> = Arc::clone(&adapter) as Arc<dyn LaneAdmin>;
+        let subscribe = SubscribeUseCase::new(Arc::clone(&lane));
+        let outcome = subscribe
+            .execute(reaper_request(
+                "shell://reap-close/output",
+                SubscriptionLifetime::AutoClose { grace_ms: 0 },
+            ))
+            .await
+            .unwrap();
+        wait_gone(&adapter, &outcome.sub_id).await;
+        let unsubscribe = UnsubscribeUseCase::new(lane);
+        let err = unsubscribe
+            .execute(UnsubscribeRequest {
+                sub_id: outcome.sub_id.clone(),
+            })
+            .await
+            .unwrap_err();
+        assert!(matches!(err, DomainError::SubNotFound(_)));
     }
 }

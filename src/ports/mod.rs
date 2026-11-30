@@ -25,6 +25,7 @@ pub mod id_generator;
 pub mod lifecycle_policy;
 pub mod notifier;
 pub mod output_stream;
+pub mod resource_end;
 pub mod rsync_repo;
 pub mod rsync_sftp_fs;
 pub mod rsync_transport;

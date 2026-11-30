@@ -28,6 +28,7 @@ use crate::domain::rsync::{RsyncSession, RsyncStats, RsyncStatus};
 use crate::domain::rsync_ids::RsyncId;
 use crate::ports::config::ConfigPort;
 use crate::ports::id_generator::IdGeneratorPort;
+use crate::ports::resource_end::ResourceEndSink;
 use crate::ports::rsync_repo::RsyncRepository;
 use crate::ports::rsync_sftp_fs::RsyncSftpFsPort;
 use crate::ports::rsync_transport::{
@@ -35,6 +36,7 @@ use crate::ports::rsync_transport::{
 };
 use crate::ports::session_repo::SessionRepository;
 use crate::ports::ssh_client::SshClientPort;
+use crate::ports::subscriber_registry::ResourceKind;
 
 /// Transport selection requested by the inbound `ssh_rsync` call.
 ///
@@ -224,6 +226,9 @@ where
     /// reused for the lifetime of the use case so a host with millions
     /// of files only pays the probe round-trips once.
     sftp_features_cache: Arc<DashMap<SessionId, SftpFeatures>>,
+    /// Optional terminal hook for `rsync://<id>/progress`. `None` on
+    /// hand-built fixtures, which then skip the resource-end call.
+    resource_end: Option<Arc<dyn ResourceEndSink>>,
 }
 
 impl<W, Sf, Sfs, R, SR, Ssh, Idg, Cfg> fmt::Debug
@@ -282,7 +287,15 @@ where
             ids,
             config,
             sftp_features_cache: Arc::new(DashMap::new()),
+            resource_end: None,
         }
+    }
+
+    /// Install the terminal hook run on `SyncCompleted` / `SessionFailed`.
+    #[must_use]
+    pub fn with_resource_end(mut self, resource_end: Arc<dyn ResourceEndSink>) -> Self {
+        self.resource_end = Some(resource_end);
+        self
     }
 
     /// Drive a fresh rsync session: probe, select transport, open the
@@ -351,17 +364,20 @@ where
         session: Arc<RsyncSession>,
     ) {
         let id = rsync_id.clone();
+        let resource_end = self.resource_end.clone();
         match picked {
             RsyncTransportPicked::Wire => {
                 let transport = Arc::clone(&self.wire);
                 tokio::spawn(async move {
-                    pump_progress_events(transport.as_ref(), &id, &session).await;
+                    pump_progress_events(transport.as_ref(), &id, &session, resource_end.as_ref())
+                        .await;
                 });
             }
             RsyncTransportPicked::Sftp => {
                 let transport = Arc::clone(&self.sftp);
                 tokio::spawn(async move {
-                    pump_progress_events(transport.as_ref(), &id, &session).await;
+                    pump_progress_events(transport.as_ref(), &id, &session, resource_end.as_ref())
+                        .await;
                 });
             }
         }
@@ -751,26 +767,37 @@ fn guard_capabilities(
 /// Lock-free: zero `Mutex`, the pump owns its `recv_event` future
 /// end-to-end. Updates ride the `RsyncSession`'s atomic counters /
 /// status byte.
-async fn pump_progress_events<T>(transport: &T, rsync_id: &RsyncId, session: &RsyncSession)
-where
+async fn pump_progress_events<T>(
+    transport: &T,
+    rsync_id: &RsyncId,
+    session: &RsyncSession,
+    resource_end: Option<&Arc<dyn ResourceEndSink>>,
+) where
     T: RsyncTransportPort + ?Sized,
 {
     loop {
         match transport.recv_event(rsync_id).await {
             Ok(Some(event)) => {
-                if apply_progress_event(session, &event) {
+                if apply_progress_event(session, &event, rsync_id, resource_end) {
                     return;
                 }
             }
             Ok(None) => {
                 // Lane closed without a terminal event — surface as
                 // `Failed` so the snapshot eventually flips off
-                // `Pending` for callers polling `ssh_rsync_stats`.
+                // `Pending` for callers polling `ssh_rsync_stats`, and
+                // end the resource so its lane and debouncer go too.
                 session.fail();
+                if let Some(sink) = resource_end {
+                    sink.terminal(ResourceKind::Rsync, rsync_id.as_str());
+                }
                 return;
             }
             Err(_) => {
                 session.fail();
+                if let Some(sink) = resource_end {
+                    sink.terminal(ResourceKind::Rsync, rsync_id.as_str());
+                }
                 return;
             }
         }
@@ -780,8 +807,13 @@ where
 /// Fold a single [`RsyncProgressEvent`] into the [`RsyncSession`]
 /// aggregate. Returns `true` when the event is terminal (the pump
 /// should exit).
-fn apply_progress_event(session: &RsyncSession, event: &RsyncProgressEvent) -> bool {
-    if apply_terminal_event(session, event) {
+fn apply_progress_event(
+    session: &RsyncSession,
+    event: &RsyncProgressEvent,
+    rsync_id: &RsyncId,
+    resource_end: Option<&Arc<dyn ResourceEndSink>>,
+) -> bool {
+    if apply_terminal_event(session, event, rsync_id, resource_end) {
         return true;
     }
     apply_counter_event(session, event);
@@ -791,15 +823,27 @@ fn apply_progress_event(session: &RsyncSession, event: &RsyncProgressEvent) -> b
 /// Drive terminal status transitions on the [`RsyncSession`].
 /// Returns `true` for the two terminal variants so the caller can
 /// short-circuit; non-terminal variants return `false` without
-/// mutating state.
-fn apply_terminal_event(session: &RsyncSession, event: &RsyncProgressEvent) -> bool {
+/// mutating state. The terminal variants also end the
+/// `rsync://<id>/progress` resource through the installed sink.
+fn apply_terminal_event(
+    session: &RsyncSession,
+    event: &RsyncProgressEvent,
+    rsync_id: &RsyncId,
+    resource_end: Option<&Arc<dyn ResourceEndSink>>,
+) -> bool {
     match event {
         RsyncProgressEvent::SyncCompleted { .. } => {
             session.complete();
+            if let Some(sink) = resource_end {
+                sink.terminal(ResourceKind::Rsync, rsync_id.as_str());
+            }
             true
         }
         RsyncProgressEvent::SessionFailed { .. } => {
             session.fail();
+            if let Some(sink) = resource_end {
+                sink.terminal(ResourceKind::Rsync, rsync_id.as_str());
+            }
             true
         }
         RsyncProgressEvent::SessionStarted { .. }
@@ -1297,5 +1341,133 @@ mod tests {
         // not move `len()` further.
         assert_eq!(after_first, initial_len);
         assert_eq!(after_second, after_first);
+    }
+
+    // ------------------------------------------------------------------
+    // Terminal events end the resource.
+    // ------------------------------------------------------------------
+
+    #[derive(Debug, Default)]
+    struct RecordingEndSink {
+        terminals: std::sync::Mutex<Vec<(crate::ports::subscriber_registry::ResourceKind, String)>>,
+        ends: std::sync::Mutex<usize>,
+    }
+
+    impl crate::ports::resource_end::ResourceEndSink for RecordingEndSink {
+        fn end(&self, _kind: crate::ports::subscriber_registry::ResourceKind, _id: &str) {
+            *self
+                .ends
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner()) += 1;
+        }
+
+        fn terminal(&self, kind: crate::ports::subscriber_registry::ResourceKind, id: &str) {
+            self.terminals
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner())
+                .push((kind, id.to_string()));
+        }
+    }
+
+    fn terminal_fixture() -> (RsyncSession, RsyncId, Arc<RecordingEndSink>) {
+        let rsync_id = RsyncId::new("rsync-terminal".to_string());
+        let session = RsyncSession::new(rsync_id.clone(), SessionId::new("sess".to_string()));
+        (session, rsync_id, Arc::new(RecordingEndSink::default()))
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn sync_completed_publishes_then_closes() {
+        use super::{RsyncProgressEvent, RsyncStatus, apply_terminal_event};
+        use crate::domain::rsync::RsyncStats;
+        use crate::ports::resource_end::ResourceEndSink;
+        use crate::ports::subscriber_registry::ResourceKind;
+
+        let (session, rsync_id, sink) = terminal_fixture();
+        let typed: Arc<dyn ResourceEndSink> = Arc::clone(&sink) as Arc<dyn ResourceEndSink>;
+        let event = RsyncProgressEvent::SyncCompleted {
+            stats: RsyncStats::default(),
+        };
+        assert!(apply_terminal_event(
+            &session,
+            &event,
+            &rsync_id,
+            Some(&typed)
+        ));
+        assert_eq!(session.status(), RsyncStatus::Completed);
+        assert_eq!(
+            sink.terminals
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner())
+                .as_slice(),
+            &[(ResourceKind::Rsync, "rsync-terminal".to_string())]
+        );
+        assert_eq!(
+            *sink
+                .ends
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner()),
+            0
+        );
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn session_failed_publishes_then_closes() {
+        use super::{RsyncProgressEvent, RsyncStatus, apply_terminal_event};
+        use crate::ports::resource_end::ResourceEndSink;
+        use crate::ports::subscriber_registry::ResourceKind;
+
+        let (session, rsync_id, sink) = terminal_fixture();
+        let typed: Arc<dyn ResourceEndSink> = Arc::clone(&sink) as Arc<dyn ResourceEndSink>;
+        let event = RsyncProgressEvent::SessionFailed {
+            code: "RSYNC_PROTOCOL_ERROR".to_string(),
+            detail: "boom".to_string(),
+        };
+        assert!(apply_terminal_event(
+            &session,
+            &event,
+            &rsync_id,
+            Some(&typed)
+        ));
+        assert_eq!(session.status(), RsyncStatus::Failed);
+        assert_eq!(
+            sink.terminals
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner())
+                .as_slice(),
+            &[(ResourceKind::Rsync, "rsync-terminal".to_string())]
+        );
+    }
+
+    async fn pump_until_end(transport: &FakeRsyncTransport) -> Arc<RecordingEndSink> {
+        use super::RsyncStatus;
+        use crate::ports::resource_end::ResourceEndSink;
+        use crate::ports::subscriber_registry::ResourceKind;
+
+        let (session, rsync_id, sink) = terminal_fixture();
+        let typed: Arc<dyn ResourceEndSink> = Arc::clone(&sink) as Arc<dyn ResourceEndSink>;
+        super::pump_progress_events(transport, &rsync_id, &session, Some(&typed)).await;
+        assert_eq!(session.status(), RsyncStatus::Failed);
+        assert_eq!(
+            sink.terminals
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner())
+                .as_slice(),
+            &[(ResourceKind::Rsync, "rsync-terminal".to_string())]
+        );
+        sink
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn transport_close_without_a_terminal_event_ends_the_resource() {
+        // An empty queue makes `recv_event` answer `Ok(None)`.
+        let transport = FakeRsyncTransport::new();
+        let _ = pump_until_end(&transport).await;
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn transport_error_ends_the_resource() {
+        let transport = FakeRsyncTransport::new();
+        transport.queue_recv_error(DomainError::RsyncProtocolError("boom".to_string()));
+        let _ = pump_until_end(&transport).await;
     }
 }
