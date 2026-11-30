@@ -20,6 +20,7 @@
 //!   `SSH_COMMAND_BROADCAST_CAP`).
 //! - Completed commands are automatically cleaned up when session disconnects.
 
+use std::mem;
 use std::sync::Arc;
 use std::sync::atomic::AtomicBool;
 
@@ -29,69 +30,56 @@ use tokio::sync::{OnceCell, broadcast, watch};
 use tokio_util::sync::CancellationToken;
 
 use crate::adapters::config::internal::resolve_command_broadcast_cap;
+use crate::adapters::ssh::internal::chunked::ChunkedBytes;
 use crate::adapters::ssh::internal::types::{AsyncCommandInfo, AsyncCommandStatus};
 
-/// Output buffer for collecting command output
+/// Output buffer for collecting command output.
+///
+/// Both streams keep their bytes in a [`ChunkedBytes`] history, so a
+/// publish copies only the new chunk and a snapshot is an `Arc` bump.
 #[derive(Debug, Default, Clone)]
 pub struct OutputBuffer {
-    pub stdout: Vec<u8>,
-    pub stderr: Vec<u8>,
+    pub stdout: ChunkedBytes,
+    pub stderr: ChunkedBytes,
 }
 
 impl OutputBuffer {
-    /// Create a new output buffer with pre-allocated capacity.
+    /// Create a new output buffer.
     ///
-    /// Pre-allocating reduces reallocations during output collection.
+    /// `ChunkedBytes` grows lazily, so the capacity hints are accepted for
+    /// call-site compatibility only.
     #[must_use]
-    pub fn with_capacity(stdout_cap: usize, stderr_cap: usize) -> Self {
-        Self {
-            stdout: Vec::with_capacity(stdout_cap),
-            stderr: Vec::with_capacity(stderr_cap),
-        }
+    pub fn with_capacity(_stdout_cap: usize, _stderr_cap: usize) -> Self {
+        Self::default()
     }
 
     /// Append bytes to `stdout`, then drop oldest bytes if the buffer exceeds `max_size`.
     ///
-    /// `max_size == 0` disables the cap. Runs in O(n) on the drained portion only.
-    pub fn append_stdout_bounded(&mut self, data: &[u8], max_size: usize) {
-        self.stdout.extend_from_slice(data);
-        drain_head_if_over(&mut self.stdout, max_size);
+    /// `max_size == 0` disables the cap. Returns the number of dropped bytes.
+    pub fn append_stdout_bounded(&mut self, data: &[u8], max_size: usize) -> usize {
+        self.stdout.push(Bytes::copy_from_slice(data), max_size)
     }
 
     /// Append bytes to `stderr`, then drop oldest bytes if the buffer exceeds `max_size`.
-    pub fn append_stderr_bounded(&mut self, data: &[u8], max_size: usize) {
-        self.stderr.extend_from_slice(data);
-        drain_head_if_over(&mut self.stderr, max_size);
+    ///
+    /// Returns the number of dropped bytes.
+    pub fn append_stderr_bounded(&mut self, data: &[u8], max_size: usize) -> usize {
+        self.stderr.push(Bytes::copy_from_slice(data), max_size)
     }
 
     /// Absorb a local staging buffer into `stdout` and enforce the cap.
     ///
-    /// The caller's buffer is drained via `Vec::append`, consistent with the
-    /// previous non-cap-aware API used by `execute_ssh_command_async`.
-    pub fn append_stdout_slice(&mut self, src: &mut Vec<u8>, max_size: usize) {
-        self.stdout.append(src);
-        drain_head_if_over(&mut self.stdout, max_size);
+    /// The staging buffer is handed over without a copy. Returns the number
+    /// of dropped bytes.
+    pub fn append_stdout_slice(&mut self, src: &mut Vec<u8>, max_size: usize) -> usize {
+        self.stdout.push(Bytes::from(mem::take(src)), max_size)
     }
 
     /// Absorb a local staging buffer into `stderr` and enforce the cap.
-    pub fn append_stderr_slice(&mut self, src: &mut Vec<u8>, max_size: usize) {
-        self.stderr.append(src);
-        drain_head_if_over(&mut self.stderr, max_size);
-    }
-}
-
-/// Drop head bytes of `buf` so its length falls at/under `max_size`.
-///
-/// Skips when `max_size == 0` (disabled) or when the buffer already fits.
-/// After a drain, shrinks capacity when it dwarfs the remaining content.
-fn drain_head_if_over(buf: &mut Vec<u8>, max_size: usize) {
-    if max_size == 0 || buf.len() <= max_size {
-        return;
-    }
-    let excess = buf.len() - max_size;
-    buf.drain(..excess);
-    if buf.capacity() > buf.len().saturating_mul(4) {
-        buf.shrink_to_fit();
+    ///
+    /// Returns the number of dropped bytes.
+    pub fn append_stderr_slice(&mut self, src: &mut Vec<u8>, max_size: usize) -> usize {
+        self.stderr.push(Bytes::from(mem::take(src)), max_size)
     }
 }
 
@@ -212,24 +200,27 @@ mod tests {
             let buffer = OutputBuffer::with_capacity(4096, 1024);
             assert!(buffer.stdout.is_empty());
             assert!(buffer.stderr.is_empty());
-            assert!(buffer.stdout.capacity() >= 4096);
-            assert!(buffer.stderr.capacity() >= 1024);
+            assert_eq!(buffer.stdout.len(), 0);
+            assert_eq!(buffer.stderr.len(), 0);
         }
 
         #[test]
         fn test_extend_stdout() {
             let mut buffer = OutputBuffer::default();
-            buffer.stdout.extend_from_slice(b"hello");
-            buffer.stdout.extend_from_slice(b" world");
-            assert_eq!(buffer.stdout, b"hello world");
+            buffer.append_stdout_bounded(b"hello", 0);
+            buffer.append_stdout_bounded(b" world", 0);
+            assert_eq!(buffer.stdout.to_bytes().as_ref(), b"hello world");
         }
 
         #[test]
         fn test_extend_stderr() {
             let mut buffer = OutputBuffer::default();
-            buffer.stderr.extend_from_slice(b"error: ");
-            buffer.stderr.extend_from_slice(b"something failed");
-            assert_eq!(buffer.stderr, b"error: something failed");
+            buffer.append_stderr_bounded(b"error: ", 0);
+            buffer.append_stderr_bounded(b"something failed", 0);
+            assert_eq!(
+                buffer.stderr.to_bytes().as_ref(),
+                b"error: something failed"
+            );
         }
 
         #[test]
@@ -273,7 +264,7 @@ mod tests {
             assert_eq!(buffer.stdout.len(), 100);
             assert!(
                 src.is_empty(),
-                "source buffer must be drained by Vec::append"
+                "source buffer must be taken over by mem::take"
             );
         }
 
@@ -308,7 +299,7 @@ mod tests {
             assert!(buffer.stdout.len() <= cap);
             // Confirm oldest data was dropped: last chunk should still be 'a'
             // (our chunk is homogeneous, so contents remain 'a' throughout).
-            assert_eq!(*buffer.stdout.last().unwrap_or(&0), b'a');
+            assert_eq!(*buffer.stdout.to_bytes().last().unwrap_or(&0), b'a');
             // Capacity should not have grown much past the cap.
             assert!(
                 buffer.stdout.capacity() < cap * 2,
@@ -367,8 +358,8 @@ mod tests {
             writer.await.unwrap();
 
             let snapshot = history.load_full();
-            assert_eq!(snapshot.stdout, b"first chunk");
-            assert_eq!(snapshot.stderr, b"err chunk");
+            assert_eq!(snapshot.stdout.to_bytes().as_ref(), b"first chunk");
+            assert_eq!(snapshot.stderr.to_bytes().as_ref(), b"err chunk");
         }
 
         #[tokio::test]

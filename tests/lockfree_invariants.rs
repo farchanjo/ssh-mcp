@@ -15,6 +15,8 @@
 //!   (`src/mcp/subscription.rs`).
 //! - A model of slow-subscriber recovery for the broadcast pattern used by
 //!   `RunningTransfer.progress_tx` etc.
+//! - A model of the chunked producer buffer: one writer appends and evicts
+//!   while one reader snapshots.
 //!
 //! ## Running
 //!
@@ -917,5 +919,176 @@ fn loom_phase2_replay_during_concurrent_subscribe() {
         subscribe.join().unwrap();
         let final_count = lane_count.load(Ordering::Acquire);
         assert_eq!(final_count, 1, "subscribe lost lane count update");
+    });
+}
+
+// ---------------------------------------------------------------------------
+// Chunked producer buffer — append / evict / snapshot
+// ---------------------------------------------------------------------------
+
+/// Chunk cap used by the append/evict model.
+const CHUNK_CAP: usize = 3;
+
+/// Tail size that freezes into a block in the append/evict model.
+const CHUNK_FREEZE: usize = 2;
+
+/// Mini-model of the chunked producer buffer layout: frozen blocks, the
+/// evicted prefix of the front block (`head_offset`), the active tail and
+/// the logical length. The single writer appends and evicts, then publishes
+/// a fresh immutable snapshot; the reader loads one snapshot. `arc_swap`
+/// itself is not loom-aware, so the model holds the published `Arc` behind a
+/// mutex — exactly the observation the real `ArcSwap::store`/`load` pair
+/// gives.
+#[derive(Clone, Default)]
+struct ChunkLayout {
+    blocks: Vec<Vec<u8>>,
+    head_offset: usize,
+    tail: Vec<u8>,
+    len: usize,
+}
+
+impl ChunkLayout {
+    /// Append `chunk` and evict beyond [`CHUNK_CAP`], mirroring the real
+    /// small-append, freeze and oversized branches.
+    fn push(&mut self, chunk: &[u8]) {
+        if chunk.is_empty() {
+            self.evict();
+            return;
+        }
+        if chunk.len() >= CHUNK_CAP {
+            self.blocks.clear();
+            self.head_offset = 0;
+            self.tail = chunk[chunk.len() - CHUNK_CAP..].to_vec();
+            self.len = CHUNK_CAP;
+            return;
+        }
+        if self.tail.len() + chunk.len() < CHUNK_FREEZE {
+            self.tail.extend_from_slice(chunk);
+            self.len += chunk.len();
+            self.evict();
+            return;
+        }
+        let mut block = std::mem::take(&mut self.tail);
+        block.extend_from_slice(chunk);
+        self.blocks.push(block);
+        self.len += chunk.len();
+        self.evict();
+    }
+
+    /// Move `head_offset` forward, or rebuild the front of the block list,
+    /// until the layout fits [`CHUNK_CAP`].
+    fn evict(&mut self) {
+        if self.len <= CHUNK_CAP {
+            return;
+        }
+        let excess = self.len - CHUNK_CAP;
+        let fits_front = self
+            .blocks
+            .first()
+            .is_some_and(|first| self.head_offset + excess < first.len());
+        if fits_front {
+            self.head_offset += excess;
+            self.len = CHUNK_CAP;
+            return;
+        }
+        let mut remaining = excess;
+        let mut consumed = 0_usize;
+        while remaining > 0 && consumed < self.blocks.len() {
+            let offset = if consumed == 0 { self.head_offset } else { 0 };
+            let available = self.blocks[consumed].len() - offset;
+            if available <= remaining {
+                remaining -= available;
+                consumed += 1;
+            } else {
+                self.blocks[consumed] = self.blocks[consumed][offset + remaining..].to_vec();
+                remaining = 0;
+            }
+        }
+        self.blocks.drain(..consumed);
+        if remaining > 0 {
+            self.tail = self.tail[remaining..].to_vec();
+        }
+        self.head_offset = 0;
+        self.len = CHUNK_CAP;
+    }
+
+    /// Flatten the layout exactly as a reader would observe it.
+    fn flatten(&self) -> Vec<u8> {
+        let mut out = Vec::new();
+        if let Some(first) = self.blocks.first() {
+            out.extend_from_slice(&first[self.head_offset..]);
+            for block in self.blocks.iter().skip(1) {
+                out.extend_from_slice(block);
+            }
+        }
+        out.extend_from_slice(&self.tail);
+        out
+    }
+}
+
+/// Published snapshot holder.
+struct ChunkHistory {
+    inner: loom::sync::Mutex<Arc<ChunkLayout>>,
+}
+
+impl ChunkHistory {
+    fn new() -> Self {
+        Self {
+            inner: loom::sync::Mutex::new(Arc::new(ChunkLayout::default())),
+        }
+    }
+
+    fn store(&self, snapshot: ChunkLayout) {
+        let mut guard = self.inner.lock().unwrap();
+        *guard = Arc::new(snapshot);
+    }
+
+    fn load(&self) -> Arc<ChunkLayout> {
+        let guard = self.inner.lock().unwrap();
+        Arc::clone(&guard)
+    }
+}
+
+/// One writer appends and evicts while one reader snapshots. Every snapshot
+/// is fully formed, keeps a valid `head_offset`, never exceeds the cap and
+/// flattens to a complete suffix of the produced stream.
+#[test]
+fn loom_chunk_append_evict_snapshot_is_consistent() {
+    loom::model(|| {
+        let history = Arc::new(ChunkHistory::new());
+        let writer_history = Arc::clone(&history);
+        let writer = thread::spawn(move || {
+            let mut layout = ChunkLayout::default();
+            for chunk in [&b"aa"[..], &b"bb"[..], &b"cc"[..]] {
+                layout.push(chunk);
+                writer_history.store(layout.clone());
+            }
+        });
+
+        let snapshot = history.load();
+        assert!(
+            snapshot.len <= CHUNK_CAP,
+            "snapshot exceeded the cap: {}",
+            snapshot.len,
+        );
+        if let Some(first) = snapshot.blocks.first() {
+            assert!(
+                snapshot.head_offset < first.len(),
+                "head_offset {} outside front block of {}",
+                snapshot.head_offset,
+                first.len(),
+            );
+        } else {
+            assert_eq!(snapshot.head_offset, 0, "offset without blocks");
+        }
+        let flat = snapshot.flatten();
+        assert_eq!(flat.len(), snapshot.len, "flattened length disagrees");
+        assert!(
+            matches!(flat.as_slice(), b"" | b"aa" | b"abb" | b"bcc"),
+            "snapshot is not a complete suffix of the produced stream: {flat:?}",
+        );
+
+        writer.join().unwrap();
+        assert_eq!(history.load().flatten().as_slice(), b"bcc");
     });
 }

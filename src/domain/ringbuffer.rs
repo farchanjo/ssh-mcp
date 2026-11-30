@@ -27,11 +27,11 @@ mod tests {
 
     #[test]
     fn ring_buffer_clone_shares_payload() {
-        let buf = RingBuffer {
-            data: Bytes::from_static(b"hello"),
-        };
+        let mut buf = RingBuffer::default();
+        buf.data.push(Bytes::from_static(b"hello"), 0);
         let cloned = buf.clone();
-        assert_eq!(buf.data.as_ref(), cloned.data.as_ref());
+        assert_eq!(buf.data.to_bytes(), cloned.data.to_bytes());
+        assert!(buf.data.shares_blocks(&cloned.data));
     }
 
     #[test]

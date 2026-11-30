@@ -50,6 +50,7 @@ use std::sync::atomic::Ordering;
 use bytes::Bytes;
 use dashmap::DashMap;
 
+use crate::adapters::ssh::internal::async_command::OutputBuffer;
 use crate::adapters::ssh::russh_adapter::{CommandRecord, RusshAdapter, ShellRecord};
 use crate::domain::error::DomainError;
 use crate::domain::ids::{CommandId, ShellId};
@@ -122,8 +123,8 @@ impl OutputStreamPort for RusshOutputAdapter {
             Arc::clone(&entry.value().running.output_history)
         };
         let buf = history.load_full();
-        let stdout = Bytes::copy_from_slice(&buf.stdout);
-        let stderr = Bytes::copy_from_slice(&buf.stderr);
+        let stdout = buf.stdout.to_bytes();
+        let stderr = buf.stderr.to_bytes();
         let byte_cursor =
             u64::try_from(stdout.len().saturating_add(stderr.len())).unwrap_or(u64::MAX);
         Ok(OutputSnapshot {
@@ -143,13 +144,84 @@ impl OutputStreamPort for RusshOutputAdapter {
             Arc::clone(&entry.value().running.history)
         };
         let buf = history.load_full();
-        let stdout = buf.data.clone();
+        let stdout = buf.data.to_bytes();
         let byte_cursor = u64::try_from(stdout.len()).unwrap_or(u64::MAX);
         Ok(OutputSnapshot {
             byte_cursor,
             last_seq: 0,
             stdout,
             stderr: Bytes::new(),
+        })
+    }
+
+    async fn shell_len(&self, id: &ShellId) -> Result<u64, DomainError> {
+        let history = {
+            let entry = self
+                .shells
+                .get(id)
+                .ok_or_else(|| DomainError::ShellNotFound(id.clone()))?;
+            Arc::clone(&entry.value().running.history)
+        };
+        let buf = history.load();
+        Ok(u64::try_from(buf.data.len()).unwrap_or(u64::MAX))
+    }
+
+    async fn command_len(&self, id: &CommandId) -> Result<u64, DomainError> {
+        let history = {
+            let entry = self
+                .commands
+                .get(id)
+                .ok_or_else(|| DomainError::CommandNotFound(id.clone()))?;
+            Arc::clone(&entry.value().running.output_history)
+        };
+        let buf = history.load();
+        Ok(u64::try_from(buf.stdout.len().saturating_add(buf.stderr.len())).unwrap_or(u64::MAX))
+    }
+
+    async fn snapshot_shell_window(
+        &self,
+        id: &ShellId,
+        start: u64,
+        max: usize,
+    ) -> Result<OutputSnapshot, DomainError> {
+        let history = {
+            let entry = self
+                .shells
+                .get(id)
+                .ok_or_else(|| DomainError::ShellNotFound(id.clone()))?;
+            Arc::clone(&entry.value().running.history)
+        };
+        let buf = history.load();
+        let stdout = buf.data.slice_from(start, max);
+        let byte_cursor = u64::try_from(buf.data.len()).unwrap_or(u64::MAX);
+        Ok(OutputSnapshot {
+            byte_cursor,
+            last_seq: 0,
+            stdout,
+            stderr: Bytes::new(),
+        })
+    }
+
+    async fn snapshot_command_window(
+        &self,
+        id: &CommandId,
+        start: u64,
+        max: usize,
+    ) -> Result<OutputSnapshot, DomainError> {
+        let history = {
+            let entry = self
+                .commands
+                .get(id)
+                .ok_or_else(|| DomainError::CommandNotFound(id.clone()))?;
+            Arc::clone(&entry.value().running.output_history)
+        };
+        let buf = history.load();
+        let (stdout, stderr, combined_len) = split_command_window(&buf, start, max);
+        Ok(OutputSnapshot {
+            byte_cursor: combined_len,
+            last_seq: 0,
+            stdout,
+            stderr,
         })
     }
 
@@ -167,6 +239,33 @@ impl OutputStreamPort for RusshOutputAdapter {
         };
         Ok(produced.load(Ordering::Relaxed))
     }
+}
+
+/// Copy the combined `stdout + stderr` window at `start..`, at most `max`
+/// bytes (`0` returns everything from `start`). Stdout is served first and
+/// stderr takes the remaining budget.
+fn split_command_window(buf: &OutputBuffer, start: u64, max: usize) -> (Bytes, Bytes, u64) {
+    let stdout_len = u64::try_from(buf.stdout.len()).unwrap_or(u64::MAX);
+    let combined_len =
+        stdout_len.saturating_add(u64::try_from(buf.stderr.len()).unwrap_or(u64::MAX));
+    let start = start.min(combined_len);
+    let stdout = if start <= stdout_len {
+        buf.stdout.slice_from(start, max)
+    } else {
+        Bytes::new()
+    };
+    let remaining = if max == 0 {
+        0
+    } else {
+        max.saturating_sub(stdout.len())
+    };
+    let stderr = if max == 0 || remaining > 0 {
+        buf.stderr
+            .slice_from(start.saturating_sub(stdout_len), remaining)
+    } else {
+        Bytes::new()
+    };
+    (stdout, stderr, combined_len)
 }
 
 #[cfg(test)]
@@ -359,9 +458,9 @@ mod tests {
         let sh_id = ShellId::new("shell-2".to_string());
         let sid = SessionId::new("sess-2".to_string());
         let running = sample_shell("sess-2", "shell-2");
-        running.history.store(Arc::new(RingBuffer {
-            data: Bytes::from_static(b"login banner"),
-        }));
+        let mut history = RingBuffer::default();
+        history.data.push(Bytes::from_static(b"login banner"), 0);
+        running.history.store(Arc::new(history));
 
         let adapter = build_adapter_with(None, Some((sh_id.clone(), sid, running)));
         match adapter.snapshot_shell(&sh_id).await {
@@ -410,9 +509,9 @@ mod tests {
             Ok(snap) => assert_eq!(snap.byte_cursor, 0),
             Err(e) => panic!("expected first snapshot, got {e:?}"),
         }
-        running.history.store(Arc::new(RingBuffer {
-            data: Bytes::from_static(b"# "),
-        }));
+        let mut history = RingBuffer::default();
+        history.data.push(Bytes::from_static(b"# "), 0);
+        running.history.store(Arc::new(history));
         match adapter.snapshot_shell(&sh_id).await {
             Ok(snap) => {
                 assert_eq!(snap.stdout.as_ref(), b"# ");

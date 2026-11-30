@@ -34,6 +34,7 @@ use tokio::sync::{Notify, broadcast};
 use tokio_util::sync::CancellationToken;
 
 use crate::adapters::config::internal::resolve_shell_broadcast_cap;
+use crate::adapters::ssh::internal::chunked::ChunkedBytes;
 
 /// Write handle for sending input to a shell channel.
 ///
@@ -69,13 +70,39 @@ impl ChannelWriter {
 
 /// Lightweight rolling buffer holding the most recent N bytes (head-truncated).
 ///
-/// Cloning is cheap because the underlying `Bytes` is reference-counted.
-/// Readers obtain a consistent view via `RunningShell::history.load_full()`
-/// without locking.
+/// Cloning is cheap: the frozen chunks are behind one `Arc` and the active
+/// tail is reference-counted. Readers obtain a consistent view via
+/// `RunningShell::history.load_full()` without locking.
 #[derive(Debug, Clone, Default)]
 pub struct RingBuffer {
     /// Current contents of the rolling buffer.
-    pub data: Bytes,
+    pub data: ChunkedBytes,
+}
+
+impl RingBuffer {
+    /// Current buffer length in bytes.
+    #[must_use]
+    pub const fn len(&self) -> usize {
+        self.data.len()
+    }
+
+    /// Whether the buffer holds no bytes.
+    #[must_use]
+    pub const fn is_empty(&self) -> bool {
+        self.data.is_empty()
+    }
+
+    /// Flatten the buffer into a single `Bytes`.
+    #[must_use]
+    pub fn to_bytes(&self) -> Bytes {
+        self.data.to_bytes()
+    }
+
+    /// Copy the bytes at `start..`, at most `max` (`0` returns the tail).
+    #[must_use]
+    pub fn slice_from(&self, start: u64, max: usize) -> Bytes {
+        self.data.slice_from(start, max)
+    }
 }
 
 /// Outbound write frame consumed by the dedicated writer task.
@@ -207,17 +234,17 @@ mod tests {
 
             let writer_history = Arc::clone(&history);
             let writer = tokio::spawn(async move {
-                writer_history.store(Arc::new(RingBuffer {
-                    data: Bytes::from_static(b"first"),
-                }));
-                writer_history.store(Arc::new(RingBuffer {
-                    data: Bytes::from_static(b"second chunk"),
-                }));
+                let mut first = RingBuffer::default();
+                first.data.push(Bytes::from_static(b"first"), 0);
+                writer_history.store(Arc::new(first));
+                let mut second = RingBuffer::default();
+                second.data.push(Bytes::from_static(b"second chunk"), 0);
+                writer_history.store(Arc::new(second));
             });
             writer.await.unwrap();
 
             let snap = history.load_full();
-            assert_eq!(snap.data.as_ref(), b"second chunk");
+            assert_eq!(snap.data.to_bytes().as_ref(), b"second chunk");
         }
 
         #[tokio::test]
@@ -319,11 +346,29 @@ mod tests {
 
         #[test]
         fn test_clone_shares_underlying_bytes() {
-            let buf = RingBuffer {
-                data: Bytes::from_static(b"hello"),
-            };
+            let mut buf = RingBuffer::default();
+            buf.data.push(Bytes::from_static(b"hello"), 0);
             let cloned = buf.clone();
-            assert_eq!(buf.data.as_ref(), cloned.data.as_ref());
+            assert_eq!(buf.data.to_bytes(), cloned.data.to_bytes());
+            assert!(buf.data.shares_blocks(&cloned.data));
+        }
+
+        #[tokio::test]
+        async fn snapshot_shares_chunks() {
+            let history = Arc::new(ArcSwap::from_pointee(RingBuffer::default()));
+            let mut first = RingBuffer::default();
+            first.data.push(Bytes::from(vec![b'x'; 64 * 1024]), 0);
+            history.store(Arc::new(first));
+
+            let snapshot = history.load_full();
+            let mut next = RingBuffer::clone(&snapshot);
+            next.data.push(Bytes::from_static(b"tail"), 0);
+            history.store(Arc::new(next));
+
+            let latest = history.load_full();
+            assert!(latest.data.shares_blocks(&snapshot.data));
+            assert_eq!(latest.data.len(), 64 * 1024 + 4);
+            assert!(latest.data.to_bytes().ends_with(b"tail"));
         }
     }
 }
