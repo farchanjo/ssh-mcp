@@ -9,11 +9,13 @@
 //! See [ADR 0004](../docs/adr/0004-channel-mux-fairness.md).
 
 use std::fmt;
-use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
+use std::sync::{Arc, OnceLock, Weak};
 
 use arc_swap::ArcSwap;
 use dashmap::DashMap;
+use futures::future::select_all;
+use tokio::runtime::Handle;
 use tokio::sync::{Mutex as AsyncMutex, Notify, mpsc};
 use tokio::task::JoinHandle;
 use tokio_util::sync::CancellationToken;
@@ -58,6 +60,12 @@ pub struct ChannelMuxAdapter {
     outbound: ArcSwap<Option<mpsc::Sender<(SubId, LaneMsg)>>>,
     /// Cooperative shutdown token. Cancelling stops the drain loop.
     shutdown: CancellationToken,
+    /// Handle of the drain loop spawned by the first [`Self::register_lane`].
+    ///
+    /// The task holds only a [`Weak`] self-reference, so the handle forms
+    /// no cycle: when the last external `Arc` drops, the loop wakes on the
+    /// cancelled token and returns.
+    drain: OnceLock<JoinHandle<()>>,
 }
 
 impl fmt::Debug for ChannelMuxAdapter {
@@ -83,6 +91,7 @@ impl ChannelMuxAdapter {
             bytes_sent: AtomicU64::new(0),
             outbound: ArcSwap::from_pointee(None),
             shutdown: CancellationToken::new(),
+            drain: OnceLock::new(),
         })
     }
 
@@ -100,48 +109,47 @@ impl ChannelMuxAdapter {
     }
 
     /// Register a lane receiver. Idempotent: registering the same
-    /// `sub_id` twice replaces the receiver.
-    pub fn register_lane(&self, sub_id: SubId, rx: mpsc::Receiver<LaneMsg>) {
+    /// `sub_id` twice replaces the receiver. The first registration
+    /// spawns the drain loop; a call outside a runtime leaves it to
+    /// [`Self::spawn_drain`].
+    pub fn register_lane(self: &Arc<Self>, sub_id: SubId, rx: mpsc::Receiver<LaneMsg>) {
         let lane = Arc::new(LaneDrain {
             rx: AsyncMutex::new(rx),
         });
         self.lanes.insert(sub_id, lane);
+        self.spawn_drain_once();
         self.waker.notify_one();
     }
 
     /// Drop a lane. Idempotent.
     pub fn unregister_lane(&self, sub_id: &SubId) {
         self.lanes.remove(sub_id);
+        // Wake a parked wait so it drops its snapshot of the lane (and
+        // therefore the `Arc<LaneDrain>`) promptly.
+        self.waker.notify_one();
+    }
+
+    /// Spawn the drain loop unless it already runs.
+    fn spawn_drain_once(self: &Arc<Self>) {
+        let Ok(handle) = Handle::try_current() else {
+            return;
+        };
+        self.drain.get_or_init(|| {
+            let weak = Arc::downgrade(self);
+            let waker = Arc::clone(&self.waker);
+            let shutdown = self.shutdown.clone();
+            handle.spawn(drain_loop(weak, waker, shutdown))
+        });
     }
 
     /// Background drain loop. Returns a [`JoinHandle`] so the
     /// composition root can abort the task at shutdown.
     #[must_use]
     pub fn spawn_drain(self: &Arc<Self>) -> JoinHandle<()> {
-        let mux = Arc::clone(self);
-        tokio::spawn(async move { mux.drain_loop().await })
-    }
-
-    async fn drain_loop(self: Arc<Self>) {
-        // The drain loop runs for the entire lifetime of the
-        // composition root; cooperative shutdown via `shutdown()`
-        // exits cleanly.
-        while !self.shutdown.is_cancelled() {
-            let lanes_snapshot = self.lane_snapshot();
-            if lanes_snapshot.is_empty() {
-                tokio::select! {
-                    () = self.waker.notified() => {},
-                    () = self.shutdown.cancelled() => return,
-                }
-                continue;
-            }
-            if !self.try_drain_round(&lanes_snapshot).await {
-                tokio::select! {
-                    () = self.waker.notified() => {},
-                    () = self.shutdown.cancelled() => return,
-                }
-            }
-        }
+        let weak = Arc::downgrade(self);
+        let waker = Arc::clone(&self.waker);
+        let shutdown = self.shutdown.clone();
+        tokio::spawn(drain_loop(weak, waker, shutdown))
     }
 
     fn lane_snapshot(&self) -> Vec<(SubId, Arc<LaneDrain>)> {
@@ -191,6 +199,135 @@ impl ChannelMuxAdapter {
     }
 }
 
+impl Drop for ChannelMuxAdapter {
+    fn drop(&mut self) {
+        // The drain task holds only a `Weak`, so it is parked on the
+        // waker when the last external `Arc` goes; cancelling and
+        // notifying makes it return instead of leaking for the process
+        // lifetime.
+        self.shutdown.cancel();
+        self.waker.notify_one();
+    }
+}
+
+/// Round-robin drain loop. Holds only a [`Weak`] self-reference and
+/// clones the wake handles, so the parked task keeps no strong handle on
+/// the mux. The upgraded `Arc` drops before the wait below.
+async fn drain_loop(
+    weak: Weak<ChannelMuxAdapter>,
+    waker: Arc<Notify>,
+    shutdown: CancellationToken,
+) {
+    loop {
+        let Some((lanes, produced)) = drain_round(&weak, &shutdown).await else {
+            return;
+        };
+        if produced {
+            continue;
+        }
+        if !wait_for_work(&weak, &lanes, &waker, &shutdown).await {
+            return;
+        }
+    }
+}
+
+/// Snapshot the lanes and run one round.
+///
+/// Returns `None` when the mux is gone or the shutdown token is
+/// cancelled. The upgraded `Arc` drops before the caller waits.
+async fn drain_round(
+    weak: &Weak<ChannelMuxAdapter>,
+    shutdown: &CancellationToken,
+) -> Option<(Vec<(SubId, Arc<LaneDrain>)>, bool)> {
+    let mux = weak.upgrade()?;
+    if shutdown.is_cancelled() {
+        return None;
+    }
+    let lanes = mux.lane_snapshot();
+    let produced = !lanes.is_empty() && mux.try_drain_round(&lanes).await;
+    Some((lanes, produced))
+}
+
+/// Result of [`wait_any_lane`].
+enum WaitOutcome {
+    /// A lane produced a message.
+    Message(SubId, LaneMsg),
+    /// A lane's sender is gone; the lane must leave the map.
+    Closed(SubId),
+}
+
+/// Wait until there is work again. Returns `false` when the loop must
+/// exit.
+///
+/// With no lane the wait is the global waker. With lanes present it is
+/// the next message on any lane, the global waker (a lane was just
+/// registered or removed, so the snapshot must be rebuilt) or shutdown.
+/// Lane senders do not go through the mux, so only a per-lane receiver
+/// is woken by a producer; a closed receiver must be evicted or the
+/// snapshot would re-arm on it forever and spin.
+async fn wait_for_work(
+    weak: &Weak<ChannelMuxAdapter>,
+    lanes: &[(SubId, Arc<LaneDrain>)],
+    waker: &Notify,
+    shutdown: &CancellationToken,
+) -> bool {
+    if lanes.is_empty() {
+        tokio::select! {
+            biased;
+            () = shutdown.cancelled() => return false,
+            () = waker.notified() => {}
+        }
+        return true;
+    }
+    let outcome = tokio::select! {
+        biased;
+        () = shutdown.cancelled() => return false,
+        () = waker.notified() => return true,
+        outcome = wait_any_lane(lanes) => outcome,
+    };
+    let Some(mux) = weak.upgrade() else {
+        return false;
+    };
+    match outcome {
+        WaitOutcome::Message(sub_id, msg) => mux.forward(sub_id, msg).await,
+        WaitOutcome::Closed(closed_id) => mux.unregister_lane(&closed_id),
+    }
+    true
+}
+
+/// Wait for the next message on any lane.
+///
+/// One lock-and-receive future is built per lane and the first to
+/// complete wins; the losing futures drop their pending lock.
+async fn wait_any_lane(lanes: &[(SubId, Arc<LaneDrain>)]) -> WaitOutcome {
+    let waits = lanes.iter().map(|(sub_id, lane)| {
+        let sub_id = sub_id.clone();
+        let lane = Arc::clone(lane);
+        Box::pin(async move {
+            let mut guard = lane.rx.lock().await;
+            match guard.recv().await {
+                Some(msg) => WaitOutcome::Message(sub_id, msg),
+                None => WaitOutcome::Closed(sub_id),
+            }
+        })
+    });
+    select_all(waits).await.0
+}
+
+/// Spawn a discard consumer for the mux outbound receiver.
+///
+/// The production composition installs the sender on the mux and hands
+/// the receiver here, so the bounded mpsc never fills and never reports
+/// `Closed` while the composition lives. The task exits as soon as the
+/// sender drops with the mux. A call outside a runtime drops the
+/// receiver and the mux logs the closed send.
+pub fn spawn_outbound_consumer(mut rx: mpsc::Receiver<(SubId, LaneMsg)>) {
+    let Ok(handle) = Handle::try_current() else {
+        return;
+    };
+    handle.spawn(async move { while rx.recv().await.is_some() {} });
+}
+
 /// Try to pull one message from a lane without `await`-ing on a held
 /// mutex. The `tokio::sync::Mutex` lock is acquired inside the
 /// helper, the message is read with `try_recv`, the guard drops
@@ -227,9 +364,15 @@ mod tests {
     use std::sync::Arc;
     use std::time::Duration;
 
+    use tokio::time::sleep;
+
     use super::{ChannelMuxAdapter, LaneMsg};
-    use crate::domain::subscription::SubId;
+    use crate::adapters::config::internal::DEFAULT_LANE_BUFFER;
+    use crate::adapters::id_generator::uuid::UuidIds;
+    use crate::adapters::subscription::subscriber_lane::SubscriberLaneAdapter;
+    use crate::domain::subscription::{FilterRule, LagPolicy, SubId, SubscriptionLifetime};
     use crate::ports::channel_mux::ChannelMuxPort;
+    use crate::ports::subscriber_lane::{LanePolicy, SubscriberLaneAsync, SubscriberLanePort};
 
     fn build_lane(
         capacity: usize,
@@ -342,7 +485,7 @@ mod tests {
                 break;
             }
             tokio::task::yield_now().await;
-            tokio::time::sleep(Duration::from_millis(1)).await;
+            sleep(Duration::from_millis(1)).await;
             stats = m.aggregate_stats();
         }
         assert_eq!(stats.active_lanes, 1);
@@ -408,7 +551,7 @@ mod tests {
         });
 
         producer.await.unwrap();
-        tokio::time::sleep(Duration::from_millis(50)).await;
+        sleep(Duration::from_millis(50)).await;
         assert!(m.active_lane_count() <= 20);
     }
 
@@ -418,5 +561,169 @@ mod tests {
         let stats = m.aggregate_stats();
         assert_eq!(stats.active_lanes, 0);
         assert_eq!(stats.events_sent, 0);
+    }
+
+    fn lane_policy() -> LanePolicy {
+        LanePolicy {
+            lag_policy: LagPolicy::Snapshot,
+            lifetime: SubscriptionLifetime::Manual,
+            filter: FilterRule::None,
+            buffer_size: 0,
+            peer: None,
+        }
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn replay_reaches_the_consumer() {
+        // The mux drain spawned by `register_lane` must keep up with
+        // more replays than the lane buffer holds, so no marker is
+        // silently dropped by a full lane channel.
+        let mux = ChannelMuxAdapter::new();
+        let (out_tx, mut out_rx) =
+            tokio::sync::mpsc::channel::<(SubId, LaneMsg)>(DEFAULT_LANE_BUFFER);
+        mux.install_outbound(out_tx);
+
+        let lanes = SubscriberLaneAdapter::new(Arc::new(UuidIds), 0, 16, 8);
+        let mux_for_sink = Arc::clone(&mux);
+        lanes.install_rx_sink(Box::new(move |sub_id, rx| {
+            mux_for_sink.register_lane(sub_id, rx);
+        }));
+        let sub_id = lanes
+            .open_lane(
+                "shell://replay/output".to_string(),
+                crate::ports::subscriber_registry::ResourceKind::Shell,
+                "replay".to_string(),
+                lane_policy(),
+            )
+            .await
+            .unwrap();
+
+        let attempts = DEFAULT_LANE_BUFFER + 1;
+        for attempt in 0..attempts {
+            lanes.replay_from_cursor(&sub_id, 0).await.unwrap();
+            if attempt % 128 == 0 {
+                sleep(Duration::from_micros(100)).await;
+            }
+        }
+
+        let mut drained = 0_usize;
+        while drained < attempts {
+            match tokio::time::timeout(Duration::from_secs(5), out_rx.recv()).await {
+                Ok(Some((_, LaneMsg::Snapshot { .. }))) => drained += 1,
+                Ok(Some(_)) | Ok(None) | Err(_) => break,
+            }
+        }
+        assert_eq!(drained, attempts, "the consumer dropped replay markers");
+
+        let stats = lanes.stats_snapshot(&sub_id).expect("lane present");
+        assert_eq!(
+            stats.lagged_recoveries,
+            u64::try_from(attempts).unwrap(),
+            "one recovery per replay"
+        );
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn closed_lane_sender_is_evicted_without_spinning() {
+        // A lane whose sender dropped without `unregister_lane` must
+        // leave the map instead of re-arming the wait forever.
+        let mux = ChannelMuxAdapter::new();
+        let (out_tx, mut out_rx) = tokio::sync::mpsc::channel::<(SubId, LaneMsg)>(16);
+        mux.install_outbound(out_tx);
+        let (dead_tx, dead_rx) = build_lane(4);
+        mux.register_lane(SubId::new("dead".to_string()), dead_rx);
+        let (live_tx, live_rx) = build_lane(4);
+        mux.register_lane(SubId::new("live".to_string()), live_rx);
+        // Give the drain time to park on both lanes.
+        sleep(Duration::from_millis(20)).await;
+        drop(dead_tx);
+
+        for _ in 0..100 {
+            if mux.active_lane_count() == 1 {
+                break;
+            }
+            sleep(Duration::from_millis(10)).await;
+        }
+        assert_eq!(
+            mux.active_lane_count(),
+            1,
+            "the closed lane was not evicted"
+        );
+
+        // The sibling lane must keep draining.
+        live_tx
+            .send(LaneMsg::Data {
+                seq: 0,
+                payload: vec![7],
+            })
+            .await
+            .unwrap();
+        let received = tokio::time::timeout(Duration::from_secs(2), out_rx.recv())
+            .await
+            .expect("the live lane starved")
+            .expect("outbound closed");
+        assert_eq!(received.0.as_str(), "live");
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn lane_registered_while_mux_parked_on_silent_lane_drains_promptly() {
+        // Registration notifies the waker, so a lane added while the
+        // drain is parked on a silent lane is picked up at once.
+        let mux = ChannelMuxAdapter::new();
+        let (out_tx, mut out_rx) = tokio::sync::mpsc::channel::<(SubId, LaneMsg)>(16);
+        mux.install_outbound(out_tx);
+        let (_silent_tx, silent_rx) = build_lane(4);
+        mux.register_lane(SubId::new("silent".to_string()), silent_rx);
+        // Let the drain park on the silent lane.
+        sleep(Duration::from_millis(20)).await;
+
+        let (busy_tx, busy_rx) = build_lane(4);
+        mux.register_lane(SubId::new("busy".to_string()), busy_rx);
+        busy_tx
+            .send(LaneMsg::Data {
+                seq: 0,
+                payload: vec![1],
+            })
+            .await
+            .unwrap();
+
+        let received = tokio::time::timeout(Duration::from_secs(2), out_rx.recv())
+            .await
+            .expect("the newly registered lane was starved")
+            .expect("outbound closed");
+        assert_eq!(received.0.as_str(), "busy");
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn no_composition_task_outlives_the_composition() {
+        // The drain task must hold only a `Weak`: dropping the last
+        // external `Arc` wakes it and it returns.
+        let mux = ChannelMuxAdapter::new();
+        let weak = Arc::downgrade(&mux);
+        let (tx, rx) = build_lane(8);
+        mux.register_lane(SubId::new("s".to_string()), rx);
+        tx.send(LaneMsg::Data {
+            seq: 0,
+            payload: vec![1],
+        })
+        .await
+        .unwrap();
+        for _ in 0..100 {
+            if mux.aggregate_stats().events_sent >= 1 {
+                break;
+            }
+            sleep(Duration::from_millis(10)).await;
+        }
+        assert!(mux.aggregate_stats().events_sent >= 1, "drain never ran");
+
+        drop(tx);
+        drop(mux);
+        for _ in 0..200 {
+            if weak.upgrade().is_none() {
+                return;
+            }
+            sleep(Duration::from_millis(10)).await;
+        }
+        panic!("the drain task outlived the composition");
     }
 }

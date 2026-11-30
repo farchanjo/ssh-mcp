@@ -37,7 +37,7 @@ use tokio::sync::mpsc;
 
 use crate::adapters::config::internal::{
     resolve_lane_buffer, resolve_max_subs_per_uri, resolve_max_subs_total, resolve_mux_buffer,
-    resolve_peer_gc_interval_s,
+    resolve_peer_gc_interval_s, resolve_resource_read_max_bytes,
 };
 use crate::adapters::id_generator::uuid::UuidIds;
 use crate::adapters::lifecycle::cascade::CascadeCoordinator;
@@ -59,7 +59,7 @@ use crate::adapters::rsync::wire::WireRsyncTransport;
 use crate::adapters::sftp::rsync_fs_impl::RusshRsyncSftpFs;
 use crate::adapters::sftp::russh_sftp_adapter::{RusshSftpAdapter, SshHandleRegistry};
 use crate::adapters::ssh::russh_adapter::RusshAdapter;
-use crate::adapters::subscription::channel_mux::ChannelMuxAdapter;
+use crate::adapters::subscription::channel_mux::{ChannelMuxAdapter, spawn_outbound_consumer};
 use crate::adapters::subscription::lane_bridge::LaneFanoutBridge;
 use crate::adapters::subscription::lane_bridge::install_lane_lifetime;
 use crate::adapters::subscription::legacy::{SUBSCRIPTION_REGISTRY, spawn_peer_gc};
@@ -97,6 +97,7 @@ use crate::application::wait_for_pattern::WaitForPatternUseCase;
 use crate::application::write_shell::WriteShellUseCase;
 use crate::composition::UseCases;
 use crate::composition::id_lister::ProdIdLister;
+use crate::composition::resource_end::SubscriptionEndSink;
 use crate::composition::status_sinks::{
     RepoCommandRegistrationSink, RepoCommandStatusSink, RepoShellRegistrationSink,
     RepoShellStatusSink, RepoTransferRegistrationSink, RepoTransferStatusSink,
@@ -107,6 +108,7 @@ use crate::infra::mcp::server::McpSshServer;
 use crate::infra::mcp::tool_router::IdLister;
 use crate::ports::lifecycle_policy::LifecyclePolicyPort;
 use crate::ports::notifier::{DebouncerActivator, LaneNotifierBridge, ProducerForwarder};
+use crate::ports::resource_end::ResourceEndSink;
 use crate::ports::subscriber_lane::LaneAdmin;
 
 /// Boxed transport error returned by the v4 runtime helpers. Same shape
@@ -315,9 +317,9 @@ fn build_use_cases_inner() -> (ProdWiring, Arc<MemoryRegistry<RmcpNotifier>>) {
     // mints per-`SubId` UUIDv7 ids through the same id generator
     // used elsewhere in the wiring. The mux installs an outbound
     // sink that the `ssh-mcp-tail` daemon drains via
-    // `composition::embed`; HTTP / stdio binaries keep the receiver
-    // alive on this composition root so the mpsc never reports
-    // `Closed`.
+    // `composition::embed`; a discard consumer owns the receiver for
+    // the composition lifetime so the mpsc never reports `Closed` and
+    // nothing outlives the composition.
     let subscriber_lane_adapter = SubscriberLaneAdapter::new(
         Arc::clone(&ids),
         resolve_lane_buffer(),
@@ -337,8 +339,9 @@ fn build_use_cases_inner() -> (ProdWiring, Arc<MemoryRegistry<RmcpNotifier>>) {
     install_lane_lifetime(&subscribers, &subscriber_lane_adapter, move |sub_id| {
         mux_for_close.unregister_lane(sub_id);
     });
-    let (mux_outbound_tx, _mux_outbound_rx) = mpsc::channel(resolve_mux_buffer());
+    let (mux_outbound_tx, mux_outbound_rx) = mpsc::channel(resolve_mux_buffer());
     channel_mux.install_outbound(mux_outbound_tx);
+    spawn_outbound_consumer(mux_outbound_rx);
     let lane_admin: Arc<dyn LaneAdmin> = lane_admin_from(&subscriber_lane_adapter);
     // The `ssh-mcp-tail` daemon (`composition::embed`) drains this
     // receiver into NDJSON stdout. HTTP / stdio binaries keep the
@@ -360,6 +363,10 @@ fn build_use_cases_inner() -> (ProdWiring, Arc<MemoryRegistry<RmcpNotifier>>) {
         &lane_bridge,
     ));
 
+    // Terminal hook shared by the application-side end paths
+    // (`ssh_disconnect`, `ssh_disconnect_agent`, rsync terminal events).
+    // It forwards to the same legacy singleton the adapter paths call.
+    let resource_end: Arc<dyn ResourceEndSink> = Arc::new(SubscriptionEndSink);
     let connect = Arc::new(ConnectSessionUseCase::new(
         Arc::clone(&ssh),
         Arc::clone(&sessions),
@@ -367,30 +374,36 @@ fn build_use_cases_inner() -> (ProdWiring, Arc<MemoryRegistry<RmcpNotifier>>) {
         Arc::clone(&ids),
         Arc::clone(&config),
     ));
-    let disconnect = Arc::new(DisconnectSessionUseCase::with_lifecycle(
-        Arc::clone(&ssh),
-        Arc::clone(&sessions),
-        Arc::clone(&commands),
-        Arc::clone(&shells),
-        Arc::clone(&transfers),
-        Arc::clone(&lifecycle),
-        Arc::clone(&lane_admin),
-    ));
+    let disconnect = Arc::new(
+        DisconnectSessionUseCase::with_lifecycle(
+            Arc::clone(&ssh),
+            Arc::clone(&sessions),
+            Arc::clone(&commands),
+            Arc::clone(&shells),
+            Arc::clone(&transfers),
+            Arc::clone(&lifecycle),
+            Arc::clone(&lane_admin),
+        )
+        .with_resource_end(Arc::clone(&resource_end)),
+    );
     let list_sessions = Arc::new(ListSessionsUseCase::new(
         Arc::clone(&ssh),
         Arc::clone(&sessions),
         Arc::clone(&clock),
         Arc::clone(&config),
     ));
-    let disconnect_agent = Arc::new(DisconnectAgentUseCase::with_lifecycle(
-        Arc::clone(&ssh),
-        Arc::clone(&sessions),
-        Arc::clone(&commands),
-        Arc::clone(&shells),
-        Arc::clone(&transfers),
-        Arc::clone(&lifecycle),
-        Arc::clone(&lane_admin),
-    ));
+    let disconnect_agent = Arc::new(
+        DisconnectAgentUseCase::with_lifecycle(
+            Arc::clone(&ssh),
+            Arc::clone(&sessions),
+            Arc::clone(&commands),
+            Arc::clone(&shells),
+            Arc::clone(&transfers),
+            Arc::clone(&lifecycle),
+            Arc::clone(&lane_admin),
+        )
+        .with_resource_end(Arc::clone(&resource_end)),
+    );
 
     let execute = Arc::new(
         ExecuteCommandUseCase::new(
@@ -500,15 +513,18 @@ fn build_use_cases_inner() -> (ProdWiring, Arc<MemoryRegistry<RmcpNotifier>>) {
         Arc::clone(&forwards),
     ));
 
-    let read_resource = Arc::new(ReadResourceUseCase::new(
-        Arc::clone(&shells),
-        Arc::clone(&commands),
-        Arc::clone(&transfers),
-        Arc::clone(&sessions),
-        Arc::clone(&forwards),
-        Arc::clone(&output),
-        Arc::clone(&subscribers),
-    ));
+    let read_resource = Arc::new(
+        ReadResourceUseCase::new(
+            Arc::clone(&shells),
+            Arc::clone(&commands),
+            Arc::clone(&transfers),
+            Arc::clone(&sessions),
+            Arc::clone(&forwards),
+            Arc::clone(&output),
+            Arc::clone(&subscribers),
+        )
+        .with_max_read_bytes(resolve_resource_read_max_bytes()),
+    );
 
     let subscribe_resource = Arc::new(SubscribeResourceUseCase::new(
         Arc::clone(&shells),
@@ -581,16 +597,19 @@ fn build_use_cases_inner() -> (ProdWiring, Arc<MemoryRegistry<RmcpNotifier>>) {
         256,
     ));
     let rsync_repo: Arc<ConcreteRsyncRepo> = Arc::new(DashMapRsyncRepo::new());
-    let rsync_sync = Arc::new(RsyncSyncUseCase::new(RsyncSyncDeps {
-        wire: Arc::clone(&rsync_wire),
-        sftp: Arc::clone(&rsync_sftp),
-        sftp_fs: Arc::clone(&rsync_sftp_fs),
-        rsync_repo: Arc::clone(&rsync_repo),
-        sessions: Arc::clone(&sessions),
-        ssh: Arc::clone(&ssh),
-        ids: Arc::clone(&ids),
-        config: Arc::clone(&config),
-    }));
+    let rsync_sync = Arc::new(
+        RsyncSyncUseCase::new(RsyncSyncDeps {
+            wire: Arc::clone(&rsync_wire),
+            sftp: Arc::clone(&rsync_sftp),
+            sftp_fs: Arc::clone(&rsync_sftp_fs),
+            rsync_repo: Arc::clone(&rsync_repo),
+            sessions: Arc::clone(&sessions),
+            ssh: Arc::clone(&ssh),
+            ids: Arc::clone(&ids),
+            config: Arc::clone(&config),
+        })
+        .with_resource_end(Arc::clone(&resource_end)),
+    );
 
     let idempotency = Arc::new(IdempotencyCache::from_env());
 
