@@ -1,6 +1,6 @@
 # Session resume — ssh-mcp v7.1.4 release preparation
 
-**Last touched:** 2026-11-22
+**Last touched:** 2026-11-30
 **Repo:** `/root/dev/ssh-mcp`
 **Branch:** `master` (in sync with `origin/master` at `fe8ca65`)
 **Latest tag:** `v7.1.3`
@@ -134,7 +134,12 @@ Each also recorded in `doc/arch/functional/functional.md` or
   `crate::application::subscription_admin::tests::auto_close_lane_is_reaped_after_grace_window`
   fails with `an auto_close lane must be closed once its grace window
   elapses`, and `...::lease_lane_outlives_its_ttl` passes while pinning that
-  a 1 s lease still exists after 1.1 s.
+  a 1 s lease still exists after 1.1 s. **Repaired in feature 009
+  (`doc/arch/sdd/009-subscription-stability-and-producer-buffers-pace-and-dirty/`):**
+  one `Weak`-held reaper per lane adapter closes an expired `auto_close` or
+  `lease` lane through the normal close path; both patch tests are adapted and
+  green, together with the zero-grace, zero-TTL, activity-extension, manual
+  and post-expiry proofs named in `spec.md` FR-010.
 - `src/adapters/subscription/subscriber_lane.rs:860`: `sub_replay` sends a
   `Snapshot` into a queue nothing drains in production. `ChannelMuxAdapter::spawn_drain`
   has no production caller (`src/adapters/subscription/channel_mux.rs:120-145`)
@@ -148,7 +153,12 @@ Each also recorded in `doc/arch/functional/functional.md` or
   and `crate::composition::prod::tests::sub_replay_answers_ok_into_a_lane_queue_nothing_drains`,
   both **not in the tree**; they are in `/var/tmp/ssh-mcp/sub-repro.patch` on
   the session host. The second pins `lagged_recoveries == attempts`,
-  `events_sent == 0` and `queue_depth == 0`.
+  `events_sent == 0` and `queue_depth == 0`. **Repaired in feature 009:** the
+  mux drain is spawned on the first lane registration, holds `Weak`, exits on
+  drop or on its cancelled token, and a composition-owned outbound consumer
+  keeps the receiver alive until the sender drops; `replay_reaches_the_consumer`
+  and `no_composition_task_outlives_the_composition` are green. `queue_depth`
+  still reads `0`, because the mux cannot reach the lane atomics.
 - `src/application/subscription_admin.rs:147`: `sub_open` does not check that
   the resource exists. The use case parses the URI, opens the lane and asks the
   activator for a debouncer (`:144-150`), so a typo costs a lane row, a stats
@@ -178,7 +188,13 @@ Each also recorded in `doc/arch/functional/functional.md` or
 - `src/adapters/lifecycle/refcount.rs:564`: `force_close`, used by the leak
   watcher's kill phase, changes state only.
 - `src/adapters/subscription/memory_registry.rs:424-429`: peer GC drops
-  subscriptions without the lifecycle unsubscribe.
+  subscriptions without the lifecycle unsubscribe. **Repaired in feature 009
+  for the registry and lane side:** the GC tick now calls
+  `forward_gc_closed_lanes`, which runs `MemoryRegistry::gc_closed_peers`,
+  closes every lane of a closed peer and ends the empty URIs;
+  `gc_closes_lanes_of_closed_peers` and `gc_calls_the_hexagonal_registry` are
+  green. The lifecycle debit through `PeerGcUseCase` keeps its own open item
+  below.
 - `src/application/peer_gc.rs:68-71`: `PeerGcUseCase::execute`, the only path
   that would debit the lifecycle through the hexagonal registry, has no
   production caller. It is constructed at `src/composition/prod.rs:531` and no
@@ -279,6 +295,12 @@ Each also recorded in `doc/arch/functional/functional.md` or
   `crate::adapters::subscription::memory_registry::tests::per_resource_maps_grow_over_open_and_close_cycles`
   (not in the tree; `/var/tmp/ssh-mcp/end-repro.patch`): 8 entries each after 8
   open/close cycles. Outside this feature; repair where the resource ends.
+  **Repaired in feature 009:** `remove_resource_state` removes
+  `bytes_since_flush`, `sequence_counters`, `event_tails`, `peer_progress`,
+  `sub_progress` and the inline channel entry on every terminal path;
+  `resource_end_removes_every_per_resource_map` is green, and
+  `per_resource_maps_keep_the_sequence_and_tail_after_a_stop` keeps the
+  consumer-stop split unchanged.
 - `src/adapters/subscription/memory_registry.rs:371-410` on the feature-007
   tree: `ensure_debouncer` tests `contains_key` (`:373`) and inserts later
   (`:409`), so concurrent
@@ -314,6 +336,13 @@ Each also recorded in `doc/arch/functional/functional.md` or
   lanes after eight cycles and the ninth refused with
   `MaxSubsPerUriExceeded`, and `open_and_end_cycles_exhaust_the_global_cap`
   pins 64 lanes and the 65th refused with `MaxSubsTotalExceeded`.
+  **Repaired in feature 009:** every terminal path (command complete, fail,
+  cancel and timeout; shell close; remote EOF; transfer terminal; serial close
+  and reader EOF; rsync terminal; forward close; session and agent
+  disconnect) runs one resource-end operation that flushes once, closes the
+  lanes, drops the peers, stops the task and removes the maps. The four patch
+  tests are adapted and green, joined by the per-path terminal tests named in
+  `spec.md` FR-005.
 - `src/adapters/ssh/internal/client.rs:1144-1150` and
   `src/adapters/ssh/russh_adapter.rs:1511-1526`: the terminal write and the
   pending debounce flush are independent, so the notification for the last
@@ -323,11 +352,18 @@ Each also recorded in `doc/arch/functional/functional.md` or
   and `...::shell_close_does_not_flush_pending_bytes_before_the_terminal_write`
   (not in the tree; `/var/tmp/ssh-mcp/end-repro.patch`), which observe zero
   notifications at the terminal write and one about 1 s later while the lane
-  is still listed.
+  is still listed. **Repaired in feature 009:** the terminal write is preceded
+  by one resource-end flush of the pending window, and the lane is closed
+  before the terminal status is observed; both patch tests are adapted and
+  green.
 - `src/adapters/ssh/russh_adapter.rs:1498-1527`, `:1566`: a remote EOF or
   channel close only breaks the reader loop; it does not touch the repository
   row (which stays `Running`), the lifecycle, the lane or the debouncer, and
   it publishes only the local tail flushed at `:1511-1526`. No test.
+  **Repaired in feature 009:** the EOF path flushes the local tail, then marks
+  the shell closed through the status sink, unregisters it and ends the
+  resource; `remote_shell_eof_closes_the_lane_and_marks_the_shell_closed` is
+  green.
 - `src/application/disconnect_session.rs:175-188`, `:243`, `:259`, `:280`:
   the disconnect cascade closes lanes only for commands, shells and transfers;
   a `session://<id>/health` lane survives its session. Pinned by
@@ -345,7 +381,11 @@ Each also recorded in `doc/arch/functional/functional.md` or
   also stays; pinned by
   `crate::application::disconnect_session::tests::session_cascade_stops_child_debouncers_and_spares_the_health_one`
   and `crate::application::disconnect_agent::tests::agent_cascade_stops_child_debouncers_and_spares_the_health_one`
-  (same patch).
+  (same patch). **Repaired in feature 009:** both cascades close the health
+  lane through `close_lanes_for_resource` and run the terminal end for the
+  session; the two cascade tests are renamed `..._and_closes_the_health_one`,
+  and the two patch tests are adapted and green. The O(total lanes) scan cost
+  is unchanged.
 - `src/application/subscription_admin.rs:147-175`: `sub_open` never calls
   `LifecyclePolicyPort::on_subscribe`, although `docs/ARCHITECTURE.md:422` and
   `docs/adr/0004-channel-mux-fairness.md:153` say a registered `SubId` fires
@@ -361,17 +401,25 @@ Each also recorded in `doc/arch/functional/functional.md` or
   (`SyncCompleted`, `SessionFailed`) only flip the session status; no
   `SUBSCRIPTION_REGISTRY` call exists under `src/adapters/rsync/`, so an
   `rsync://` lane gets no terminal notification and only the force-flush and
-  keepalive ticks. No test.
+  keepalive ticks. No test. **Repaired in feature 009:** both terminal events
+  emit one terminal sequence and `poke` and run the resource-end operation
+  through the new `ResourceEndSink`; `sync_completed_publishes_then_closes`
+  and `session_failed_publishes_then_closes` are green.
 - `src/adapters/serial/state.rs:399-406`, `:573-629` with the frozen
   description at `src/infra/mcp/tool_router.rs:2601`: `serial_close` removes
   the port and clears peer cursors, and the reader's exit path does the same;
   neither closes a `serial://` lane nor stops its debouncer, and no final
   `closed` event is published, although the description promises a cascade and
-  that event. No test.
+  that event. No test. **Repaired in feature 009:** both paths publish one
+  final sequence and `poke` before removal, then end the resource;
+  `serial_close_delivers_then_closes_the_lane` and
+  `serial_reader_eof_delivers_then_closes_the_lane` are green.
 - `src/adapters/ssh/russh_adapter.rs:890-897`: `close_forward` has no caller;
   forwards are only torn down by `close_session_forwards` (`:437-450`) from
   `disconnect` (`:695`), so a `forward://` lane and its debouncer cannot be
-  closed except by a session drop. No test.
+  closed except by a session drop. No test. **Repaired in feature 009:** both
+  the explicit close and the session teardown end the forward resource;
+  `forward_close_delivers_then_closes_the_lane` is green.
 - `docs/API.md:1122` says a non-existent lane answers `SUB_CLOSE: NOT_FOUND`,
   while `run_sub_unsubscribe` renders an error result
   (`src/infra/mcp/tool_router.rs:1380`) with the `SUB_NOT_FOUND` code
@@ -425,6 +473,85 @@ Each also recorded in `doc/arch/functional/functional.md` or
   --tb=line`. Result: `7 failed in 14.54s`, all seven at `:118` except the
   filter case at `:285`. Open, outside feature 007; it cannot prove the
   feature until repaired.
+
+### Defects repaired in feature 009
+
+Every row of `research.md` §1 of feature 009 that had no earlier bullet is
+listed here with its repair. The repair tests are named in `spec.md` and run
+in the gate; `research.md` §1 keeps the original line evidence.
+
+- **A1 — the force-flush tick broadcasts with no dirty state and zero bytes.**
+  Repaired: the force-flush arm takes the `FlushState` snapshot and returns
+  early when `!dirty && bytes == 0`; `force_flush_with_no_pending_bytes_is_silent`
+  is green on both registries.
+- **A2 — the keepalive is indistinguishable from a force flush.** Repaired:
+  only the keepalive stays unconditional and it clears the pending flag; the
+  force flush is gated. `keepalive_fires_on_an_idle_resource` and
+  `keepalive_clears_a_pending_window` are green.
+- **A3 — a threshold crossing during a debounce sleep delivers a second, empty
+  notification.** Repaired: the `waker` arm re-takes the snapshot and stays
+  silent on a clean state; `threshold_crossing_during_debounce_yields_one_notification`
+  is green.
+- **A4 — the `flush_now` arm has no cooldown.** Repaired: a local
+  `Option<Instant>` cooldown resolved from `SSH_NOTIFY_FLUSH_NOW_MIN_MS`
+  (default 10 ms, `0` disables); `flush_now_is_rate_limited_to_the_cooldown`
+  and `bytes_recorded_during_cooldown_are_delivered_at_the_end` are green.
+- **A5 — nothing stops the task when the resource ends.** Repaired: the
+  resource-end operation stops the task unconditionally; see the terminal
+  bullet above.
+- **C1 — no per-call byte cap on shell output.** Repaired: `read_shell` takes
+  a `Utf8`-safe window of at most `SSH_RESOURCE_READ_MAX_BYTES` and advances
+  the cursor by the returned bytes; `read_shell_is_capped_per_call` is green.
+- **C2 — no per-call byte cap on serial output.** Repaired: `try_serial_read`
+  takes the same bounded window; `read_serial_is_capped_per_call` is green.
+- **C3 — the command renderer truncates bytes the cursor already counted.**
+  Repaired: the resolved cap is split between stdout and stderr and reaches
+  `render_command_body`, so no counted byte is dropped at any cap, including
+  above 64 KiB and `0`; `command_render_does_not_drop_bytes_counted_into_the_cursor`
+  and `command_render_honours_the_resolved_cap` are green.
+- **C4 — `compensate_truncation` never reaches the `MemoryRegistry` cursors.**
+  Repaired: the legacy method forwards the dropped count through
+  `ProducerForwarder::forward_compensate_truncation`;
+  `compensate_truncation_reaches_the_hexagonal_cursor` and
+  `auto_cursor_survives_a_ring_wrap` are green.
+- **C5 — serial ring truncation compensates no cursor.** Repaired: the serial
+  flush decrements the peer cursor with a saturating floor;
+  `serial_cursor_is_compensated_on_truncation` is green.
+- **D1 — `record_bytes_with_tail` allocates with no inline lane.** Repaired:
+  an `inline_lanes` atomic gates the path before `format_uri`, and the hot
+  maps are per-kind arrays so a warm lookup borrows `&str`;
+  `tests/allocation_free_fast_path.rs` is green.
+- **D2 — one inline notification per producer write.** Repaired: the consumer
+  coalesces inside `SSH_INLINE_PUSH_COALESCE_MS` and mints `seq` at flush
+  time; `inline_burst_is_coalesced` and
+  `coalesced_fragments_keep_seq_and_cursor_monotonic` are green.
+- **D3 — `peer_progress` is never removed by `sub_close` or resource end.**
+  Repaired: `sub_close` removes the lane `sub_progress` entry and the
+  peer `peer_progress` entry when the peer has no other lane or subscription;
+  the resource-end cleanup removes both. `sub_close_removes_the_peer_cursor`
+  is green.
+- **D4 — `bytes_since_flush` survives when no task is later stopped.**
+  Repaired: the resource-end cleanup removes it; the field keeps its name and
+  map shape, and the value type is the `FlushState` pair.
+- **D5/D6 — `sequence_counters` and `event_tails` are removed nowhere.**
+  Repaired: `remove_resource_state` removes both on the hexagonal and on the
+  legacy registry; `resource_end_removes_every_per_resource_map` is green.
+- **D7 — production never drains the lane mpsc.** Repaired: see the
+  `sub_replay` bullet above.
+- **E1 — `publish_stdout` / `publish_stderr` clone the whole buffer per
+  publish.** Repaired: `OutputBuffer` holds two `ChunkedBytes`; a publish
+  copies only the new chunk and shares the frozen blocks;
+  `chunked_append_copies_only_the_new_chunk` and `snapshot_shares_chunks` are
+  green.
+- **E2 — `flush_shell_buffer` rebuilds and drains the whole history per
+  packet.** Repaired: the shell history is a `ChunkedBytes` behind the
+  existing `ArcSwap`; the flush pushes the new chunk and evicts whole front
+  blocks.
+- **E3 — `flush_serial_buffer` repeats the full copy.** Repaired: the serial
+  history re-uses `ChunkedBytes`; `serial_flush_shares_chunks` is green.
+- **E4 — the buffer types are public and their fields are used.** Repaired:
+  the public fields keep their names and expose the chunk accessors; the
+  property, unit and loom tests are adapted.
 
 ### Open items for the owner
 
@@ -568,8 +695,8 @@ dev-only loop; CHANGELOG `[Unreleased]` entry added.
 | key | value | source |
 |---|---|---|
 | version | 7.1.4 | Cargo.toml |
-| lib_tests_passed | 2174 | `cargo nextest run --lib` |
-| total_tests_passed | 2349 across 24 binaries (175 beyond lib) | `cargo nextest run --tests --features test-fixtures` |
+| lib_tests_passed | 2310 | `cargo nextest run --lib` on the feature-009 tree |
+| total_tests_passed | 2487 across 24 binaries (177 beyond lib) | `cargo nextest run --tests --features test-fixtures` on the feature-009 tree |
 | loom_invariants | 32 across 3 files | tests/lockfree_invariants*.rs |
 | rsync_proto_advertised | 32 (downgrades to 31 via min(local, remote)) | src/adapters/rsync/wire/session.rs |
 | error_codes_total | 56 | ADR 0007 + 0010 + 0011 |

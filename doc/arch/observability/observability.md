@@ -59,7 +59,7 @@ of these counters are moved only by code the tests drive.
 | Counter | Defined at | Moved in production by | Scope | Surfaced by |
 | --- | --- | --- | --- | --- |
 | `events_sent` | `src/domain/subscription.rs:193` | One increment per delivered `notifications/resources/updated`: `LaneState::record_notify` (`src/adapters/subscription/subscriber_lane.rs:271-273`) called from `ship_legacy_notify` (`src/adapters/subscription/lane_bridge.rs:339`). The filtered-event path in `lane_dispatch` also counts (`subscriber_lane.rs:570`) and that path is test-only. | one subscription (lane) | `sub_stats`, and summed by `sub_stats_all` |
-| `bytes_sent` | `src/domain/subscription.rs:195` | The same call, and it adds `0` every time: the production entry ignores its byte count and passes an empty slice — `LaneNotifierBridge::notify_lanes` takes `_bytes_added: usize` and calls `notify_lanes_with_bytes(uri, &[])` (`src/adapters/subscription/lane_bridge.rs:500-510`), so `record_notify(0)` reaches `record_send(0)`. The field is read by `sub_stats` and reads `0` for the life of a production process. | one lane | `sub_stats`, `sub_stats_all` |
+| `bytes_sent` | `src/domain/subscription.rs:195` | The same call, with the delivered byte window: `LaneNotifierBridge::notify_lanes` forwards its byte count to `ship_legacy_notify`, which calls `record_notify(bytes_added)` (`src/adapters/subscription/lane_bridge.rs:352-366`), so `record_send` adds the window length. The field is read by `sub_stats` and `sub_stats_all`. | one lane | `sub_stats`, `sub_stats_all` |
 | `lagged_drops` | `src/domain/subscription.rs:198` | Nothing in production. `LaneAtomics::record_drop` (`subscriber_lane.rs:126-128`) is reached only from `lane_dispatch_drop_newest` (`:596`), `lane_dispatch_snapshot` (`:633`) and `lane_dispatch_drop_oldest` (`:639`), all under `lane_dispatch` (`:566`), whose only caller is `SubscriberLaneAdapter::produce` (`:424`, call at `:429`) — a test-only entry point. Reads `0` for the life of a production process. | one lane | `sub_stats`, `sub_stats_all` |
 | `lagged_recoveries` | `src/domain/subscription.rs:200` | `sub_replay`: `LaneAtomics::record_recovery` (`subscriber_lane.rs:130-132`) runs in `replay_from_cursor` (`:878`) under `LaneAdmin::replay` (`:751`), called by the `sub_replay` use case (`src/application/subscription_admin.rs:444`). The other call site, `lane_dispatch_block_slow` (`:666`), is test-only. | one lane | `sub_stats`, `sub_stats_all` |
 | `queue_depth` | `src/domain/subscription.rs:202` | Nothing in production. `LaneAtomics::observe_depth` (`subscriber_lane.rs:134-138`) has exactly one call site, the tail of `lane_dispatch` (`:581`), reached only through `produce`. Reads `0` for the life of a production process. | one lane | `sub_stats` |
@@ -69,7 +69,7 @@ of these counters are moved only by code the tests drive.
 | `inline_events_sent`, `inline_bytes_sent` | `src/adapters/subscription/subscriber_lane.rs:188` and `:194` | The inline-push leg, per delivered fragment, for a lane that opted in: `LaneNotifierBridge::notify_lanes_inline` (`src/adapters/subscription/lane_bridge.rs:512`) called from the producer site (`src/adapters/subscription/memory_registry.rs:718`). The legacy entry never reaches it, because it passes an empty slice (`lane_bridge.rs:510`). | one opted-in lane | `sub_stats`, gated on `inline_push` (`src/infra/mcp/render/subscription.rs:441-447`) |
 | `files_total`, `files_done`, `files_deleted`, `files_failed`, `bytes_total`, `bytes_transferred`, `bytes_skipped` | `src/domain/rsync.rs:41-56` | rsync executor and wire transport in production; each field is monotonic non-decreasing (`src/domain/rsync.rs:32-34`) | one rsync session | `ssh_rsync_stats`, `SyncCompleted`, `rsync://<id>/progress` |
 | `bytes_transferred` / `total_bytes` (transfer) | `src/infra/mcp/render/sftp.rs:183` and `:226-232` | SFTP adapter through the transfer repository, in production | one transfer | `ssh_transfer_progress`, `transfer://<id>/progress` |
-| `active_lanes`, `events_sent`, `bytes_sent`, `lagged_drops`, `lagged_recoveries`, `max_queue_high_watermark` | `src/ports/channel_mux.rs:12-25` | `ChannelMux::aggregate_stats` (`src/adapters/subscription/channel_mux.rs:209-210`) sums the mux counters, and the mux drain task that would move them is never spawned in production (`spawn_drain`, `channel_mux.rs:120`, has test-only callers; `src/composition/prod.rs:344` drops the receiver). | whole mux | no tool and no event reads this port today; `sub_stats_all` sums lane snapshots instead (`src/application/subscription_admin.rs:603-624`) |
+| `active_lanes`, `events_sent`, `bytes_sent`, `lagged_drops`, `lagged_recoveries`, `max_queue_high_watermark` | `src/ports/channel_mux.rs:12-25` | `ChannelMux::forward` (`src/adapters/subscription/channel_mux.rs:184-199`) moves the mux counters on every drained message. The drain now runs in production: the first `register_lane` spawns it once (`:115-143`), it holds only a `Weak` and exits on drop or on its cancelled token (`:202-232`), and a composition task owns the outbound receiver until the sender drops (`src/composition/prod.rs:344`). | whole mux | no tool and no event reads this port today; `sub_stats_all` sums lane snapshots instead (`src/application/subscription_admin.rs:603-624`) |
 
 Three honest gaps belong in this section.
 
@@ -78,21 +78,20 @@ Three honest gaps belong in this section.
   read `0` for the life of a production process, because the only code that
   moves them runs under `SubscriberLaneAdapter::produce`
   (`src/adapters/subscription/subscriber_lane.rs:424`), whose callers are
-  all tests. `bytes_sent` moves but adds `0` on every call, because the
-  production entry passes an empty byte slice
-  (`src/adapters/subscription/lane_bridge.rs:500-510`). `events_sent` and
-  `lagged_recoveries` are the two that do move: the first counts delivered
-  resource notifications, the second counts `sub_replay` calls. A host that
-  reads `sub_stats` against a running server therefore learns the
-  notification count and the replay count, and nothing about queue depth or
-  lag.
+  all tests. `events_sent`, `bytes_sent` and `lagged_recoveries` are the
+  three that do move: the first counts delivered resource notifications, the
+  second adds the delivered window (`src/adapters/subscription/lane_bridge.rs:352-366`),
+  and the third counts `sub_replay` calls. A host that reads `sub_stats`
+  against a running server therefore learns the notification count, the byte
+  count and the replay count, and nothing about queue depth or lag.
 - `REVIEW_CHECKLIST.md:36` states "Per-lane atomics (`events_sent`,
-  `bytes_sent`) increment on every successful drain." No drain runs in
-  production: `ChannelMuxAdapter::spawn_drain`
-  (`src/adapters/subscription/channel_mux.rs:120`) has test-only callers and
-  `src/composition/prod.rs:344` drops the mux outbound receiver when
-  `build_use_cases` returns. The sentence describes the tested component,
-  not the running server.
+  `bytes_sent`) increment on every successful drain." Both do move on a
+  delivered window, but the lane atomics are moved by the debouncer fan-out,
+  not by the mux drain: `ChannelMuxAdapter` keeps its own counters, which
+  `aggregate_stats` sums (`src/adapters/subscription/channel_mux.rs:184-199`,
+  `:209-210`), and the mux drain runs since feature 009
+  (`:115-143`, `:202-232`; the outbound receiver is owned until the sender
+  drops at `src/composition/prod.rs:344`).
 - The `daemon_stats` NDJSON event carries four counters that are hardcoded
   to `0`: `active_sessions`, `active_subs`, `ring_buffer_overflows_total`
   and `mpsc_full_events_total` (`src/embed/event_mux.rs:182-188`). The
@@ -222,6 +221,12 @@ the watcher keeps, and those bounds are these:
   (`src/adapters/config/internal/mod.rs:200`, `:202`).
 - Subscriptions in total: default 1024, floor 1
   (`src/adapters/config/internal/mod.rs:205`, `:207`).
+- Per-resource subscription state: removed when the resource ends, so lanes,
+  peers, sequence counters, event tails, read cursors and the debouncer entry
+  do not accumulate across open/end cycles
+  (`src/adapters/subscription/memory_registry.rs:434-489`).
+- `resources/read` payload: default `65_536` bytes, clamp `[1_024, 1_048_576]`,
+  `0` disables the cap (`src/adapters/config/internal/mod.rs:185-202`).
 - Per-lane mpsc capacity: default 1024, floor 16, cap 65 536
   (`src/adapters/config/internal/mod.rs:186`, `:188`, `:190`).
 - Mux outbound capacity: default 8192, floor 64, cap 1 048 576

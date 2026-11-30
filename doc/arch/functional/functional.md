@@ -209,6 +209,16 @@ with one catch-up notification (`docs/API.md:1124-1142`), `sub_filter` hot-reloa
 `docs/LLM_GUIDE.md:491-534`). Backpressure is handled by sequence numbers, keepalives, and
 cumulative chunks (`docs/RESOURCES.md:325-342`).
 
+An idle live subscription is silent except for the keepalive: the force-flush tick broadcasts
+only when a pending window exists (`src/adapters/subscription/memory_registry.rs:1275-1290`).
+A terminal resource delivers at most one final notification, closes every lane bound to it,
+drops every peer subscription, stops the debouncer and removes every per-resource map entry
+(`src/adapters/subscription/memory_registry.rs:466-489`). A lane opened with `auto_close` or
+`lease` closes through the normal close path once its grace window or TTL elapses
+(`src/adapters/subscription/subscriber_lane.rs:442-450`, `:691-731`). One `resources/read` on a
+byte-stream scheme returns at most `SSH_RESOURCE_READ_MAX_BYTES` and advances the cursor by the
+returned bytes (`src/application/read_resource.rs:505-544`).
+
 Resource lifecycle states are `Owned`, `Observed`, `Releasing` and `Closed`, driven by a CAS
 plus a per-session refcount cascade; the grace timer fires the `Releasing -> Closed` edge
 (`README.md:32`, `src/adapters/lifecycle/grace_timer.rs:1-26`, `:148-165`). Lanes carry a
@@ -234,16 +244,17 @@ Known limitations, all verified in the code on 2026-11-21:
   The cure the operations document prescribes for a lane that delivers nothing, "Lane
   paused — call `sub_resume`" (`docs/OPERATIONS.md:79`, `:103`), therefore works for a lane
   opened by `sub_open`.
-- The lane lifetime (`auto_close`, `lease`) is stored and never enforced. It is copied into
-  the lane state at `src/adapters/subscription/subscriber_lane.rs:246` and read back only for
-  the summary at `:298`; `sub_open` reports `GRACE_MS` from it
-  (`src/application/subscription_admin.rs:158`) and no timer or lease check consumes it.
-- `sub_replay` answers `OK` and delivers nothing on the HTTP and stdio compositions. It
-  pushes a `Snapshot` into the per-lane queue at
-  `src/adapters/subscription/subscriber_lane.rs:855-882`; that queue is drained by the channel
-  mux, whose outbound receiver is dropped at composition time
-  (`src/composition/prod.rs:344`). Delivery to peers on those transports runs through the
-  lane bridge, which the replay path does not touch.
+- The lane lifetime (`auto_close`, `lease`) is enforced by one reaper task per lane adapter
+  (`src/adapters/subscription/subscriber_lane.rs:442-450`, `:691-731`). A successful
+  notification delivery or read-cursor advance refreshes an `auto_close` deadline; a `lease`
+  deadline is fixed at the open. Manual lanes never expire. `sub_open` still reports
+  `GRACE_MS` (`src/application/subscription_admin.rs:158`).
+- `sub_replay` reaches a consumer: the channel mux drain is spawned on the first lane
+  registration, holds only a `Weak`, and exits on drop or on its cancelled token
+  (`src/adapters/subscription/channel_mux.rs:133-143`, `:202-211`), while the outbound
+  receiver is owned by a composition task that exits when the sender drops
+  (`src/composition/prod.rs:344`). The queue depth and the lag counters still read zero: the
+  mux drain moves its own counters, not the lane atomics.
 - `sub_open` refuses a missing `shell`, `command`, `transfer` or `session` id with the
   per-kind `*_NOT_FOUND` code before any lane is opened: the guard call is
   `src/application/subscription_admin.rs:150`, the single kind table is
@@ -344,6 +355,13 @@ or weaker than the criterion is marked unproven or qualified.
 | F8 | `resources/subscribe` opens no lane and its peer is delivered by the fan-out | `src/application/subscribe_resource.rs::resources_subscribe_records_no_lane_and_delivers_once` | proven |
 | F8 | a `sub_open` of a missing repository-backed resource is refused with the per-kind code and opens no lane | `src/application/subscription_admin.rs::subscribe_unknown_shell_is_refused`, `::refused_sub_open_leaves_no_lane_and_no_debouncer` | proven |
 | F8 | an opted-in lane receives one inline fragment carrying the producer bytes unchanged | `tests/v5_smoke.rs::t_inline_push_full_handshake_to_byte_delivery` | proven |
+| F8 | a terminal resource delivers one final window, closes every lane, drops the peers, stops the task and removes every per-resource map | `src/adapters/subscription/memory_registry.rs::resource_end_removes_every_per_resource_map`, `::post_terminal_read_restarts_at_zero`, `src/application/subscription_admin.rs::command_completion_delivers_the_pending_bytes_then_closes_the_lane` | proven |
+| F8 | an `auto_close` or `lease` lane closes when its grace or TTL elapses, and a later `sub_close` answers `SUB_NOT_FOUND` | `src/application/subscription_admin.rs::auto_close_lane_is_reaped_after_grace_window`, `::lease_zero_ttl_closes_on_the_first_tick`, `::close_after_expiry_returns_sub_not_found` | proven |
+| F8 | one `resources/read` on a byte-stream scheme returns at most `SSH_RESOURCE_READ_MAX_BYTES` and advances the cursor by the returned bytes | `src/application/read_resource.rs::read_shell_is_capped_per_call`, `src/infra/mcp/resource_handlers.rs::read_serial_is_capped_per_call` | proven |
+| F8 | `?cursor=auto` pages a wrapped ring without skipping, freezing or splitting a code point | `src/application/read_resource.rs::auto_cursor_paginates_without_skip_or_freeze`, `::cap_boundary_is_utf8_safe` | proven |
+| F8 | an idle live subscription notifies only on the keepalive; the force-flush tick stays silent | `src/adapters/subscription/memory_registry.rs::force_flush_with_no_pending_bytes_is_silent`, `::keepalive_fires_on_an_idle_resource` | proven |
+| F8 | an inline burst is coalesced while `seq` and `cursor_after` stay monotonic and gap-free | `src/adapters/subscription/lane_bridge.rs::inline_burst_is_coalesced`, `::coalesced_fragments_keep_seq_and_cursor_monotonic` | proven |
+| F8 | the no-inline hot path allocates no bytes | `tests/allocation_free_fast_path.rs` | proven |
 | F9 | the daemon answers a connect operation with an `Ack` or `Err` carrying the correlation id | `tests/v5_daemon_smoke.rs::t01_daemon_connect_exec_subscribe_drain` | proven (the test does not exercise exec, subscribe, or drain) |
 | F9 | cancelling the shutdown token and calling shutdown completes without hanging | `tests/v5_daemon_smoke.rs::t02_daemon_signal_shutdown` | proven (the body asserts nothing; a hang fails it) |
 | F9 | a full event channel rejects a send without blocking and accepts it again after a drain | `tests/v5_daemon_smoke.rs::t05_daemon_buffer_pressure_does_not_deadlock` | proven (a channel-level test, not a daemon-level one) |
@@ -359,12 +377,12 @@ The server reports state through four surfaces.
 - Per-lane counters through `sub_stats`, rendered as `EVENTS_SENT`, `BYTES_SENT`,
   `LAGGED_DROPS`, `LAGGED_RECOVERIES`, `QUEUE_DEPTH`, `QUEUE_HIGH_WATERMARK` and
   `BLOCK_TOTAL_MS` (`src/infra/mcp/render/subscription.rs:415-436`). `events_sent` counts
-  delivered `notifications/resources/updated` notifications and `lagged_recoveries` counts
-  `sub_replay` calls; `lagged_drops`, `queue_depth`, `queue_high_watermark` and
-  `block_total_ms` read zero for the life of a production process, and `bytes_sent` advances
-  with a zero byte count, because the production notify entry passes an empty slice
-  (`src/adapters/subscription/lane_bridge.rs:497-510`) into `record_notify`, which adds the
-  slice length (`:339`, `src/adapters/subscription/subscriber_lane.rs:271-273`).
+  delivered `notifications/resources/updated` notifications, `bytes_sent` advances by the
+  delivered window (the production notify entry passes the real byte count into
+  `record_notify`, `src/adapters/subscription/lane_bridge.rs:352-366`), and
+  `lagged_recoveries` counts `sub_replay` calls. `lagged_drops`, `queue_depth`,
+  `queue_high_watermark` and `block_total_ms` read zero for the life of a production process:
+  the mux drain moves its own counters, not the lane atomics.
 - Global counters through `sub_stats_all`, rendered as `LANES_TOTAL`, `EVENTS_SENT_TOTAL`,
   `BYTES_SENT_TOTAL`, `LAGGED_DROPS_TOTAL`, `LAGGED_RECOVERIES_TOTAL` and
   `QUEUE_HIGH_WATERMARK_MAX` (`src/infra/mcp/render/subscription.rs:491-507`). The operations
@@ -395,7 +413,9 @@ Known limitations:
 - The `SSH_SHELL_INACTIVITY_TTL` and `SSH_COMMAND_CLEANUP_TTL` values an operator sets are not
   consumed by any code path, so no shell or command row is reclaimed by them
   (`src/ports/config.rs:35`, `src/ports/config.rs:41`).
-- `bytes_sent` is not a delivery signal on a production process; `events_sent` is
-  (`src/adapters/subscription/lane_bridge.rs:339`, `:497-510`). For a lane that opted into
-  inline push, the additional signal is `inline_events_sent`
-  (`src/adapters/subscription/subscriber_lane.rs:188`).
+- `bytes_sent` and `events_sent` both count a delivered window
+  (`src/adapters/subscription/lane_bridge.rs:352-366`). For a lane that opted into inline push,
+  the additional signals are `inline_events_sent` and `inline_bytes_sent`
+  (`src/adapters/subscription/subscriber_lane.rs:188`, `:194`). `queue_depth`,
+  `queue_high_watermark`, `lagged_drops` and `block_total_ms` still read zero, because the mux
+  drain does not reach the lane atomics.

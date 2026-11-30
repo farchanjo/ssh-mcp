@@ -4,6 +4,8 @@ Every tunable on the v7.0 ssh-mcp server: env vars, parameter priority, validati
 
 > **v7.0 — three new env vars (rsync only).** Every existing var carries forward byte-identical from v6.x. The deployed-agent path was retracted in v7.0.0-alpha.2; agent-cache env vars (`SSH_RSYNC_AGENT_CACHE_TTL_DAYS`, `SSH_RSYNC_AGENT_CACHE_DIR`) from the original plan were dropped. See [v7.0 / ADR 0011 — rsync hybrid transport](#v70--adr-0011--rsync-hybrid-transport-3-env-vars) below.
 
+> **Unreleased — three subscription and read knobs.** `SSH_NOTIFY_FLUSH_NOW_MIN_MS` (threshold-flush cooldown), `SSH_RESOURCE_READ_MAX_BYTES` (per-call `resources/read` cap) and `SSH_INLINE_PUSH_COALESCE_MS` (inline coalescing window) are additions with a `0` escape; every existing default and clamp is unchanged. See the debouncer, resource-read and inline-push tables below.
+
 [[_TOC_]]
 
 ## Configuration priority
@@ -105,9 +107,17 @@ Three knobs declared for the v7.0 rsync hybrid transport. **All three are docume
 | `SSH_RSYNC_BLOCK_SIZE` | `u32` (bytes) | `0` (hardcoded auto: `sqrt(file_size)` rounded to 1 KiB) | Override the rolling-checksum block size on the Wire transport's block-match path. Smaller blocks yield finer deltas at the cost of larger signature footprints. SFTP transport ignores this knob. |
 | `SSH_RSYNC_FILE_LIST_LIMIT` | `u64` (entries) | `1_000_000` | Max file-list size; both transports refuse with `RSYNC_FILE_LIST_TOO_LARGE` above this cap. Cure: tighten `opts.exclude` (`.git/`, `node_modules/`, `target/`, large generated trees) or raise this limit if the workload genuinely needs it. |
 
+## Resource reads
+
+| Variable | Type | Default | Floor | Cap | Description |
+|----------|------|---------|-------|-----|-------------|
+| `SSH_RESOURCE_READ_MAX_BYTES` | `usize` (bytes) or bytesize string (`8k`, `64k`, `1m`, `1mib`) | `64k` (`65_536`) | `1_024` | `1_048_576` | Per-call payload cap for `resources/read` on `shell://`, `command://`, `serial://` and `forward://`. One response carries at most this many bytes, the command window is split stdout first and the cursor advances only by the returned bytes, so `?cursor=auto` paginates the backlog instead of skipping or freezing. `0` disables the cap and returns the whole window. Snapshot kinds (`transfer://`, `session://`, `rsync://`) are unchanged. Values outside `[1k, 1m]` are clamped; an unparsable value falls back to the default. |
+
+The cap is resolved once per composition. It also replaces the former hardcoded 64 KiB command render truncation, so a cap above 64 KiB or `0` never drops a byte the cursor already counted.
+
 ## Subscribe layer
 
-The subscription layer (introduced in v3, preserved in v4) adds eight env vars covering broadcast channel sizing, debouncer timing, and peer GC. See [ARCHITECTURE.md](./ARCHITECTURE.md#subscribe-pipeline) for the producer → debouncer → notification pipeline.
+The subscription layer (introduced in v3, preserved in v4) owns the env vars covering broadcast channel sizing, debouncer timing, peer GC and subscriber lanes. See [ARCHITECTURE.md](./ARCHITECTURE.md#subscribe-pipeline) for the producer → debouncer → notification pipeline.
 
 ### Broadcast channel capacities
 
@@ -131,6 +141,7 @@ Per-resource debouncer behaviour. The same task drives all three timers via `tok
 | `SSH_NOTIFY_FORCE_FLUSH_MS` | `u64` (ms) | `5000` | `100` | `60000` | Force-flush ticker. Guarantees a notification fires at least every N ms even when poke storms keep resetting the debouncer. |
 | `SSH_NOTIFY_KEEPALIVE_S` | `u64` (s) | `30` | `5` | `300` | Keepalive ticker. Sends a notification this often even when no fresh data arrived (warms SSE / stdio frames). |
 | `SSH_NOTIFY_FLUSH_BYTES` | `usize` (bytes) or bytesize string (`8k`, `64k`, `1m`, `1mib`) | `64k` (`65_536`) | `1024` | `1_048_576` | ADR 0006 Amendment 1 — byte-threshold flush. The per-resource debouncer flushes immediately when bytes-since-last-broadcast cross this value, regardless of `SSH_NOTIFY_DEBOUNCE_MS`. Set to `0` to disable byte-threshold (time-only debouncer, v5.0 behaviour). Hooked on `command://*/output` (stdout/stderr) and `transfer://*/progress` (per-chunk delta). |
+| `SSH_NOTIFY_FLUSH_NOW_MIN_MS` | `u64` (ms) | `10` | `0` | `1_000` | Cooldown between two byte-threshold flushes. At most one threshold-triggered broadcast per window; bytes recorded inside the window are delivered by the next broadcast. `0` disables the cooldown, so every crossing flushes immediately. |
 
 ### Peer GC
 
@@ -162,6 +173,7 @@ Opt-in `notifications/ssh/output` delivery surface. The fan-out runs synchronous
 | Variable | Type | Default | Floor | Cap | Description |
 |----------|------|---------|-------|-----|-------------|
 | `SSH_INLINE_PUSH_MAX_BYTES_PER_NOTIFY` | `usize` (bytes) or bytesize string (`b` / `k` / `m` / `kib` / `mib`) | `32k` (`32_768`) | `1024` (`1k`) | `1_048_576` (`1m`) | Per-notification byte ceiling. Oversize windows split into N fragments — every fragment except the last carries `truncated: true`. Values outside `[1k, 1m]` are logged and clamped. |
+| `SSH_INLINE_PUSH_COALESCE_MS` | `u64` (ms) | `10` | `0` | `1_000` | Coalescing window for the synchronous inline path. Byte windows accumulated inside the window ship as one concatenated notification; `seq` and `cursor_after` are minted at flush time, so they stay monotonic and gap-free. The async `notify_lanes_inline_bytes` path stays immediate. `0` ships one notification per producer write. |
 | `SSH_INLINE_PUSH_DAEMON_RELAY` | `bool` (`true` / `1` / `yes` / `on`) | `false` | — | — | NDJSON daemon relay gate. When `true`, `ssh-mcp-tail` emits a new `ev=inline_push` event for every inline notification. Default `false` so existing v7.0.x NDJSON consumers keep a byte-identical stream. The phase 9 implementation intentionally diverges from ADR 0012 line 624's earlier "default true" sketch; the conservative default below is the wire-additive choice. |
 | `SSH_INLINE_PUSH_DEFAULT` | `bool` | reserved for v7.2 | — | — | **Reserved for v7.2.** The current implementation pins `sub_open.inline_push` to a plain `bool` with `serde(default = false)`. Flipping the global default would require a `bool` → `Option<bool>` wire migration, which is deferred. The variable name is documented here for forward-compat declaration; the v7.1 server ignores it. |
 

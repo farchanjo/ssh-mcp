@@ -5,6 +5,38 @@ All notable changes to ssh-mcp are documented here.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+Patch release. Subscription stability and producer-buffer pacing: idle lanes stay
+silent, terminal resources release their state, reads are bounded and a producer
+publish copies only new bytes. **Backwards compatible** — no tool string,
+argument, response key, status value, notification method or error code changes;
+three environment variables are added, each with a `0` escape.
+
+### Security
+
+- **`curve25519-dalek` moves to 5.1.0, which closes RUSTSEC-2026-0620** (scalar multiplication arithmetic bug in the AVX-512 backend, patched in `>=5.1.0`). The crate arrives transitively through `ed25519-dalek` and `russh`; one `cargo update -p curve25519-dalek --precise 5.1.0` resolves the set. `cargo audit` then names only the allowed unmaintained `chrono 0.4.45` warning under RUSTSEC-2026-0543.
+
+### Added
+
+- **`SSH_NOTIFY_FLUSH_NOW_MIN_MS`** (default `10`, clamp `[0, 1_000]`) — cooldown between two byte-threshold flushes. Bytes recorded inside the window are delivered by the next broadcast; `0` disables the cooldown (`src/adapters/subscription/memory_registry.rs`, `src/adapters/subscription/legacy.rs`, `src/adapters/config/internal/mod.rs`).
+- **`SSH_RESOURCE_READ_MAX_BYTES`** (default `65_536`, clamp `[1_024, 1_048_576]`, `0` disables) — per-call cap for `resources/read` on `shell://`, `command://`, `serial://` and `forward://`. The cursor advances by the returned bytes, so `?cursor=auto` paginates; the resolved value also replaces the hardcoded 64 KiB command render truncation (`src/application/read_resource.rs`, `src/infra/mcp/resource_handlers.rs`).
+- **`SSH_INLINE_PUSH_COALESCE_MS`** (default `10`, clamp `[0, 1_000]`, `0` ships per write) — coalescing window for the synchronous inline path. `seq` and `cursor_after` are minted at flush time and stay monotonic (`src/adapters/subscription/lane_bridge.rs`).
+
+### Changed
+
+- **A pending byte window produces at most one notification.** The debouncer gates every arm on a per-resource `dirty` flag plus byte count, so the force-flush tick stays silent with nothing pending, a stale `waker` permit is silent, and a threshold crossing is rate-limited by the cooldown. The keepalive stays unconditional and is the only idle broadcast; an idle lane now receives two notifications per minute instead of fourteen (`src/adapters/subscription/memory_registry.rs`, `src/adapters/subscription/legacy.rs`, `src/adapters/subscription/flush_state.rs`).
+- **A terminal resource releases its state.** Command complete, fail, cancel and timeout, shell close, remote shell EOF, transfer terminal, serial close and reader EOF, rsync terminal and forward close all flush the pending window once, close every lane, drop every peer subscription, stop the debouncer and remove every per-resource map. `ssh_disconnect` and `ssh_disconnect_agent` close the `session://<id>/health` lane too (`src/adapters/ssh/internal/client.rs`, `src/adapters/ssh/russh_adapter.rs`, `src/adapters/sftp/internal/sftp.rs`, `src/adapters/serial/state.rs`, `src/application/disconnect_session.rs`, `src/application/disconnect_agent.rs`, `src/application/rsync_sync.rs`).
+- **`auto_close` and `lease` are enforced.** One `Weak`-held reaper per lane adapter closes an expired lane through the normal close path; a later `sub_close` answers `SUB_NOT_FOUND` (`src/adapters/subscription/subscriber_lane.rs`).
+- **Peer GC reaches the hexagonal registry and closed-peer lanes.** The GC tick prunes `MemoryRegistry`, closes the lanes of closed peers and ends the empty URIs (`src/adapters/subscription/legacy.rs`, `src/adapters/subscription/memory_registry.rs`).
+- **`sub_replay` reaches a consumer.** The channel mux drain is spawned once on the first lane registration, holds only a `Weak` and exits on drop or on its cancelled token; a composition task owns the outbound receiver until the sender drops (`src/adapters/subscription/channel_mux.rs`, `src/composition/prod.rs`).
+- **Producer buffers copy only new bytes.** Shell, command and serial histories publish an immutable chunk list behind the existing `ArcSwap`; a small append copies the tail, eviction drops whole front blocks and a snapshot shares the chunks (`src/adapters/ssh/internal/chunked.rs`, `src/adapters/ssh/internal/shell.rs`, `src/adapters/ssh/internal/async_command.rs`, `src/adapters/serial/state.rs`).
+
+### Fixed
+
+- **Ring truncation compensates every cursor.** The legacy compensation forwards the dropped count to the hexagonal registry, and the serial flush saturates its peer cursor at zero, so `?cursor=auto` no longer stalls after a wrap (`src/adapters/subscription/legacy.rs`, `src/adapters/subscription/memory_registry.rs`, `src/adapters/serial/state.rs`).
+- **The no-inline hot path allocates nothing.** An `inline_lanes` atomic gates the inline fan-out before `format_uri`, and the hot maps are per-kind arrays so a warm lookup borrows `&str` (`src/adapters/subscription/memory_registry.rs`, `src/adapters/subscription/subscriber_lane.rs`, `src/ports/subscriber_registry.rs`).
+
 ## [7.1.4] — 2026-11-22
 
 Patch release. Dependency security updates on the SSH and MCP transports, a
