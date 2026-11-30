@@ -56,6 +56,9 @@ use crate::ports::transfer_repo::TransferRepository;
 use crate::domain::ids::ForwardId;
 use crate::ports::forward_repo::ForwardRepository;
 
+/// Default per-read payload cap in bytes.
+const DEFAULT_MAX_READ_BYTES: usize = 64 * 1024;
+
 /// `?cursor=` mode requested by the inbound caller.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum CursorMode {
@@ -348,6 +351,7 @@ where
     forwards: Arc<FR>,
     output: Arc<OS>,
     subscribers: Arc<Sub>,
+    max_read_bytes: usize,
 }
 
 impl<ShR, CR, TR, SR, FR, OS, Sub> ReadResourceUseCase<ShR, CR, TR, SR, FR, OS, Sub>
@@ -379,7 +383,21 @@ where
             forwards,
             output,
             subscribers,
+            max_read_bytes: DEFAULT_MAX_READ_BYTES,
         }
+    }
+
+    /// Override the per-read payload cap in bytes (`0` disables it).
+    #[must_use]
+    pub const fn with_max_read_bytes(mut self, max_read_bytes: usize) -> Self {
+        self.max_read_bytes = max_read_bytes;
+        self
+    }
+
+    /// Per-read payload cap in bytes (`0` disables it).
+    #[must_use]
+    pub const fn max_read_bytes(&self) -> usize {
+        self.max_read_bytes
     }
 
     /// Dispatch a `forward://` read.
@@ -409,6 +427,7 @@ where
                 parsed,
                 canonical,
                 peer_id,
+                self.max_read_bytes,
             )
             .await
         }
@@ -445,6 +464,7 @@ where
                     &parsed,
                     &canonical,
                     &req.peer_id,
+                    self.max_read_bytes,
                 )
                 .await
             }
@@ -456,6 +476,7 @@ where
                     &parsed,
                     &canonical,
                     &req.peer_id,
+                    self.max_read_bytes,
                 )
                 .await
             }
@@ -488,6 +509,7 @@ async fn read_shell<ShR, OS, Sub>(
     parsed: &ParsedUri,
     canonical: &str,
     peer_id: &PeerId,
+    max_read_bytes: usize,
 ) -> Result<ReadResourceOutcome, DomainError>
 where
     ShR: ShellRepository + Send + Sync,
@@ -499,18 +521,26 @@ where
         .get(&id)
         .await?
         .ok_or_else(|| DomainError::ShellNotFound(id.clone()))?;
-    let snapshot = output.snapshot_shell(&id).await?;
-    let buffer_len = u64_from_usize(snapshot.stdout.len());
+    let buffer_len = output.shell_len(&id).await?;
     let start = resolve_start_offset(parsed.cursor, subscribers, peer_id, canonical, buffer_len);
-    let slice = slice_from(&snapshot.stdout, start);
-    let cursor = start.saturating_add(u64_from_usize(slice.len()));
+    // One byte of lookahead tells `utf8_safe_end` whether the byte at the
+    // cap is a continuation byte, so a split code point backs off cleanly.
+    let fetch = lookahead(max_read_bytes);
+    let snapshot = output.snapshot_shell_window(&id, start, fetch).await?;
+    // The snapshot is the truth for both values: a concurrent wrap between
+    // the length load and the window load must not let the cursor pass it.
+    let buffer_size = snapshot.byte_cursor;
+    let start = start.min(buffer_size);
+    let end = capped_end(&snapshot.stdout, max_read_bytes);
+    let data = snapshot.stdout.slice(..end);
+    let cursor = start.saturating_add(u64_from_usize(data.len()));
     let _new_cursor = subscribers.advance_peer_byte_cursor(peer_id, canonical, cursor);
     let status = entity.status.to_string();
     Ok(ReadResourceOutcome::Shell {
         uri: canonical.to_string(),
-        data: Bytes::copy_from_slice(slice),
+        data,
         cursor,
-        buffer_size: buffer_len,
+        buffer_size,
         last_seq: snapshot.last_seq,
         status,
     })
@@ -523,6 +553,7 @@ async fn read_command<CR, OS, Sub>(
     parsed: &ParsedUri,
     canonical: &str,
     peer_id: &PeerId,
+    max_read_bytes: usize,
 ) -> Result<ReadResourceOutcome, DomainError>
 where
     CR: CommandRepository + Send + Sync,
@@ -534,14 +565,19 @@ where
         .get(&id)
         .await?
         .ok_or_else(|| DomainError::CommandNotFound(id.clone()))?;
-    let snapshot = output.snapshot_command(&id).await?;
-    let combined_len =
-        u64_from_usize(snapshot.stdout.len()).saturating_add(u64_from_usize(snapshot.stderr.len()));
+    let combined_len = output.command_len(&id).await?;
     let start = resolve_start_offset(parsed.cursor, subscribers, peer_id, canonical, combined_len);
-    // Cursor advances over the concatenated stdout+stderr stream; slice both
-    // buffers against `start` so re-polling never re-delivers old bytes.
+    // Cursor advances over the concatenated stdout+stderr stream; the
+    // window is served stdout first and carries one lookahead byte so the
+    // UTF-8 back-off works on either stream boundary.
+    let fetch = lookahead(max_read_bytes);
+    let snapshot = output.snapshot_command_window(&id, start, fetch).await?;
+    // Report the snapshot length, not the earlier load, so the cursor can
+    // never exceed the buffer that actually served the bytes.
+    let buffer_size = snapshot.byte_cursor;
+    let start = start.min(buffer_size);
     let (stdout, stderr, delivered) =
-        split_combined_slice(&snapshot.stdout, &snapshot.stderr, start);
+        split_combined_window(&snapshot.stdout, &snapshot.stderr, 0, max_read_bytes);
     let cursor = start.saturating_add(delivered);
     let _new_cursor = subscribers.advance_peer_byte_cursor(peer_id, canonical, cursor);
     let status = entity.status.to_string();
@@ -550,30 +586,141 @@ where
         stdout,
         stderr,
         cursor,
-        buffer_size: combined_len,
+        buffer_size,
         last_seq: snapshot.last_seq,
         status,
     })
 }
 
+/// End offset of the read window that starts at `start` over a buffer of
+/// `len` bytes. `max == 0` disables the cap; otherwise the window stops at
+/// `start + max`, clamped to the tail.
+pub(crate) fn window_end(start: u64, len: u64, max: usize) -> u64 {
+    if max == 0 {
+        return len;
+    }
+    start.saturating_add(u64_from_usize(max)).min(len)
+}
+
+/// Back the proposed window end off a split UTF-8 code point.
+///
+/// Walks back at most three continuation bytes (the longest UTF-8
+/// sequence is four bytes) while staying above `start`. The result may
+/// equal `start` when the cap is shorter than one code point.
+fn utf8_backoff_end(bytes: &[u8], start: usize, proposed: usize) -> usize {
+    let proposed = proposed.min(bytes.len());
+    let mut end = proposed;
+    let mut steps = 0_u8;
+    while end > start && end < bytes.len() && steps < 3 && (bytes[end] & 0b1100_0000) == 0b1000_0000
+    {
+        end -= 1;
+        steps += 1;
+    }
+    end
+}
+
+/// Back the proposed window end off a split UTF-8 code point, forcing
+/// forward progress.
+///
+/// When the walk reaches `start` — a cap shorter than one code point or
+/// malformed bytes — the original `proposed` end is returned so a read
+/// that has no other progress never stalls.
+pub(crate) fn utf8_safe_end(bytes: &[u8], start: usize, proposed: usize) -> usize {
+    let proposed = proposed.min(bytes.len());
+    let end = utf8_backoff_end(bytes, start, proposed);
+    if end == start { proposed } else { end }
+}
+
+/// Bytes to fetch past the cap so [`utf8_safe_end`] can inspect the byte
+/// that follows the window (`0` when the cap is disabled).
+const fn lookahead(max: usize) -> usize {
+    if max == 0 { 0 } else { max.saturating_add(1) }
+}
+
+/// End offset of a window already fetched with [`lookahead`].
+///
+/// The extra byte, when present, lets [`utf8_safe_end`] back off a code
+/// point split by the cap.
+fn capped_end(bytes: &[u8], max: usize) -> usize {
+    if max == 0 || bytes.len() <= max {
+        return bytes.len();
+    }
+    utf8_safe_end(bytes, 0, max)
+}
+
+/// Slice `buffer` from `start` to the cap boundary, UTF-8 safe.
+#[cfg(feature = "port_forward")]
+fn window_slice(buffer: &[u8], start: u64, max: usize) -> &[u8] {
+    let len = u64_from_usize(buffer.len());
+    let start_usize = usize::try_from(start).unwrap_or(usize::MAX);
+    let end_usize = usize::try_from(window_end(start, len, max)).unwrap_or(usize::MAX);
+    let end_usize = utf8_safe_end(buffer, start_usize, end_usize);
+    &buffer[start_usize..end_usize]
+}
+
 /// Slices the concatenated `stdout + stderr` command stream against a byte
-/// offset `start`, returning the fresh tail of each buffer plus the number of
-/// bytes delivered. `start` is clamped to the combined length so an
-/// out-of-range cursor yields empty/empty rather than panicking.
-fn split_combined_slice(stdout: &Bytes, stderr: &Bytes, start: u64) -> (Bytes, Bytes, u64) {
+/// offset `start` and a payload cap, returning the fresh tail of each buffer
+/// plus the number of bytes delivered.
+///
+/// `stdout` is served first and `stderr` receives the remaining budget, so
+/// the delivered total never exceeds `max` (`0` disables the cap). `start` is
+/// clamped to the combined length so an out-of-range cursor yields
+/// empty/empty rather than panicking.
+pub(crate) fn split_combined_window(
+    stdout: &Bytes,
+    stderr: &Bytes,
+    start: u64,
+    max: usize,
+) -> (Bytes, Bytes, u64) {
     let stdout_len = u64_from_usize(stdout.len());
     let stderr_len = u64_from_usize(stderr.len());
     let combined_len = stdout_len.saturating_add(stderr_len);
     let start = start.min(combined_len);
-    if start <= stdout_len {
-        let stdout_start = usize::try_from(start).unwrap_or(usize::MAX);
-        let delivered = (stdout_len - start).saturating_add(stderr_len);
-        (stdout.slice(stdout_start..), stderr.clone(), delivered)
+    let (stdout_start, stderr_start) = if start <= stdout_len {
+        (usize::try_from(start).unwrap_or(usize::MAX), 0_usize)
     } else {
-        let stderr_offset = start - stdout_len;
-        let stderr_start = usize::try_from(stderr_offset).unwrap_or(usize::MAX);
-        let delivered = stderr_len.saturating_sub(stderr_offset);
-        (Bytes::new(), stderr.slice(stderr_start..), delivered)
+        (
+            stdout.len(),
+            usize::try_from(start - stdout_len).unwrap_or(usize::MAX),
+        )
+    };
+    let stdout_proposed = usize::try_from(window_end(start, stdout_len, max)).unwrap_or(usize::MAX);
+    let stdout_end = utf8_safe_end(stdout, stdout_start, stdout_proposed);
+    let delivered_stdout = u64_from_usize(stdout_end - stdout_start);
+    let stderr_end = if max == 0 {
+        usize::try_from(stderr_len).unwrap_or(usize::MAX)
+    } else {
+        capped_stderr_end(stderr, delivered_stdout, stderr_start, max)
+    };
+    let delivered = delivered_stdout.saturating_add(u64_from_usize(stderr_end - stderr_start));
+    (
+        stdout.slice(stdout_start..stdout_end),
+        stderr.slice(stderr_start..stderr_end),
+        delivered,
+    )
+}
+
+/// End offset of the `stderr` share of a command window after `stdout`
+/// delivered `delivered_stdout` bytes.
+///
+/// When stdout already made progress, stderr may deliver nothing and let the
+/// next read start at the whole code point; otherwise forward progress is
+/// forced so a read never stalls.
+fn capped_stderr_end(
+    stderr: &Bytes,
+    delivered_stdout: u64,
+    stderr_start: usize,
+    max: usize,
+) -> usize {
+    let remaining = u64_from_usize(max).saturating_sub(delivered_stdout);
+    let proposed = stderr_start
+        .saturating_add(usize::try_from(remaining).unwrap_or(usize::MAX))
+        .min(stderr.len());
+    let end = utf8_backoff_end(stderr, stderr_start, proposed);
+    if delivered_stdout > 0 || end > stderr_start {
+        end
+    } else {
+        proposed
     }
 }
 
@@ -660,6 +807,7 @@ async fn read_forward<FR, Sub>(
     parsed: &ParsedUri,
     canonical: &str,
     peer_id: &PeerId,
+    max_read_bytes: usize,
 ) -> Result<ReadResourceOutcome, DomainError>
 where
     FR: ForwardRepository + Send + Sync,
@@ -672,7 +820,7 @@ where
         .ok_or_else(|| DomainError::ForwardNotFound(id.clone()))?;
     let last_seq = subscribers.current_seq(parsed.kind, &parsed.id);
     let (events, events_cursor, events_buffer_size) =
-        forward_events_tail(subscribers, parsed, canonical, peer_id);
+        forward_events_tail(subscribers, parsed, canonical, peer_id, max_read_bytes);
     let payload = json!({
         "forward_id": entity.id.as_str(),
         "session_id": entity.session_id.as_str(),
@@ -709,6 +857,7 @@ fn forward_events_tail<Sub>(
     parsed: &ParsedUri,
     canonical: &str,
     peer_id: &PeerId,
+    max_read_bytes: usize,
 ) -> (String, u64, u64)
 where
     Sub: SubscriberRegistryPort,
@@ -722,7 +871,7 @@ where
         canonical,
         events_buffer_size,
     );
-    let slice = slice_from(&tail, start);
+    let slice = window_slice(&tail, start, max_read_bytes);
     let events_cursor = start.saturating_add(u64_from_usize(slice.len()));
     let _new_cursor = subscribers.advance_peer_byte_cursor(peer_id, canonical, events_cursor);
     let events = String::from_utf8_lossy(slice).into_owned();
@@ -767,15 +916,6 @@ fn resolve_start_offset<Sub: SubscriberRegistryPort>(
     }
 }
 
-fn slice_from(buffer: &[u8], start: u64) -> &[u8] {
-    let len = u64_from_usize(buffer.len());
-    if start >= len {
-        return &[];
-    }
-    let start_usize = usize::try_from(start).unwrap_or(usize::MAX);
-    &buffer[start_usize..]
-}
-
 fn u64_from_usize(value: usize) -> u64 {
     u64::try_from(value).unwrap_or(u64::MAX)
 }
@@ -788,7 +928,7 @@ fn u64_from_usize(value: usize) -> u64 {
 mod tests {
     use super::{
         CursorMode, ParseError, ReadResourceOutcome, ReadResourceRequest, ReadResourceUseCase,
-        canonical_uri, parse_uri,
+        canonical_uri, parse_uri, split_combined_window, u64_from_usize, utf8_safe_end, window_end,
     };
     use crate::adapters::repo::dashmap::command::DashMapCommandRepo;
     use crate::adapters::repo::dashmap::session::DashMapSessionRepo;
@@ -869,6 +1009,13 @@ mod tests {
     #[derive(Debug, Default)]
     struct StubRegistry {
         cursors: dashmap::DashMap<(PeerId, String), AtomicU64>,
+        tails: dashmap::DashMap<(ResourceKind, String), Bytes>,
+    }
+
+    impl StubRegistry {
+        fn set_tail(&self, kind: ResourceKind, id: &str, tail: Bytes) {
+            self.tails.insert((kind, id.to_string()), tail);
+        }
     }
 
     impl SubscriberRegistryPort for StubRegistry {
@@ -898,6 +1045,11 @@ mod tests {
         }
         fn gc_closed_peers(&self) -> usize {
             0
+        }
+        fn tail_snapshot(&self, kind: ResourceKind, resource_id: &str) -> Bytes {
+            self.tails
+                .get(&(kind, resource_id.to_string()))
+                .map_or_else(Bytes::new, |entry| entry.value().clone())
         }
     }
 
@@ -1507,5 +1659,261 @@ mod tests {
             ReadResourceOutcome::Shell { data, .. } => assert!(data.is_empty()),
             other => panic!("expected Shell, got {other:?}"),
         }
+    }
+
+    // ---- window helpers ------------------------------------------------
+
+    #[test]
+    fn window_end_zero_max_returns_the_whole_tail() {
+        assert_eq!(window_end(3, 10, 0), 10);
+        assert_eq!(window_end(10, 10, 0), 10);
+    }
+
+    #[test]
+    fn window_end_past_the_tail_clamps_to_the_tail() {
+        assert_eq!(window_end(0, 10, 5), 5);
+        assert_eq!(window_end(8, 10, 5), 10);
+        assert_eq!(window_end(10, 10, 5), 10);
+    }
+
+    #[test]
+    fn window_end_exact_boundary_is_the_boundary() {
+        assert_eq!(window_end(0, 10, 10), 10);
+        assert_eq!(window_end(5, 10, 5), 10);
+    }
+
+    #[test]
+    fn utf8_safe_end_backs_off_a_split_code_point() {
+        let bytes = "a😀b".as_bytes();
+        // Indices 1..5 are the four bytes of the code point.
+        assert_eq!(utf8_safe_end(bytes, 0, 3), 1);
+        assert_eq!(utf8_safe_end(bytes, 0, 4), 1);
+        assert_eq!(utf8_safe_end(bytes, 0, 5), 5);
+        assert_eq!(utf8_safe_end(bytes, 0, bytes.len()), bytes.len());
+    }
+
+    #[test]
+    fn utf8_safe_end_keeps_progress_on_a_tiny_window() {
+        let bytes = [0b1000_0000_u8; 5];
+        assert_eq!(utf8_safe_end(&bytes, 0, 1), 1);
+        assert_eq!(utf8_safe_end(&bytes, 0, 0), 0);
+    }
+
+    #[test]
+    fn split_combined_window_serves_stdout_first() {
+        let stdout = Bytes::from_static(b"abcd");
+        let stderr = Bytes::from_static(b"efgh");
+        let (out, err, delivered) = split_combined_window(&stdout, &stderr, 0, 6);
+        assert_eq!(out.as_ref(), b"abcd");
+        assert_eq!(err.as_ref(), b"ef");
+        assert_eq!(delivered, 6);
+    }
+
+    #[test]
+    fn split_combined_window_zero_max_serves_everything() {
+        let stdout = Bytes::from_static(b"abcd");
+        let stderr = Bytes::from_static(b"efgh");
+        let (out, err, delivered) = split_combined_window(&stdout, &stderr, 0, 0);
+        assert_eq!(out.as_ref(), b"abcd");
+        assert_eq!(err.as_ref(), b"efgh");
+        assert_eq!(delivered, 8);
+    }
+
+    #[test]
+    fn command_cap_between_stdout_and_multibyte_stderr_does_not_split_utf8() {
+        let stdout = Bytes::from_static(b"0123456789");
+        let stderr = Bytes::from("éé");
+        let mut collected = Vec::new();
+        let mut start = 0_u64;
+        loop {
+            let (out, err, delivered) = split_combined_window(&stdout, &stderr, start, 11);
+            assert_eq!(delivered, u64_from_usize(out.len() + err.len()));
+            collected.extend_from_slice(&out);
+            collected.extend_from_slice(&err);
+            if delivered == 0 {
+                break;
+            }
+            start = start.saturating_add(delivered);
+        }
+        assert_eq!(start, u64_from_usize(stdout.len() + stderr.len()));
+        assert_eq!(collected, "0123456789éé".as_bytes());
+        assert!(std::str::from_utf8(&collected).is_ok());
+    }
+
+    // ---- per-read cap --------------------------------------------------
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn read_shell_is_capped_per_call() {
+        let mut h = build_harness();
+        h.uc = h.uc.with_max_read_bytes(10);
+        seed_shell(&h.shells, "sh-cap", "s-1").await;
+        h.output.set_shell(OutputSnapshot {
+            byte_cursor: 0,
+            last_seq: 1,
+            stdout: Bytes::from_static(&[b'a'; 100]),
+            stderr: Bytes::new(),
+        });
+        let outcome =
+            h.uc.execute(req("shell://sh-cap/output", "peer-cap"))
+                .await
+                .expect("execute");
+        match outcome {
+            ReadResourceOutcome::Shell {
+                data,
+                cursor,
+                buffer_size,
+                ..
+            } => {
+                assert_eq!(data.len(), 10);
+                assert_eq!(cursor, 10);
+                assert_eq!(buffer_size, 100);
+            }
+            other => panic!("expected Shell, got {other:?}"),
+        }
+        assert_eq!(
+            h.subscribers.peer_byte_cursor(
+                &PeerId::new("peer-cap".to_string()),
+                "shell://sh-cap/output"
+            ),
+            10
+        );
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn read_command_is_capped_per_call() {
+        let mut h = build_harness();
+        h.uc = h.uc.with_max_read_bytes(12);
+        seed_command(&h.commands, "c-cap", "s-1", "echo hi").await;
+        h.output.set_command(OutputSnapshot {
+            byte_cursor: 0,
+            last_seq: 2,
+            stdout: Bytes::from_static(&[b'a'; 10]),
+            stderr: Bytes::from_static(&[b'b'; 10]),
+        });
+        let outcome =
+            h.uc.execute(req("command://c-cap/output", "peer-cap"))
+                .await
+                .expect("execute");
+        match outcome {
+            ReadResourceOutcome::Command {
+                stdout,
+                stderr,
+                cursor,
+                buffer_size,
+                ..
+            } => {
+                assert_eq!(stdout.len(), 10);
+                assert_eq!(stderr.len(), 2);
+                assert_eq!(cursor, 12);
+                assert_eq!(buffer_size, 20);
+            }
+            other => panic!("expected Command, got {other:?}"),
+        }
+    }
+
+    #[cfg(feature = "port_forward")]
+    #[tokio::test(flavor = "multi_thread")]
+    async fn read_forward_is_capped_per_call() {
+        let mut h = build_harness();
+        h.uc = h.uc.with_max_read_bytes(10);
+        seed_forward(&h.forwards, "f-cap", "s-1").await;
+        h.subscribers.set_tail(
+            ResourceKind::Forward,
+            "f-cap",
+            Bytes::from_static(b"0123456789abcdefghij"),
+        );
+        let outcome =
+            h.uc.execute(req("forward://f-cap/events", "peer-cap"))
+                .await
+                .expect("execute");
+        match outcome {
+            ReadResourceOutcome::Forward { json_payload, .. } => {
+                assert!(json_payload.contains("\"events_cursor\":10"));
+                assert!(json_payload.contains("\"events_buffer_size\":20"));
+                assert!(json_payload.contains("0123456789"));
+                assert!(!json_payload.contains("0123456789a"));
+            }
+            other => panic!("expected Forward, got {other:?}"),
+        }
+        assert_eq!(
+            h.subscribers.peer_byte_cursor(
+                &PeerId::new("peer-cap".to_string()),
+                "forward://f-cap/events"
+            ),
+            10
+        );
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn auto_cursor_paginates_without_skip_or_freeze() {
+        let mut h = build_harness();
+        h.uc = h.uc.with_max_read_bytes(8);
+        seed_shell(&h.shells, "sh-page", "s-1").await;
+        h.output.set_shell(OutputSnapshot {
+            byte_cursor: 0,
+            last_seq: 1,
+            stdout: Bytes::from_static(b"abcdefghijklmnopqrstuvwx"),
+            stderr: Bytes::new(),
+        });
+        let mut collected = Vec::new();
+        let mut last_cursor = 0;
+        loop {
+            let outcome =
+                h.uc.execute(req("shell://sh-page/output?cursor=auto", "peer-page"))
+                    .await
+                    .expect("read");
+            match outcome {
+                ReadResourceOutcome::Shell {
+                    data,
+                    cursor,
+                    buffer_size,
+                    ..
+                } => {
+                    assert!(cursor >= last_cursor, "cursor went backwards");
+                    assert_eq!(buffer_size, 24, "buffer_size must stay the full length");
+                    last_cursor = cursor;
+                    if data.is_empty() {
+                        break;
+                    }
+                    assert!(data.len() <= 8);
+                    collected.extend_from_slice(&data);
+                }
+                other => panic!("expected Shell, got {other:?}"),
+            }
+        }
+        assert_eq!(collected, b"abcdefghijklmnopqrstuvwx");
+        assert_eq!(last_cursor, 24);
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn cap_boundary_is_utf8_safe() {
+        let mut h = build_harness();
+        h.uc = h.uc.with_max_read_bytes(6);
+        seed_shell(&h.shells, "sh-utf8", "s-1").await;
+        let full = "abcd😀ef".as_bytes().to_vec();
+        h.output.set_shell(OutputSnapshot {
+            byte_cursor: 0,
+            last_seq: 1,
+            stdout: Bytes::from(full.clone()),
+            stderr: Bytes::new(),
+        });
+        let mut collected = Vec::new();
+        loop {
+            let outcome =
+                h.uc.execute(req("shell://sh-utf8/output?cursor=auto", "peer-utf8"))
+                    .await
+                    .expect("read");
+            match outcome {
+                ReadResourceOutcome::Shell { data, .. } => {
+                    if data.is_empty() {
+                        break;
+                    }
+                    collected.extend_from_slice(&data);
+                }
+                other => panic!("expected Shell, got {other:?}"),
+            }
+        }
+        assert_eq!(collected, full);
+        assert!(std::str::from_utf8(&collected).is_ok());
     }
 }

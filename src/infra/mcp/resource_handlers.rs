@@ -13,6 +13,7 @@
 
 use std::sync::Arc;
 
+use bytes::Bytes;
 use rmcp::ErrorData as McpError;
 use rmcp::RoleServer;
 use rmcp::model::{
@@ -28,12 +29,13 @@ use crate::infra::mcp::helpers::output::render_output_block;
 use crate::adapters::lifecycle::leak_watcher::{
     LeakRiskAlert, LeakRiskSeverity, LeakWatcherProbe, alert_canonical_uri,
 };
+use crate::adapters::serial::state::SerialPortState;
 use crate::application::list_resources::{
     ListResourcesRequest, ListResourcesUseCase, ResourceListing,
 };
 use crate::application::read_resource::{
     CursorMode, ReadResourceOutcome, ReadResourceRequest, ReadResourceUseCase, canonical_uri,
-    parse_uri,
+    parse_uri, utf8_safe_end, window_end,
 };
 use crate::application::rsync_sync::{RsyncStatsSnapshot, RsyncSyncUseCase};
 use crate::application::subscribe_resource::{SubscribeResourceRequest, SubscribeResourceUseCase};
@@ -374,7 +376,7 @@ where
 {
     let handle = RmcpPeerHandle::resolve(ctx, peer_table);
     let peer_id = handle.id();
-    if let Some(content) = try_serial_read(&request.uri, &peer_id) {
+    if let Some(content) = try_serial_read(&request.uri, &peer_id, use_case.max_read_bytes()) {
         return Ok(ReadResourceResult::new(vec![content]));
     }
     let req = ReadResourceRequest {
@@ -385,12 +387,11 @@ where
         .execute(req)
         .await
         .map_err(|e| map_resource_error(&e))?;
-    Ok(ReadResourceResult::new(vec![render_outcome(outcome)]))
+    Ok(ReadResourceResult::new(vec![render_outcome(
+        outcome,
+        use_case.max_read_bytes(),
+    )]))
 }
-
-/// Defensive ceiling on rendered command-output payloads. The registry
-/// already truncates upstream; this matches the v3 wire-boundary cap.
-const COMMAND_BLOCK_CAP_BYTES: usize = 64 * 1024;
 
 /// Short-circuit `resources/read` for `serial://<id>/output` URIs.
 ///
@@ -406,10 +407,8 @@ const COMMAND_BLOCK_CAP_BYTES: usize = 64 * 1024;
 /// cursor cache in [`crate::adapters::serial::state`], and that cache is
 /// advanced to the new tail after the read so a follow-up `?cursor=auto`
 /// poll only sees fresh bytes.
-fn try_serial_read(uri: &str, peer_id: &PeerId) -> Option<ResourceContents> {
-    use crate::adapters::serial::state::{
-        SERIAL_REGISTRY, advance_peer_cursor, read_history_from_cursor,
-    };
+fn try_serial_read(uri: &str, peer_id: &PeerId, max_read_bytes: usize) -> Option<ResourceContents> {
+    use crate::adapters::serial::state::{SERIAL_REGISTRY, advance_peer_cursor};
     use crate::domain::ids::SerialId;
 
     let parsed = parse_uri(uri).ok()?;
@@ -419,23 +418,22 @@ fn try_serial_read(uri: &str, peer_id: &PeerId) -> Option<ResourceContents> {
     let canonical = canonical_uri(ResourceKind::Serial, &parsed.id);
     let state = SERIAL_REGISTRY.get(&SerialId::new(parsed.id))?;
     let start = resolve_serial_start(parsed.cursor, peer_id, &canonical);
-    let (data, new_cursor) = read_history_from_cursor(&state, start);
+    let (data, cursor, buffer_size) = serial_fetch_window(&state, start, max_read_bytes);
     // Mirrors the shell/command/forward path in
     // `read_resource.rs::resolve_start_offset` callers: the ratcheted
     // return is discarded — the response reports the cursor computed
     // for *this* read, not a value a racing concurrent read may have
     // pushed higher in the meantime.
-    let _new_cursor = advance_peer_cursor(peer_id, &canonical, new_cursor);
+    let _new_cursor = advance_peer_cursor(peer_id, &canonical, cursor);
     let text = String::from_utf8_lossy(&data).into_owned();
     let meta = serde_json::json!({
-        "cursor":      new_cursor,
-        // `new_cursor` is the ring buffer's total length (see
-        // `read_history_from_cursor`), not `data.len()` (the slice
-        // served for THIS read) — matches the `buffer_size` contract
-        // used by `build_stream_meta` for shell/command (cumulative
-        // length at snapshot time, independent of the requested
-        // cursor window).
-        "buffer_size": new_cursor,
+        "cursor":      cursor,
+        // `buffer_size` is the ring buffer's total length (see
+        // `read_history_from_cursor`), not the slice served for THIS
+        // read — matches the `buffer_size` contract used by
+        // `build_stream_meta` for shell/command (cumulative length at
+        // snapshot time, independent of the requested cursor window).
+        "buffer_size": buffer_size,
         "kind":        "serial",
     });
     Some(ResourceContents::TextResourceContents {
@@ -444,6 +442,45 @@ fn try_serial_read(uri: &str, peer_id: &PeerId) -> Option<ResourceContents> {
         text,
         meta: Some(serde_json::from_value(meta).unwrap_or_default()),
     })
+}
+
+/// Fetch the capped serial window at `start` and return it with the new
+/// cursor and the full buffer length. Copies `O(window)` bytes.
+fn serial_fetch_window(
+    state: &SerialPortState,
+    start: u64,
+    max_read_bytes: usize,
+) -> (Bytes, u64, u64) {
+    use crate::adapters::serial::state::read_history_window;
+
+    // One byte of lookahead past the cap lets `serial_window` back off a
+    // split code point while copying only the requested window.
+    let fetch = if max_read_bytes == 0 {
+        0
+    } else {
+        max_read_bytes.saturating_add(1)
+    };
+    let (data, buffer_size) = read_history_window(state, start, fetch);
+    let start = start.min(buffer_size);
+    let (data, cursor) = serial_window(&data, start, buffer_size, max_read_bytes);
+    (data, cursor, buffer_size)
+}
+
+/// Bound the serial tail `data` (which starts at `start`) to
+/// `max_read_bytes`, UTF-8 safe. Returns the served slice and the cursor
+/// after the bytes it actually returned.
+fn serial_window(
+    data: &Bytes,
+    start: u64,
+    buffer_size: u64,
+    max_read_bytes: usize,
+) -> (Bytes, u64) {
+    let proposed =
+        usize::try_from(window_end(start, buffer_size, max_read_bytes).saturating_sub(start))
+            .unwrap_or(usize::MAX);
+    let end = utf8_safe_end(data, 0, proposed);
+    let cursor = start.saturating_add(u64::try_from(end).unwrap_or(u64::MAX));
+    (data.slice(..end), cursor)
 }
 
 /// Resolve the `serial://` read start offset from `?cursor=`.
@@ -638,7 +675,7 @@ where
     clippy::too_many_lines,
     reason = "destructuring four to five outcome variants requires explicit field bindings; further extraction hurts readability"
 )]
-fn render_outcome(outcome: ReadResourceOutcome) -> ResourceContents {
+fn render_outcome(outcome: ReadResourceOutcome, max_read_bytes: usize) -> ResourceContents {
     let (uri, text, mime, meta) = match outcome {
         ReadResourceOutcome::Shell {
             uri,
@@ -656,15 +693,11 @@ fn render_outcome(outcome: ReadResourceOutcome) -> ResourceContents {
             buffer_size,
             last_seq,
             status,
-        } => render_command_outcome(
-            uri,
-            &stdout,
-            &stderr,
-            cursor,
-            buffer_size,
-            last_seq,
-            &status,
-        ),
+        } => {
+            let body = render_command_body(&stdout, &stderr, &status, max_read_bytes);
+            let meta = build_stream_meta("command", cursor, buffer_size, last_seq, &status);
+            (uri, body, "text/plain", meta)
+        }
         ReadResourceOutcome::Transfer {
             uri,
             json_payload,
@@ -707,21 +740,6 @@ fn render_shell_outcome(
     (uri, body, "text/plain", meta)
 }
 
-/// Per-variant render: command stdout/stderr v3-style block payload.
-fn render_command_outcome(
-    uri: String,
-    stdout: &[u8],
-    stderr: &[u8],
-    cursor: u64,
-    buffer_size: u64,
-    last_seq: u64,
-    status: &str,
-) -> (String, String, &'static str, MetaObject) {
-    let body = render_command_body(stdout, stderr, status);
-    let meta = build_stream_meta("command", cursor, buffer_size, last_seq, status);
-    (uri, body, "text/plain", meta)
-}
-
 /// Per-variant render: point-in-time JSON snapshot
 /// (transfer / session / forward).
 fn render_snapshot_outcome(
@@ -738,21 +756,36 @@ fn render_snapshot_outcome(
 /// Render the v3-style stdout/stderr block payload for a command read.
 ///
 /// Mirrors v3 `render_output_block` invocations: one nonce per response
-/// shared between the two blocks so callers can correlate them.
-fn render_command_body(stdout: &[u8], stderr: &[u8], status: &str) -> String {
+/// shared between the two blocks so callers can correlate them. The
+/// combined payload is bounded by `max_read_bytes` (`0` disables the
+/// bound), stdout first and stderr with the remainder, so the renderer
+/// never drops a byte the read cursor already counted.
+fn render_command_body(
+    stdout: &[u8],
+    stderr: &[u8],
+    status: &str,
+    max_read_bytes: usize,
+) -> String {
+    let cap = if max_read_bytes == 0 {
+        usize::MAX
+    } else {
+        max_read_bytes
+    };
+    let stdout_end = stdout.len().min(cap);
+    let stderr_end = stderr.len().min(cap.saturating_sub(stdout_end));
     let nonce = generate_nonce();
     let stdout_block = render_output_block(
         "stdout",
         &nonce,
-        stdout,
-        COMMAND_BLOCK_CAP_BYTES,
+        &stdout[..stdout_end],
+        usize::MAX,
         Some(status),
     );
     let stderr_block = render_output_block(
         "stderr",
         &nonce,
-        stderr,
-        COMMAND_BLOCK_CAP_BYTES,
+        &stderr[..stderr_end],
+        usize::MAX,
         Some(status),
     );
     format!("{stdout_block}\n{stderr_block}")
@@ -876,7 +909,7 @@ mod tests {
             last_seq: 3,
             status: "open".to_string(),
         };
-        let contents = render_outcome(outcome);
+        let contents = render_outcome(outcome, 64 * 1024);
         match contents {
             ResourceContents::TextResourceContents {
                 uri,
@@ -909,7 +942,7 @@ mod tests {
             last_seq: 7,
             status: "running".to_string(),
         };
-        let contents = render_outcome(outcome);
+        let contents = render_outcome(outcome, 64 * 1024);
         match contents {
             ResourceContents::TextResourceContents {
                 mime_type,
@@ -945,7 +978,7 @@ mod tests {
             last_seq: 12,
             status: "running".to_string(),
         };
-        let contents = render_outcome(outcome);
+        let contents = render_outcome(outcome, 64 * 1024);
         match contents {
             ResourceContents::TextResourceContents {
                 mime_type,
@@ -971,6 +1004,44 @@ mod tests {
             }
             other => panic!("unexpected contents variant: {other:?}"),
         }
+    }
+
+    #[test]
+    fn command_render_does_not_drop_bytes_counted_into_the_cursor() {
+        const STDOUT_LEN: usize = 100 * 1024;
+        for cap in [128 * 1024, 0] {
+            let outcome = ReadResourceOutcome::Command {
+                uri: "command://c-big/output".to_string(),
+                stdout: Bytes::from(vec![b'z'; STDOUT_LEN]),
+                stderr: Bytes::new(),
+                cursor: STDOUT_LEN as u64,
+                buffer_size: STDOUT_LEN as u64,
+                last_seq: 3,
+                status: "completed".to_string(),
+            };
+            let contents = render_outcome(outcome, cap);
+            match contents {
+                ResourceContents::TextResourceContents { text, meta, .. } => {
+                    assert_eq!(text.matches('z').count(), STDOUT_LEN, "cap {cap}");
+                    let meta = meta.expect("meta envelope must be set on command read");
+                    assert_eq!(
+                        meta.0.get("cursor").and_then(serde_json::Value::as_u64),
+                        Some(STDOUT_LEN as u64)
+                    );
+                }
+                other => panic!("unexpected contents variant: {other:?}"),
+            }
+        }
+    }
+
+    #[test]
+    fn command_render_honours_the_resolved_cap() {
+        // The nonce is hex and the annotation words carry no `z`/`q`.
+        let stdout = vec![b'z'; 8 * 1024];
+        let stderr = vec![b'q'; 8 * 1024];
+        let body = super::render_command_body(&stdout, &stderr, "running", 4 * 1024);
+        assert_eq!(body.matches('z').count(), 4 * 1024);
+        assert_eq!(body.matches('q').count(), 0);
     }
 
     // -- v5 Phase 3 — list_resources WARN injection ------------------------
@@ -1057,6 +1128,91 @@ mod tests {
             Some("shell://leaky-shell/output")
         );
         assert_eq!(first.get("severity").and_then(|v| v.as_str()), Some("warn"));
+    }
+
+    // -- serial read cap -------------------------------------------------
+
+    use super::try_serial_read;
+    use crate::adapters::serial::state::{
+        SERIAL_REGISTRY, SerialConfig, SerialPortState, append_history_for_test, build_port_state,
+    };
+    use crate::domain::ids::PeerId;
+
+    fn register_test_port() -> Arc<SerialPortState> {
+        let (state, _write_rx) = build_port_state(&SerialConfig::new("/dev/null", 9_600));
+        SERIAL_REGISTRY.insert_for_test(Arc::clone(&state));
+        state
+    }
+
+    fn serial_text(contents: ResourceContents) -> (String, u64, u64) {
+        match contents {
+            ResourceContents::TextResourceContents { text, meta, .. } => {
+                let meta = meta.expect("serial read must carry a meta envelope");
+                let cursor = meta
+                    .0
+                    .get("cursor")
+                    .and_then(serde_json::Value::as_u64)
+                    .unwrap_or(0);
+                let buffer_size = meta
+                    .0
+                    .get("buffer_size")
+                    .and_then(serde_json::Value::as_u64)
+                    .unwrap_or(0);
+                (text, cursor, buffer_size)
+            }
+            other => panic!("unexpected contents variant: {other:?}"),
+        }
+    }
+
+    #[test]
+    fn read_serial_is_capped_per_call() {
+        let state = register_test_port();
+        append_history_for_test(&state, &[b'a'; 100]);
+        let peer = PeerId::new("peer-serial-cap".to_string());
+        let (text, cursor, buffer_size) =
+            serial_text(try_serial_read(&state.uri(), &peer, 10).expect("serial read"));
+        assert_eq!(text.len(), 10);
+        assert_eq!(cursor, 10);
+        assert_eq!(buffer_size, 100);
+    }
+
+    #[test]
+    fn serial_auto_cursor_paginates_without_skip_or_freeze() {
+        let state = register_test_port();
+        append_history_for_test(&state, b"abcdefghijklmnopqrstuvwx");
+        let peer = PeerId::new("peer-serial-page".to_string());
+        let uri = format!("{}?cursor=auto", state.uri());
+        let mut collected = Vec::new();
+        let mut last_cursor = 0;
+        loop {
+            let (text, cursor, buffer_size) =
+                serial_text(try_serial_read(&uri, &peer, 8).expect("serial read"));
+            assert!(cursor >= last_cursor, "cursor went backwards");
+            assert_eq!(buffer_size, 24);
+            last_cursor = cursor;
+            if text.is_empty() {
+                break;
+            }
+            collected.extend_from_slice(text.as_bytes());
+        }
+        assert_eq!(collected, b"abcdefghijklmnopqrstuvwx");
+        assert_eq!(last_cursor, 24);
+    }
+
+    #[test]
+    fn auto_cursor_survives_a_ring_wrap() {
+        use std::sync::atomic::Ordering;
+
+        let state = register_test_port();
+        state.max_buffer_size.store(8, Ordering::Relaxed);
+        append_history_for_test(&state, b"01234567");
+        let peer = PeerId::new("peer-serial-wrap".to_string());
+        let uri = format!("{}?cursor=auto", state.uri());
+        let (first, _, _) = serial_text(try_serial_read(&uri, &peer, 64).expect("first read"));
+        assert_eq!(first, "01234567");
+        append_history_for_test(&state, b"89abcdef");
+        let (second, _, _) = serial_text(try_serial_read(&uri, &peer, 64).expect("second read"));
+        assert_eq!(second, "89abcdef");
     }
 }
 
