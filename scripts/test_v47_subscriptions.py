@@ -448,15 +448,20 @@ def test_s04_transfer_subscribe_streams_progress(stdio_client: McpClient, ssh_ta
 
         uri = _transfer_subscribe_uri(tid)
         stdio_client.subscribe(uri)
-        _drain_notifications(stdio_client)
-
+        # No drain here: a fast local transfer can reach terminal inside the
+        # drain window, and a terminal resource stops notifying by design, so
+        # discarding the terminal tick would leave the loop waiting forever.
         progress_seen: list[int] = []
         terminal = False
         deadline = time.monotonic() + 60
+        silent_since = time.monotonic()
         while time.monotonic() < deadline:
             n = _wait_for_uri_notification(stdio_client, uri, timeout=2.0)
             if n is None:
+                if not progress_seen and time.monotonic() - silent_since > 5:
+                    break
                 continue
+            silent_since = time.monotonic()
             snap_text, meta = _read_text(stdio_client, uri)
             try:
                 payload = json.loads(snap_text) if snap_text else {}
@@ -492,7 +497,19 @@ def test_s04_transfer_subscribe_streams_progress(stdio_client: McpClient, ssh_ta
 # ---------------------------------------------------------------------------
 
 
-def test_s05_session_health_subscribe_emits_notifications(stdio_client: McpClient, ssh_target) -> None:
+def test_s05_session_health_subscribe_emits_notifications(ssh_target) -> None:
+    # A clean resource no longer emits on the force-flush tick; the
+    # keepalive is the only idle broadcast. Pin it to 2s so the 5s
+    # window still observes one without waiting the 30s default.
+    transport = StdioTransport(
+        [str(STDIO_BIN)],
+        env={
+            "RUST_LOG": os.environ.get("RUST_LOG", "warn"),
+            "SSH_NOTIFY_KEEPALIVE_S": "2",
+        },
+    )
+    stdio_client = McpClient(transport)
+    stdio_client.initialize()
     sid = _connect(stdio_client, ssh_target, agent="s5")
     try:
         uri = _session_subscribe_uri(sid)
@@ -519,6 +536,7 @@ def test_s05_session_health_subscribe_emits_notifications(stdio_client: McpClien
         assert meta.get("kind") == "session", meta
     finally:
         _disconnect(stdio_client, sid)
+        stdio_client.close()
 
 
 # ---------------------------------------------------------------------------
