@@ -39,6 +39,7 @@ flowchart LR
 | [v6.1 → v7.0](#v61--v70) | MCP host operators | Rsync hybrid transport (`ssh_rsync` / `ssh_rsync_cancel` / `ssh_rsync_stats`), `rsync://` push lane, `transport=Auto\|Wire\|Sftp`; 6 new error codes; v7.0.0-alpha.2 retracted the deployed-agent path; wire-additive |
 | [v7.1.3 → v7.1.4](#v713--v714-dependency-security-update) | MCP host operators | `russh` 0.65 / `russh-sftp` 4 requirement (six advisories closed), host-certificate rejection, `RESOURCE_SHORTAGE` channel-open retry, four direct dependencies on their current lines; wire-unchanged |
 | [v7.1.4 → v7.1.5](#v714--v715-subscription-stability) | MCP host operators | Three optional subscription / read env vars with a `0` escape, terminal resources release their state, bounded reads, chunked producer buffers, `curve25519-dalek` 5.1.0 (RUSTSEC-2026-0620); wire-unchanged |
+| [v7.1.5 → v7.1.6](#v715--v716-ci-and-test-patch) | MCP host operators | CI release asset upload (newline-separated `UPLOAD_FILES`) and a Windows-timer-tick-proof cooldown test; wire-unchanged |
 
 The 11 ADRs at [adr/](./adr/) are the canonical source for every design decision. Read in order: [0001 rmcp](./adr/0001-migrate-to-rmcp.md), [0002 hexagonal](./adr/0002-adopt-hexagonal-architecture.md), [0003 lifecycle](./adr/0003-lifecycle-binding.md), [0004 mux+sub_id](./adr/0004-channel-mux-fairness.md), [0005 LLM UX](./adr/0005-llm-ux-priorities.md), [0006 backpressure](./adr/0006-backpressure-policies.md), [0007 errors](./adr/0007-error-taxonomy.md), [0008 daemon](./adr/0008-ndjson-daemon-protocol.md), [0009 serial](./adr/0009-serial-transport.md), [0010 SFTP resume](./adr/0010-sftp-resume.md), [0011 rsync hybrid transport](./adr/0011-rsync-hybrid-transport.md).
 
@@ -904,6 +905,15 @@ The MCP SDK moved to `rmcp` 3.11 (RUSTSEC-2026-0462). The server keeps the `init
 | a revision the server does not know | the `get_info` version, `2025-06-18` | `2025-11-25` |
 
 A client that skips `initialize` and sends `server/discover` with `2026-07-28` is refused with `-32022` and the supported list (`2024-11-05`, `2025-03-26`, `2025-06-18`, `2025-11-25`). The HTTP transport keeps protocol-level sessions through the SDK's `legacy_session_mode` setting (the 3.x name of `stateful_mode`), so `Mcp-Session-Id` keeps working. The loopback-only `Host` validation is unchanged: a loopback `Host` is served and any other `Host` receives 403 `Forbidden: Host header is not allowed`.
+
+## v7.1.5 → v7.1.6 (CI and test patch)
+
+For **everyone** on v7.1.5. **Nothing to do** — no tool string, response envelope, structured-content key, error code, or env-var default changed; a v7.1.5 client is byte-identical against a v7.1.6 server. Upgrade is a binary swap with no config, wire, or on-disk migration.
+
+Only the repository is affected:
+
+- **Release assets upload again.** `Select upload files` in `.github/workflows/ci.yml` wrote every path onto one space-separated line, so `softprops/action-gh-release@v2` read `dist/ssh-mcp* dist/*.exe` as one pattern and uploaded nothing. Each path is now written on its own line inside the multiline `GITHUB_ENV` block.
+- **The cooldown test tolerates the Windows 15.6 ms timer tick.** `flush_now_is_rate_limited_to_the_cooldown` now uses a `60 ms` cooldown and a fixed `200 ms` wall-clock burst, so the assertion holds on Linux, macOS and Windows alike.
 
 ## v7.1.4 → v7.1.5 (subscription stability)
 

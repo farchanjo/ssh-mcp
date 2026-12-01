@@ -5,6 +5,17 @@ All notable changes to ssh-mcp are documented here.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [7.1.6] — 2026-11-30
+
+Patch release. CI and test only: **no wire, config or behaviour change**. The
+`[Cargo.toml]` package version is bumped from `7.1.5` to `7.1.6`; `[Cargo.lock]`
+is refreshed in lockstep.
+
+### Fixed
+
+- **Release assets upload again.** The `Select upload files` step of `.github/workflows/ci.yml` wrote every path onto one space-separated line, so `softprops/action-gh-release@v2` treated `dist/ssh-mcp* dist/*.exe` as a single pattern and failed with `Pattern 'ssh-mcp-v7.1.5-Linux-X64.tar.gz dist/ssh-mcp*' does not match any files`, uploading zero assets on every Linux and Windows job. Each path is now written on its own line inside the multiline `GITHUB_ENV` block.
+- **`flush_now_is_rate_limited_to_the_cooldown` is immune to the Windows 15.6 ms timer tick.** A 1 ms `tokio::time::sleep` sleeps ~15.6 ms on Windows, so the former `for _ in 0..100` burst ran ~1.6 s instead of ~100 ms and 78–91 deliveries tripped `(2..=25)`. The test now uses a `60 ms` cooldown and drives a fixed `200 ms` wall-clock window, then asserts `pushes >= 6`, `(2..=12).contains(&delivered)` and `delivered < pushes`, which holds on Linux, macOS and Windows (`src/adapters/subscription/legacy.rs`, `src/adapters/subscription/memory_registry.rs`).
+
 ## [7.1.5] — 2026-11-30
 
 Patch release. Subscription stability and producer-buffer pacing: idle lanes stay
