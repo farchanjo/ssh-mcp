@@ -4,7 +4,7 @@ Every tunable on the v7.0 ssh-mcp server: env vars, parameter priority, validati
 
 > **v7.0 — three new env vars (rsync only).** Every existing var carries forward byte-identical from v6.x. The deployed-agent path was retracted in v7.0.0-alpha.2; agent-cache env vars (`SSH_RSYNC_AGENT_CACHE_TTL_DAYS`, `SSH_RSYNC_AGENT_CACHE_DIR`) from the original plan were dropped. See [v7.0 / ADR 0011 — rsync hybrid transport](#v70--adr-0011--rsync-hybrid-transport-3-env-vars) below.
 
-> **Unreleased — three subscription and read knobs.** `SSH_NOTIFY_FLUSH_NOW_MIN_MS` (threshold-flush cooldown), `SSH_RESOURCE_READ_MAX_BYTES` (per-call `resources/read` cap) and `SSH_INLINE_PUSH_COALESCE_MS` (inline coalescing window) are additions with a `0` escape; every existing default and clamp is unchanged. See the debouncer, resource-read and inline-push tables below.
+> **v7.1.5 — three subscription and read knobs.** `SSH_NOTIFY_FLUSH_NOW_MIN_MS` (threshold-flush cooldown), `SSH_RESOURCE_READ_MAX_BYTES` (per-call `resources/read` cap) and `SSH_INLINE_PUSH_COALESCE_MS` (inline coalescing window) are additions with a `0` escape; every existing default and clamp is unchanged. See the debouncer, resource-read and inline-push tables below.
 
 [[_TOC_]]
 

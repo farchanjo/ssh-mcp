@@ -5,13 +5,15 @@ All notable changes to ssh-mcp are documented here.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [7.1.5] — 2026-11-30
 
 Patch release. Subscription stability and producer-buffer pacing: idle lanes stay
 silent, terminal resources release their state, reads are bounded and a producer
 publish copies only new bytes. **Backwards compatible** — no tool string,
 argument, response key, status value, notification method or error code changes;
-three environment variables are added, each with a `0` escape.
+three environment variables are added, each with a `0` escape. The
+`[Cargo.toml]` package version is bumped from `7.1.4` to `7.1.5`;
+`[Cargo.lock]` is refreshed in lockstep.
 
 ### Security
 

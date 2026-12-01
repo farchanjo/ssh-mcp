@@ -38,6 +38,7 @@ flowchart LR
 | [v6.0 → v6.1](#v60--v61) | MCP host operators | SFTP resume + verify on `ssh_upload` / `ssh_download`; 2 new error codes (`RESUME_OVERSHOOT`, `RESUME_MISMATCH`); wire-additive |
 | [v6.1 → v7.0](#v61--v70) | MCP host operators | Rsync hybrid transport (`ssh_rsync` / `ssh_rsync_cancel` / `ssh_rsync_stats`), `rsync://` push lane, `transport=Auto\|Wire\|Sftp`; 6 new error codes; v7.0.0-alpha.2 retracted the deployed-agent path; wire-additive |
 | [v7.1.3 → v7.1.4](#v713--v714-dependency-security-update) | MCP host operators | `russh` 0.65 / `russh-sftp` 4 requirement (six advisories closed), host-certificate rejection, `RESOURCE_SHORTAGE` channel-open retry, four direct dependencies on their current lines; wire-unchanged |
+| [v7.1.4 → v7.1.5](#v714--v715-subscription-stability) | MCP host operators | Three optional subscription / read env vars with a `0` escape, terminal resources release their state, bounded reads, chunked producer buffers, `curve25519-dalek` 5.1.0 (RUSTSEC-2026-0620); wire-unchanged |
 
 The 11 ADRs at [adr/](./adr/) are the canonical source for every design decision. Read in order: [0001 rmcp](./adr/0001-migrate-to-rmcp.md), [0002 hexagonal](./adr/0002-adopt-hexagonal-architecture.md), [0003 lifecycle](./adr/0003-lifecycle-binding.md), [0004 mux+sub_id](./adr/0004-channel-mux-fairness.md), [0005 LLM UX](./adr/0005-llm-ux-priorities.md), [0006 backpressure](./adr/0006-backpressure-policies.md), [0007 errors](./adr/0007-error-taxonomy.md), [0008 daemon](./adr/0008-ndjson-daemon-protocol.md), [0009 serial](./adr/0009-serial-transport.md), [0010 SFTP resume](./adr/0010-sftp-resume.md), [0011 rsync hybrid transport](./adr/0011-rsync-hybrid-transport.md).
 
@@ -903,6 +904,23 @@ The MCP SDK moved to `rmcp` 3.11 (RUSTSEC-2026-0462). The server keeps the `init
 | a revision the server does not know | the `get_info` version, `2025-06-18` | `2025-11-25` |
 
 A client that skips `initialize` and sends `server/discover` with `2026-07-28` is refused with `-32022` and the supported list (`2024-11-05`, `2025-03-26`, `2025-06-18`, `2025-11-25`). The HTTP transport keeps protocol-level sessions through the SDK's `legacy_session_mode` setting (the 3.x name of `stateful_mode`), so `Mcp-Session-Id` keeps working. The loopback-only `Host` validation is unchanged: a loopback `Host` is served and any other `Host` receives 403 `Forbidden: Host header is not allowed`.
+
+## v7.1.4 → v7.1.5 (subscription stability)
+
+For **operators** running a released server binary. **Nothing to do on the wire** — no tool string, response envelope, structured-content key, error code, or env-var default changed; a v7.1.4 client is byte-identical against this server. Three optional environment variables are added, each with a `0` escape:
+
+- **`SSH_NOTIFY_FLUSH_NOW_MIN_MS`** (default `10`, clamp `[0, 1_000]`) — cooldown between two byte-threshold flushes.
+- **`SSH_RESOURCE_READ_MAX_BYTES`** (default `65_536`, clamp `[1_024, 1_048_576]`) — per-call cap for `resources/read` on `shell://`, `command://`, `serial://` and `forward://`.
+- **`SSH_INLINE_PUSH_COALESCE_MS`** (default `10`, clamp `[0, 1_000]`) — coalescing window for the synchronous inline path.
+
+Behaviour deltas worth knowing:
+
+- **An idle lane stays silent.** A pending byte window produces at most one notification, gated on a per-resource `dirty` flag plus byte count; the keepalive is the only idle broadcast, so an idle lane receives two notifications per minute instead of fourteen.
+- **A terminal resource releases its state.** Command, shell, transfer, serial, rsync and forward terminals flush the pending window once, close every lane, drop the subscriptions and stop the debouncer; `ssh_disconnect` and `ssh_disconnect_agent` close the `session://<id>/health` lane too. `auto_close` and `lease` are enforced by a per-lane reaper, and a later `sub_close` answers `SUB_NOT_FOUND`.
+- **Reads are bounded and cursors compensate a ring wrap.** `?cursor=auto` paginates by the returned bytes and no longer stalls after a truncation.
+- **Producer buffers copy only new bytes.** Shell, command and serial histories publish an immutable chunk list behind the existing `ArcSwap`; a small append copies the tail and a snapshot shares the chunks.
+
+`curve25519-dalek` moves to 5.1.0, which closes RUSTSEC-2026-0620; the crate arrives transitively through `ed25519-dalek` and `russh`. A stale `Cargo.lock` needs no manual step: cargo re-resolves it on the next invocation.
 
 ## v7.1.2 → v7.1.3 (bug-fix patch)
 
