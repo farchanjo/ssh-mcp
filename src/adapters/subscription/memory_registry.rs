@@ -3134,16 +3134,27 @@ mod tests {
             let (reg, bridge) = wired_with(65_536);
             let id = "pace-cooldown";
             let uri = format_uri(ResourceKind::Shell, id);
-            spawn(&reg, id, cfg(60_000, 60_000, 30, 10));
-            for _ in 0..100 {
+            spawn(&reg, id, cfg(60_000, 60_000, 30, 60));
+            let deadline = tokio::time::Instant::now() + Duration::from_millis(200);
+            let mut pushes = 0_usize;
+            while tokio::time::Instant::now() < deadline {
                 SubscriberRegistryPort::record_bytes(reg.as_ref(), ResourceKind::Shell, id, 65_536);
-                tokio::time::sleep(Duration::from_millis(1)).await;
+                pushes += 1;
+                tokio::time::sleep(Duration::from_millis(2)).await;
             }
-            tokio::time::sleep(Duration::from_millis(150)).await;
+            tokio::time::sleep(Duration::from_millis(120)).await;
             let delivered = bridge.count(&uri);
             assert!(
-                (2..=25).contains(&delivered),
+                pushes >= 6,
+                "the burst must run for the whole window; pushes {pushes}"
+            );
+            assert!(
+                (2..=12).contains(&delivered),
                 "cooldown must limit the burst; delivered {delivered}"
+            );
+            assert!(
+                delivered < pushes,
+                "cooldown must drop deliveries; delivered {delivered}, pushes {pushes}"
             );
         }
 

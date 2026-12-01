@@ -1303,16 +1303,27 @@ mod tests {
         async fn flush_now_is_rate_limited_to_the_cooldown() {
             let reg = registry_with(65_536);
             let uri = format_uri(ResourceKind::Shell, "legacy-cooldown");
-            spawn(&reg, "legacy-cooldown", (60_000, 60_000, 30, 10));
-            for _ in 0..100 {
+            spawn(&reg, "legacy-cooldown", (60_000, 60_000, 30, 60));
+            let deadline = tokio::time::Instant::now() + Duration::from_millis(200);
+            let mut pushes = 0_usize;
+            while tokio::time::Instant::now() < deadline {
                 reg.record_bytes(ResourceKind::Shell, "legacy-cooldown", 65_536);
-                tokio::time::sleep(Duration::from_millis(1)).await;
+                pushes += 1;
+                tokio::time::sleep(Duration::from_millis(2)).await;
             }
-            tokio::time::sleep(Duration::from_millis(150)).await;
+            tokio::time::sleep(Duration::from_millis(120)).await;
             let delivered = delivery_count(&uri);
             assert!(
-                (2..=25).contains(&delivered),
+                pushes >= 6,
+                "the burst must run for the whole window; pushes {pushes}"
+            );
+            assert!(
+                (2..=12).contains(&delivered),
                 "cooldown must limit the burst; delivered {delivered}"
+            );
+            assert!(
+                delivered < pushes,
+                "cooldown must drop deliveries; delivered {delivered}, pushes {pushes}"
             );
         }
 

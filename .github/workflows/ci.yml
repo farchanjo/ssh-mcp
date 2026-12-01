@@ -252,14 +252,21 @@ jobs:
       - name: Select upload files
         shell: bash
         run: |
-          FILES="$ARCHIVE"
-          if [ "${{ matrix.raw }}" = "true" ]; then
-            FILES="$FILES dist/ssh-mcp*"
-          fi
-          if [ -n "${{ matrix.ext }}" ]; then
-            FILES="$FILES dist/*.exe"
-          fi
-          { echo "UPLOAD_FILES<<EOF"; echo "$FILES"; echo "EOF"; } >> "$GITHUB_ENV"
+          {
+            echo "UPLOAD_FILES<<EOF"
+            echo "$ARCHIVE"
+            if [ "${{ matrix.raw }}" = "true" ]; then
+              echo "dist/ssh-mcp"
+              echo "dist/ssh-mcp-stdio"
+              echo "dist/ssh-mcp-tail"
+            fi
+            if [ -n "${{ matrix.ext }}" ]; then
+              echo "dist/ssh-mcp.exe"
+              echo "dist/ssh-mcp-stdio.exe"
+              echo "dist/ssh-mcp-tail.exe"
+            fi
+            echo "EOF"
+          } >> "$GITHUB_ENV"
 
       - name: Upload release assets
         uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2
