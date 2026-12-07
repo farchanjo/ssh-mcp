@@ -12,8 +12,8 @@ the one that does the work: it writes, edits and runs what its brief asks.
 - Plan, split the work, choose the agent, write the brief, schedule waits.
 - Read everything a subagent produces (its report and the files it changed),
   verify it against the rules, and send it back with precise corrections.
-- Run `git add` and `git commit` when the owner asks, after `speckit validate`
-  and `speckit commit check` pass; never `git push` or `git merge`.
+- Run `git add`, `git commit` and `git push` when the owner asks (commit after
+  `speckit validate` and `speckit commit check` pass); never `git merge`.
 - Talk to the owner and ask the decisions that belong to the owner.
 
 ## The main context must not
@@ -53,5 +53,5 @@ the one that does the work: it writes, edits and runs what its brief asks.
    schedule, never a sleep or polling loop.
 4. On return: read the report and the diff, run the verification commands,
    and either accept or send the agent back with each finding.
-5. Hand the owner the result and the proposed Angular commit header. The main
-   session commits only when the owner asks; the owner pushes and merges.
+5. The main session commits and pushes only when the owner asks; the owner
+   merges.

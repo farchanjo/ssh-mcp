@@ -39,8 +39,8 @@ findings. It never does the work itself.
 - If no agent fits a task, stop and ask the owner to add one; never fall back
   to a generic agent.
 - Subagents never spawn other agents.
-- Commits run only in the main session and only when the owner asks;
-  subagents never commit; pushes and merges stay with the owner (settings deny
-  them).
+- Commits and pushes run only in the main session and only when the owner
+  asks; subagents never commit or push; merges stay with the owner (settings
+  deny them).
 - This rule binds the main context; a subagent reading it simply stays in its
   own persona.

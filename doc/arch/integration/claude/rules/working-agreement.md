@@ -16,8 +16,9 @@
   `<type>(<scope>): <subject>` (at most 72 characters, imperative, no trailing
   period), one logical change with its tests, no AI attribution, after
   `speckit validate` is green and `speckit commit check --message` passes.
-  Subagents never commit; `git push` and `git merge` stay with the owner
-  (settings deny them). A decision spanning more than one layer or changing a
+  Subagents never commit or push. The main session runs `git push` only when
+  the owner asks, after the commits it pushes passed `speckit validate`;
+  `git merge` stays with the owner (settings deny it). A decision spanning more than one layer or changing a
   port surface is a MADR 4.0 ADR before the code; an ADR number is never reused.
 - **P-09 Persisted artifacts are en-US (advisory).** Identifiers, comments,
   log and error strings, commit messages, branch names, ADRs and documents.

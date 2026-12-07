@@ -25,7 +25,6 @@
       "Bash(cargo build --release:*)",
       "Bash(cargo build -r:*)",
       "Bash(cargo clippy --release:*)",
-      "Bash(git push:*)",
       "Bash(git merge:*)"
     ]
   },
