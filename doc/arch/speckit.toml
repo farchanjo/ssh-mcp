@@ -1,6 +1,26 @@
 [compliance]
 enabled = true
 
+# The active spec scope is the union of these static globs and the derived
+# feature, `doc/arch/**` and `doc/.specify/**` globs. Only implementation
+# directories are listed; the derived globs are never repeated here.
+[guard]
+mode = "enforce"
+overrideFlag = "--allow-out-of-spec"
+specScopeGlobs = [
+  "src/**",
+  "tests/**",
+  "scripts/**",
+  "docs/**",
+  "Cargo.toml",
+  "Cargo.lock",
+  "README.md",
+  "CHANGELOG.md",
+  "llms.txt",
+  ".github/**",
+]
+
+
 # Use the repository's actual integration branch.
 [workflow]
 integrationBranch = "master"

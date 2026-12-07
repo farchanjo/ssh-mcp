@@ -1092,3 +1092,84 @@ fn loom_chunk_append_evict_snapshot_is_consistent() {
         assert_eq!(history.load().flatten().as_slice(), b"bcc");
     });
 }
+
+// ---------------------------------------------------------------------------
+// 010 FR-005 — single-flight connect slot
+// ---------------------------------------------------------------------------
+
+/// Model of the `ConnectFlightAdapter` slot state machine.
+///
+/// One caller wins the opening CAS; it publishes the outcome and then bumps
+/// the wakeup generation. A follower snapshots the generation *before*
+/// re-checking the cell — the `Notified::enable()` ordering — and observes
+/// an outcome either immediately (already published) or after the
+/// generation moves.
+struct ConnectFlightModel {
+    leader: AtomicUsize,
+    generation: AtomicUsize,
+    outcome: loom::sync::Mutex<Option<u8>>,
+}
+
+impl ConnectFlightModel {
+    fn new() -> Self {
+        Self {
+            leader: AtomicUsize::new(0),
+            generation: AtomicUsize::new(0),
+            outcome: loom::sync::Mutex::new(None),
+        }
+    }
+
+    fn try_lead(&self) -> bool {
+        self.leader
+            .compare_exchange(0, 1, Ordering::AcqRel, Ordering::Acquire)
+            .is_ok()
+    }
+
+    fn publish(&self, session: u8) {
+        *self.outcome.lock().unwrap() = Some(session);
+        self.generation.fetch_add(1, Ordering::Release);
+    }
+
+    fn generation(&self) -> usize {
+        self.generation.load(Ordering::Acquire)
+    }
+
+    fn outcome(&self) -> Option<u8> {
+        *self.outcome.lock().unwrap()
+    }
+}
+
+/// Exactly one caller leads and every follower observes the published
+/// outcome: the snapshot-then-check ordering cannot lose the wakeup.
+#[test]
+fn loom_connect_flight_single_leader() {
+    loom::model(|| {
+        let flight = Arc::new(ConnectFlightModel::new());
+        let mut callers = Vec::new();
+        for caller in 0_u8..3 {
+            let flight = Arc::clone(&flight);
+            callers.push(thread::spawn(move || {
+                if flight.try_lead() {
+                    flight.publish(caller);
+                    true
+                } else {
+                    let seen = flight.generation();
+                    if flight.outcome().is_none() {
+                        while flight.generation() == seen {
+                            thread::yield_now();
+                        }
+                    }
+                    assert!(flight.outcome().is_some(), "a follower missed its wakeup");
+                    false
+                }
+            }));
+        }
+        let leaders = callers
+            .into_iter()
+            .map(|caller| caller.join().unwrap())
+            .filter(|led| *led)
+            .count();
+        assert_eq!(leaders, 1, "exactly one caller must lead");
+        assert!(flight.outcome().is_some());
+    });
+}

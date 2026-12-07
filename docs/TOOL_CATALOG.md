@@ -28,7 +28,7 @@ Exported from a live `tools/list` handshake by `scripts/export_tool_catalog.py`.
 | `ssh_rsync` | Sync a directory tree over SSH (rsync) | 6 | 2336 |
 | `ssh_rsync_cancel` | Cancel an in-flight rsync session | 1 | 875 |
 | `ssh_rsync_stats` | Get rsync session stats | 1 | 1101 |
-| `ssh_run` | Run remote command (one-shot) | 10 | 1901 |
+| `ssh_run` | Run remote command (one-shot) | 10 | 2071 |
 | `ssh_sessions` | List SSH sessions | 2 | 694 |
 | `ssh_shell_close` | Close PTY shell | 1 | 1108 |
 | `ssh_shell_open` | Open PTY shell | 8 | 1501 |
@@ -872,7 +872,7 @@ Cost: O(1) atomic loads — no network I/O.
 
 ### Description
 
-PENALIZED FALLBACK — connect, execute one command, disconnect, all in one call. Pays a full SSH handshake (200-2000 ms) and tears down the session on every call. Use ONLY when you genuinely cannot keep state across calls.
+PENALIZED FALLBACK — connect, execute one command, disconnect, all in one call. A fresh session pays a full SSH handshake (200-2000 ms) and is torn down by default; a reused session pays neither and stays open. Use ONLY when you genuinely cannot keep state across calls.
 
 DO NOT USE WHEN:
 - You will touch the same host more than once. Open a session with ssh_connect (reuse=auto) and reuse it.
@@ -890,12 +890,12 @@ When ssh_run is acceptable:
 - A truly one-shot probe from a context that will never touch this host again (e.g. capability sniffing across many distinct hosts, with N=1 command per host).
 - A test harness asserting end-to-end happy path in a single call.
 
-Cost: 1 SSH handshake (200-2000 ms) + 1 channel + (optional) full session teardown. Multiply this by every call you make. Two ssh_run calls to the same host cost as much as one ssh_connect + two ssh_exec calls.
+Cost: 1 SSH handshake (200-2000 ms) + 1 channel + (optional) full session teardown, run only when this call created the session; a reused session stays open. Multiply this by every call you make. Two ssh_run calls to the same host cost as much as one ssh_connect + two ssh_exec calls.
 
 Workflow (if you must):
 1. ssh_run mints (or with reuse=auto, reuses) a session.
 2. Spawns the command and blocks until completion or `timeout_secs` fires.
-3. With `disconnect_after=true` (default) tears the session down — this is the expensive bit.
+3. With `disconnect_after=true` (default) tears down the session this call created — this is the expensive bit; a reused session stays open.
 
 Status values: COMPLETED, TIMEOUT, FAILED, CANCELLED.
 

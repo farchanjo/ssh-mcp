@@ -86,7 +86,9 @@ use crate::adapters::ssh::internal::status_sink::{
     NoopShellStatusSink, SharedCommandRegistrationSink, SharedCommandStatusSink,
     SharedShellRegistrationSink, SharedShellStatusSink,
 };
-use crate::adapters::ssh::internal::types::{AsyncCommandInfo, AsyncCommandStatus};
+use crate::adapters::ssh::internal::types::{
+    AsyncCommandInfo, AsyncCommandStatus, SshCommandResponse,
+};
 use crate::adapters::subscription::legacy::{ResourceKind, SUBSCRIPTION_REGISTRY};
 use crate::domain::auth::AuthError;
 use crate::domain::command::{CommandEntity, CommandRequest};
@@ -671,6 +673,28 @@ impl Default for RusshAdapter {
     }
 }
 
+/// Map a probe response to the health verdict.
+///
+/// A timed-out probe is [`DomainError::Timeout`] so both probe loops treat
+/// it as unhealthy and run the existing purge path.
+fn health_verdict(
+    session_id: &SessionId,
+    response: &SshCommandResponse,
+) -> Result<(), DomainError> {
+    if response.timed_out {
+        return Err(DomainError::Timeout(format!(
+            "health probe timed out for {session_id}"
+        )));
+    }
+    if response.exit_code != 0 {
+        return Err(DomainError::Transport(format!(
+            "health probe non-zero exit ({}) for {session_id}",
+            response.exit_code
+        )));
+    }
+    Ok(())
+}
+
 impl SshClientPort for RusshAdapter {
     async fn connect(
         &self,
@@ -828,18 +852,7 @@ impl SshClientPort for RusshAdapter {
         let response = execute_ssh_command(&handle, "echo 1", timeout)
             .await
             .map_err(DomainError::Transport)?;
-        if response.timed_out {
-            return Err(DomainError::Timeout(format!(
-                "health probe timed out for {session_id}"
-            )));
-        }
-        if response.exit_code != 0 {
-            return Err(DomainError::Transport(format!(
-                "health probe non-zero exit ({}) for {session_id}",
-                response.exit_code
-            )));
-        }
-        Ok(())
+        health_verdict(session_id, &response)
     }
 
     #[allow(
@@ -1943,6 +1956,48 @@ mod tests {
             .await
             .expect_err("open_shell on missing session must fail");
         assert_eq!(err, DomainError::SessionNotFound(id));
+    }
+
+    #[test]
+    fn health_check_timeout_maps_to_timeout() {
+        let id = SessionId::new("sess-timeout".to_string());
+        let response = super::SshCommandResponse {
+            stdout: String::new(),
+            stderr: String::new(),
+            exit_code: -1,
+            timed_out: true,
+        };
+        let err = super::health_verdict(&id, &response).expect_err("a timeout must be an error");
+        match err {
+            DomainError::Timeout(message) => assert!(message.contains("sess-timeout")),
+            other => panic!("expected Timeout, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn health_verdict_maps_non_zero_exit_to_transport() {
+        let id = SessionId::new("sess-exit".to_string());
+        let response = super::SshCommandResponse {
+            stdout: String::new(),
+            stderr: String::new(),
+            exit_code: 7,
+            timed_out: false,
+        };
+        let err =
+            super::health_verdict(&id, &response).expect_err("a non-zero exit must be an error");
+        assert!(matches!(err, DomainError::Transport(_)));
+    }
+
+    #[test]
+    fn health_verdict_accepts_a_zero_exit() {
+        let id = SessionId::new("sess-ok".to_string());
+        let response = super::SshCommandResponse {
+            stdout: "1\n".to_string(),
+            stderr: String::new(),
+            exit_code: 0,
+            timed_out: false,
+        };
+        assert!(super::health_verdict(&id, &response).is_ok());
     }
 
     #[tokio::test]

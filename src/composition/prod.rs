@@ -39,6 +39,7 @@ use crate::adapters::config::internal::{
     resolve_lane_buffer, resolve_max_subs_per_uri, resolve_max_subs_total, resolve_mux_buffer,
     resolve_peer_gc_interval_s, resolve_resource_read_max_bytes,
 };
+use crate::adapters::connect_flight::ConnectFlightAdapter;
 use crate::adapters::id_generator::uuid::UuidIds;
 use crate::adapters::lifecycle::cascade::CascadeCoordinator;
 use crate::adapters::lifecycle::leak_watcher::{
@@ -165,6 +166,8 @@ type ConcreteRsyncSftp = SftpRsyncTransport<RusshRsyncSftpFs>;
 type ConcreteRsyncSftpFs = RusshRsyncSftpFs;
 /// Production rsync session repository (`DashMap`).
 type ConcreteRsyncRepo = DashMapRsyncRepo;
+/// Production single-flight guard for `reuse=auto` connects.
+type ConcreteConnectFlight = ConnectFlightAdapter;
 
 /// Concrete `UseCases` shape pinned to the production adapters above.
 ///
@@ -190,6 +193,7 @@ pub type ProdUseCases = UseCases<
     ConcreteRsyncSftp,
     ConcreteRsyncSftpFs,
     ConcreteRsyncRepo,
+    ConcreteConnectFlight,
 >;
 
 // ---------------------------------------------------------------------------
@@ -367,12 +371,14 @@ fn build_use_cases_inner() -> (ProdWiring, Arc<MemoryRegistry<RmcpNotifier>>) {
     // (`ssh_disconnect`, `ssh_disconnect_agent`, rsync terminal events).
     // It forwards to the same legacy singleton the adapter paths call.
     let resource_end: Arc<dyn ResourceEndSink> = Arc::new(SubscriptionEndSink);
+    let flight: Arc<ConcreteConnectFlight> = Arc::new(ConcreteConnectFlight::new());
     let connect = Arc::new(ConnectSessionUseCase::new(
         Arc::clone(&ssh),
         Arc::clone(&sessions),
         Arc::clone(&clock),
         Arc::clone(&ids),
         Arc::clone(&config),
+        flight,
     ));
     let disconnect = Arc::new(
         DisconnectSessionUseCase::with_lifecycle(

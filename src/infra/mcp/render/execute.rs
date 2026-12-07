@@ -842,6 +842,42 @@ mod tests {
     }
 
     #[test]
+    fn run_render_and_structured_emit_false_for_reused_session() {
+        let result = GetCommandOutputResult {
+            command_id: CommandId::new("cmd-reuse".to_string()),
+            status: CommandStatus::Completed,
+            stdout: Bytes::new(),
+            stderr: Bytes::new(),
+            exit_code: Some(0),
+            error: None,
+            timed_out: false,
+            last_seq: 0,
+        };
+        let body = super::run_render(&result, "sess-reuse", false);
+        let structured = super::run_structured(&result, "sess-reuse", false);
+        assert!(body.contains("DISCONNECTED: false"), "{body}");
+        assert_eq!(structured["disconnected"], false);
+    }
+
+    #[test]
+    fn run_render_and_structured_emit_true_for_created_session() {
+        let result = GetCommandOutputResult {
+            command_id: CommandId::new("cmd-create".to_string()),
+            status: CommandStatus::Completed,
+            stdout: Bytes::new(),
+            stderr: Bytes::new(),
+            exit_code: Some(0),
+            error: None,
+            timed_out: false,
+            last_seq: 0,
+        };
+        let body = super::run_render(&result, "sess-create", true);
+        let structured = super::run_structured(&result, "sess-create", true);
+        assert!(body.contains("DISCONNECTED: true"), "{body}");
+        assert_eq!(structured["disconnected"], true);
+    }
+
+    #[test]
     fn run_render_promotes_timeout_status_when_timed_out() {
         let result = GetCommandOutputResult {
             command_id: CommandId::new("cmd-t".to_string()),

@@ -58,6 +58,7 @@ use crate::domain::shell::{ShellEntity, ShellTerminal};
 use std::io::ErrorKind as IoErrorKind;
 
 use tokio::net::TcpListener;
+use tokio::sync::Semaphore;
 
 use crate::ports::ssh_client::{CommandHandle, CommandOutcome, ForwardHandle, SshClientPort};
 
@@ -243,7 +244,7 @@ pub struct FakeSshClient {
     inner: Arc<FakeSshClientInner>,
 }
 
-#[derive(Debug, Default)]
+#[derive(Debug)]
 struct FakeSshClientInner {
     /// Scripted `connect` outcomes, popped FIFO.
     connect_queue: Mutex<Vec<ConnectOutcome>>,
@@ -274,6 +275,32 @@ struct FakeSshClientInner {
     shell_open_counter: Mutex<u64>,
     /// Append-only log of every recorded call.
     calls: Mutex<Vec<FakeSshCall>>,
+    /// Optional gate every `connect` acquires a permit from after recording
+    /// the call. Lets a test hold a leader in flight deterministically.
+    connect_gate: Mutex<Option<Arc<Semaphore>>>,
+    /// One permit per `connect` that reached the installed gate. A test
+    /// acquires one permit per expected caller to learn that every caller
+    /// has finished probing and is parked, without a timing wait.
+    connect_entries: Arc<Semaphore>,
+}
+
+impl Default for FakeSshClientInner {
+    fn default() -> Self {
+        Self {
+            connect_queue: Mutex::default(),
+            health_queue: Mutex::default(),
+            disconnect_queue: Mutex::default(),
+            execute_async_queue: Mutex::default(),
+            execute_queue: Mutex::default(),
+            open_shell_queue: Mutex::default(),
+            write_shell_queue: Mutex::default(),
+            close_shell_queue: Mutex::default(),
+            shell_open_counter: Mutex::default(),
+            calls: Mutex::default(),
+            connect_gate: Mutex::default(),
+            connect_entries: Arc::new(Semaphore::new(0)),
+        }
+    }
 }
 
 impl FakeSshClient {
@@ -383,6 +410,41 @@ impl FakeSshClient {
     /// Queue a failed `close_shell` outcome with the supplied domain error.
     pub fn queue_close_shell_error(&self, error: DomainError) {
         Self::push(&self.inner.close_shell_queue, CloseShellOutcome::Err(error));
+    }
+
+    /// Install a gate every `connect` acquires one permit from, after the
+    /// call is recorded. The test releases a parked connect with
+    /// [`Semaphore::add_permits`]; a permit that arrives early persists.
+    pub fn set_connect_gate(&self, gate: Arc<Semaphore>) {
+        if let Ok(mut slot) = self.inner.connect_gate.lock() {
+            *slot = Some(gate);
+        }
+    }
+
+    /// Wait until `count` `connect` calls have reached the installed gate.
+    ///
+    /// Used before releasing the gate so a test never depends on task
+    /// scheduling order. Each call publishes one permit on entry.
+    pub async fn wait_for_connect_entries(&self, count: u32) {
+        let _permits = self.inner.connect_entries.acquire_many(count).await;
+    }
+
+    /// Await one permit of the installed connect gate, if any.
+    ///
+    /// The entry permit is published before parking, and the `MutexGuard`
+    /// is dropped before the await so the fake never holds a lock across a
+    /// suspension point.
+    async fn await_connect_gate(&self) {
+        let gate = self
+            .inner
+            .connect_gate
+            .lock()
+            .ok()
+            .and_then(|guard| guard.clone());
+        if let Some(gate) = gate {
+            self.inner.connect_entries.add_permits(1);
+            let _permit = gate.acquire().await;
+        }
     }
 
     /// Snapshot of every recorded call in invocation order.
@@ -557,6 +619,7 @@ impl SshClientPort for FakeSshClient {
             address: address.clone(),
             username: username.clone(),
         });
+        self.await_connect_gate().await;
         match self.pop_connect_outcome() {
             ConnectOutcome::Ok { retry_attempts } => Ok(SessionEntity {
                 id: session_id,

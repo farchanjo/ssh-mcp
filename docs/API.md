@@ -88,7 +88,7 @@ Connect to an SSH server and store the session.
 | `name` | `string?` | — | Human-readable session label. |
 | `persistent` | `bool?` | `false` | Disable inactivity timeout. |
 | `agent_id` | `string?` | — | Group sessions under an `AGENT_ID` for bulk cleanup via `ssh_disconnect_agent`. |
-| `reuse` | `"suggest" \| "auto" \| "force_new"` | `"suggest"` | Smart reuse policy. `auto` returns the most recent healthy match. `force_new` skips the lookup. `suggest` (default) lists matching sessions and stops so the LLM picks one. |
+| `reuse` | `"suggest" \| "auto" \| "force_new"` | `"suggest"` | Smart reuse policy. `auto` returns the most recent healthy match; concurrent `auto` calls for the same `address` and `username` share one SSH handshake, and a follower returns `REUSED` with the leader's session or the leader's error. `force_new` skips the lookup and never joins a flight. `suggest` (default) lists matching sessions and stops so the LLM picks one. |
 
 **Status values**: `OK`, `REUSED`, `SUGGESTED`, `ERROR`.
 
@@ -148,6 +148,8 @@ HINT: agent 'X' owns N sessions; consider ssh_disconnect_agent to bulk-cleanup
 
 When `agent_id` is set on `ssh_connect`, `reuse=auto` and `reuse=suggest` rank sessions owned by the same agent first.
 
+Concurrent `reuse=auto` calls for one `address` + `username` perform one SSH handshake: the first call is the leader, and every call that arrives while it is in flight becomes a follower that returns `REUSED` with the leader's session, or the leader's error. A leader cancelled mid-flight fails its followers with `connect cancelled`. `reuse=force_new` and `reuse=suggest` never join a flight.
+
 **Errors**: `CONNECTION_FAILED` (handshake or all retries exhausted), `AUTH_FAILED`.
 
 **Wire codes**: `CONNECTION_FAILED`, `AUTH_FAILED`.
@@ -193,7 +195,7 @@ List active SSH sessions with health-check metadata.
 | `agent_id` | `string?` | — | Filter to a single `AGENT_ID`. Omit to list every agent. |
 | `max_items` | `usize?` | `500` | Cap entries (env `SSH_MCP_LIST_MAX_ITEMS`, hard cap `SSH_MCP_LIST_MAX_ITEMS_CAP=10000`). |
 
-The tool runs an `echo 1` health probe against every candidate session and removes any that fail before returning. Each successful probe also fires a `HealthEvent::Healthy` so subscribers of `session://<id>/health` see a fresh tick.
+The tool runs an `echo 1` health probe against every candidate session and removes any that fail before returning. The whole probe is bounded end to end by the 10 s health-probe timeout, including the channel open and the exec request; a timeout counts as a failed probe and the session is purged. Each successful probe also fires a `HealthEvent::Healthy` so subscribers of `session://<id>/health` see a fresh tick.
 
 **Status values**: `OK`.
 
@@ -416,12 +418,12 @@ One-shot orchestration of `ssh_connect` + `ssh_exec(wait=true)` + (optional) `ss
 | `pty` | `bool?` | `false` | Allocate a pseudo-terminal for the command. |
 | `timeout_secs` | `u64?` | `30` | Maximum seconds to wait for the command. Cap `300` (`SshRunTimeoutCap`). |
 | `max_output_bytes` | `usize?` | `16384` | Max bytes returned in stdout/stderr. Cap `1 048 576`. |
-| `disconnect_after` | `bool?` | `true` | Disconnect the session after the command finishes (one-shot mode). Set `false` to keep the session open for follow-up `ssh_exec` calls. |
+| `disconnect_after` | `bool?` | `true` | Disconnect the session after the command finishes (one-shot mode). Applies only when this call created the session; a session reused through `reuse=auto` stays open. Set `false` to keep a created session open for follow-up `ssh_exec` calls. |
 
 Behaviour:
-1. `ssh_run` mints (or reuses) a session via `reuse=auto`, ranking matches by `agent_id` when set.
+1. `ssh_run` mints (or reuses) a session via `reuse=auto`, ranking matches by `agent_id` when set. Concurrent `reuse=auto` calls for one `address` + `username` share one SSH handshake; a follower returns `REUSED` with the leader's session, or the leader's error.
 2. Spawns the command and blocks until completion or `timeout_secs` fires.
-3. With `disconnect_after=true` (default) tears the session down after the command terminates.
+3. With `disconnect_after=true` (default) tears the session down after the command terminates **only when this call created it**. A reused session keeps its shells, commands, transfers and forwards; call `ssh_disconnect` to close it.
 
 **Status values**: `COMPLETED`, `TIMEOUT`, `FAILED`, `CANCELLED`, `ERROR`.
 
@@ -437,7 +439,7 @@ DISCONNECTED: true
 --- stderr [c8d9e0f1] (empty) ---
 ```
 
-`DISCONNECTED:` is `true` when `disconnect_after=true` (default) and the post-execute disconnect succeeded; `false` when the caller opted to keep the session alive. The resolved `SESSION_ID:` is preserved in either case so the caller can reuse it. Terminal — no `NEXT:` line on `COMPLETED`.
+`DISCONNECTED:` is `true` only when this call created the session and the post-execute disconnect succeeded. It is `false` when the caller set `disconnect_after=false` or when the implicit connect returned `REUSED`: a reused session stays open under `disconnect_after=true`, and the caller must run `ssh_disconnect` when it owns that session's lifetime. The resolved `SESSION_ID:` is preserved in either case so the caller can reuse it. When the session stays open (`DISCONNECTED: false`), a `NEXT:` line lists the follow-up calls; `DISCONNECTED: true` is terminal — no `NEXT:` line on `COMPLETED`.
 
 **structured_content shape**: `{ tool: "ssh_run", status, session_id, command_id, disconnected, exit_code?, stdout, stderr, stdout_truncated, stderr_truncated, timed_out, error? }`. Full schema in [LLM_GUIDE.md section K](./LLM_GUIDE.md#k-structured_content-channel-v47). Idempotency: pass `_meta.idempotency_key` to dedup retried `ssh_run` calls (connect + execute + disconnect form one logical operation).
 

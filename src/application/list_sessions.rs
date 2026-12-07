@@ -354,6 +354,24 @@ mod tests {
     // --- Scenario 3 -----------------------------------------------------
 
     #[tokio::test(flavor = "multi_thread")]
+    async fn probe_timeout_lands_in_removed_dead() {
+        let (uc, ssh, repo, _clock) = build_use_case();
+        seed(&repo, entity("silent", 2025, None)).await;
+        ssh.queue_health_fail(DomainError::Timeout("health probe".to_string()));
+        let outcome = uc.execute(empty_request()).await.expect("execute");
+        assert!(outcome.healthy.is_empty());
+        assert_eq!(outcome.removed_dead.len(), 1);
+        assert_eq!(outcome.removed_dead[0].as_str(), "silent");
+        assert!(
+            repo.get(&SessionId::new("silent".to_string()))
+                .await
+                .expect("get")
+                .is_none(),
+            "a timed-out probe must purge the session"
+        );
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
     async fn all_dead_sessions_are_purged_and_returned_in_removed_dead() {
         let (uc, ssh, repo, _clock) = build_use_case();
         seed(&repo, entity("dead-1", 2024, None)).await;

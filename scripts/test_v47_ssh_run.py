@@ -80,6 +80,40 @@ def test_ssh_run_disconnect_after_false_keeps_session(
     call_tool_text(stdio_client, "ssh_disconnect", {"session_id": sid})
 
 
+def test_ssh_run_reused_session_stays_connected(
+    stdio_client: McpClient, ssh_target
+) -> None:
+    """A default ``ssh_run`` that reuses a session must not tear it down.
+
+    The first call keeps its session open; the second call's implicit
+    ``reuse=auto`` connect reuses that session, so ``disconnect_after=true``
+    must leave it alive and report ``DISCONNECTED: false`` on both channels.
+    """
+    _, created, _ = _ssh_run(
+        stdio_client, ssh_target, command="echo CREATE", disconnect_after=False
+    )
+    assert created["status"] == "completed", created
+    assert created.get("disconnected") is False
+    sid = created.get("session_id")
+    assert sid
+
+    text, structured, _ = _ssh_run(stdio_client, ssh_target, command="echo REUSED")
+    parsed = parse_block(text)
+    assert parsed.get("__status") == "COMPLETED", text
+    assert structured.get("disconnected") is False, structured
+    assert "DISCONNECTED: false" in text, text
+    assert "NEXT:" in text, text
+    assert structured.get("session_id") == sid, (structured, sid)
+
+    listed_text = call_tool_text(stdio_client, "ssh_sessions", {"agent_id": "run-test"})
+    listed = parse_block(listed_text)
+    assert listed.get("count", 0) >= 1, listed
+    assert sid in listed_text, listed
+
+    # Cleanup.
+    call_tool_text(stdio_client, "ssh_disconnect", {"session_id": sid})
+
+
 def test_ssh_run_pty_true_returns_completed(
     stdio_client: McpClient, ssh_target
 ) -> None:

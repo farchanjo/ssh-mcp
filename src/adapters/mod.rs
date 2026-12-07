@@ -15,6 +15,7 @@ pub mod auth;
 pub mod capability;
 pub mod clock;
 pub mod config;
+pub mod connect_flight;
 pub mod id_generator;
 pub mod lifecycle;
 pub mod notifier;

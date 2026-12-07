@@ -43,12 +43,13 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use crate::domain::error::DomainError;
-use crate::domain::identity::{Address, Credentials};
+use crate::domain::identity::{Address, ConnectIdentity, Credentials};
 use crate::domain::ids::{AgentId, SessionId};
 use crate::domain::policy::ReusePolicy;
 use crate::domain::session::SessionEntity;
 use crate::ports::clock::ClockPort;
 use crate::ports::config::ConfigPort;
+use crate::ports::connect_flight::{ConnectFlightPort, FlightBegin, FlightLeader};
 use crate::ports::id_generator::IdGeneratorPort;
 use crate::ports::session_repo::SessionRepository;
 use crate::ports::ssh_client::SshClientPort;
@@ -144,28 +145,31 @@ pub enum ConnectOutcome {
 /// composition root pins concrete adapter types per binary; tests inject
 /// fakes via [`crate::adapters`].
 #[derive(Debug)]
-pub struct ConnectSessionUseCase<S, R, C, I, Cfg>
+pub struct ConnectSessionUseCase<S, R, C, I, Cfg, F>
 where
     S: SshClientPort + Send + Sync,
     R: SessionRepository + Send + Sync,
     C: ClockPort + Send + Sync,
     I: IdGeneratorPort + Send + Sync,
     Cfg: ConfigPort + Send + Sync,
+    F: ConnectFlightPort + Send + Sync,
 {
     ssh: Arc<S>,
     sessions: Arc<R>,
     clock: Arc<C>,
     ids: Arc<I>,
     config: Arc<Cfg>,
+    flight: Arc<F>,
 }
 
-impl<S, R, C, I, Cfg> ConnectSessionUseCase<S, R, C, I, Cfg>
+impl<S, R, C, I, Cfg, F> ConnectSessionUseCase<S, R, C, I, Cfg, F>
 where
     S: SshClientPort + Send + Sync,
     R: SessionRepository + Send + Sync,
     C: ClockPort + Send + Sync,
     I: IdGeneratorPort + Send + Sync,
     Cfg: ConfigPort + Send + Sync,
+    F: ConnectFlightPort + Send + Sync,
 {
     /// Wire the use case from already-shared adapter handles.
     #[must_use]
@@ -175,6 +179,7 @@ where
         clock: Arc<C>,
         ids: Arc<I>,
         config: Arc<Cfg>,
+        flight: Arc<F>,
     ) -> Self {
         Self {
             ssh,
@@ -182,6 +187,7 @@ where
             clock,
             ids,
             config,
+            flight,
         }
     }
 
@@ -203,6 +209,9 @@ where
                 inactivity_timeout,
             });
         }
+        if req.reuse == ReusePolicy::Auto {
+            return self.execute_auto_flight(req, inactivity_timeout).await;
+        }
         let probed = self.probe_for_policy(&req).await?;
         if let Some(short_circuit) =
             decide_reuse(&probed, req.reuse, req.persistent, inactivity_timeout)
@@ -211,6 +220,61 @@ where
         }
         self.create_new_connection(req, probed.replaced, inactivity_timeout)
             .await
+    }
+
+    /// Single-flight entry for [`ReusePolicy::Auto`]. The first caller for
+    /// an identity leads the probe-and-connect; concurrent callers wait for
+    /// its outcome and render it as a reuse.
+    async fn execute_auto_flight(
+        &self,
+        req: ConnectRequest,
+        inactivity_timeout: Duration,
+    ) -> Result<ConnectOutcome, DomainError> {
+        let identity = ConnectIdentity::new(req.address.clone(), req.username.clone());
+        match self.flight.begin(identity).await {
+            FlightBegin::Leader(leader) => {
+                self.run_flight_leader(req, &leader, inactivity_timeout)
+                    .await
+            }
+            FlightBegin::Follower(outcome) => outcome.map(|session| ConnectOutcome::Reused {
+                session,
+                persistent: req.persistent,
+                inactivity_timeout,
+            }),
+        }
+    }
+
+    /// Leader half of [`Self::execute_auto_flight`]: probe, decide, connect
+    /// and publish exactly one outcome to the followers.
+    async fn run_flight_leader(
+        &self,
+        req: ConnectRequest,
+        leader: &FlightLeader,
+        inactivity_timeout: Duration,
+    ) -> Result<ConnectOutcome, DomainError> {
+        let probed = match self.probe_for_policy(&req).await {
+            Ok(probed) => probed,
+            Err(err) => {
+                leader.fail(&err);
+                return Err(err);
+            }
+        };
+        if let Some(outcome) = decide_reuse(&probed, req.reuse, req.persistent, inactivity_timeout)
+        {
+            if let ConnectOutcome::Reused { session, .. } = &outcome {
+                leader.succeed(session);
+            }
+            return Ok(outcome);
+        }
+        let result = self
+            .create_new_connection(req, probed.replaced, inactivity_timeout)
+            .await;
+        match &result {
+            Ok(ConnectOutcome::Connected { session, .. }) => leader.succeed(session),
+            Ok(ConnectOutcome::Reused { .. } | ConnectOutcome::Suggested { .. }) => {}
+            Err(err) => leader.fail(err),
+        }
+        result
     }
 
     /// Identity probing dispatcher. Skipped entirely for
@@ -443,11 +507,12 @@ mod tests {
     use super::{ConnectOutcome, ConnectRequest, ConnectSessionUseCase};
     use crate::adapters::clock::fake::FakeClock;
     use crate::adapters::config::memory::MapConfig;
+    use crate::adapters::connect_flight::ConnectFlightAdapter;
     use crate::adapters::id_generator::deterministic::SequentialIds;
     use crate::adapters::repo::dashmap::session::DashMapSessionRepo;
     use crate::adapters::ssh::fake::{FakeSshCall, FakeSshClient};
     use crate::domain::error::DomainError;
-    use crate::domain::identity::{Address, Credentials};
+    use crate::domain::identity::{Address, ConnectIdentity, Credentials};
     use crate::domain::ids::{AgentId, SessionId};
     use crate::domain::policy::ReusePolicy;
     use crate::domain::session::SessionEntity;
@@ -455,6 +520,7 @@ mod tests {
     use chrono::{TimeZone, Utc};
     use std::sync::Arc;
     use std::time::Duration;
+    use tokio::sync::Semaphore;
 
     type UseCaseUnderTest = ConnectSessionUseCase<
         FakeSshClient,
@@ -462,6 +528,7 @@ mod tests {
         FakeClock,
         SequentialIds,
         MapConfig,
+        ConnectFlightAdapter,
     >;
 
     fn build_use_case() -> (
@@ -469,6 +536,7 @@ mod tests {
         Arc<FakeSshClient>,
         Arc<DashMapSessionRepo>,
         Arc<FakeClock>,
+        Arc<ConnectFlightAdapter>,
     ) {
         let ssh = Arc::new(FakeSshClient::new());
         let sessions = Arc::new(DashMapSessionRepo::new());
@@ -476,14 +544,37 @@ mod tests {
         let clock = Arc::new(FakeClock::new(1_777_982_400_000_u64));
         let ids = Arc::new(SequentialIds::default());
         let config = Arc::new(MapConfig::default_v3());
+        let flight = Arc::new(ConnectFlightAdapter::new());
         let uc = ConnectSessionUseCase::new(
             Arc::clone(&ssh),
             Arc::clone(&sessions),
             Arc::clone(&clock),
             Arc::clone(&ids),
             Arc::clone(&config),
+            Arc::clone(&flight),
         );
-        (uc, ssh, sessions, clock)
+        (uc, ssh, sessions, clock, flight)
+    }
+
+    /// Identity the sample request resolves to, for waiter assertions.
+    fn sample_identity() -> ConnectIdentity {
+        ConnectIdentity::new(sample_address(), "alice".to_string())
+    }
+
+    /// Park every fake `connect` on `gate` so an in-flight leader can be
+    /// observed deterministically. The caller adds one permit per expected
+    /// connect.
+    fn install_connect_gate(ssh: &FakeSshClient) -> Arc<Semaphore> {
+        let gate = Arc::new(Semaphore::new(0));
+        ssh.set_connect_gate(Arc::clone(&gate));
+        gate
+    }
+
+    /// Wait until the flight adapter has `count` registered followers.
+    async fn wait_for_waiters(flight: &ConnectFlightAdapter, count: usize) {
+        while flight.waiter_count(&sample_identity()) < count {
+            tokio::task::yield_now().await;
+        }
     }
 
     fn sample_address() -> Address {
@@ -559,7 +650,7 @@ mod tests {
 
     #[tokio::test(flavor = "multi_thread")]
     async fn fresh_connect_no_existing_no_explicit_yields_connected_replaced_zero() {
-        let (uc, ssh, repo, _clock) = build_use_case();
+        let (uc, ssh, repo, _clock, _flight) = build_use_case();
         let outcome = uc.execute(base_request()).await.expect("connect");
         match outcome {
             ConnectOutcome::Connected {
@@ -587,7 +678,7 @@ mod tests {
 
     #[tokio::test(flavor = "multi_thread")]
     async fn explicit_session_id_when_healthy_returns_reused() {
-        let (uc, ssh, _repo, _clock) = build_use_case();
+        let (uc, ssh, _repo, _clock, _flight) = build_use_case();
         let seeded = seed_existing(&_repo, "explicit-1", 2025);
         ssh.queue_health_ok();
         let mut req = base_request();
@@ -611,7 +702,7 @@ mod tests {
 
     #[tokio::test(flavor = "multi_thread")]
     async fn explicit_session_id_when_dead_falls_through_to_fresh_connect() {
-        let (uc, ssh, repo, _clock) = build_use_case();
+        let (uc, ssh, repo, _clock, _flight) = build_use_case();
         let seeded = seed_existing(&repo, "explicit-dead", 2025);
         // Explicit health probe fails.
         ssh.queue_health_fail(DomainError::Transport("dead".to_string()));
@@ -666,7 +757,7 @@ mod tests {
 
     #[tokio::test(flavor = "multi_thread")]
     async fn identity_match_with_auto_and_healthy_yields_reused() {
-        let (uc, ssh, repo, _clock) = build_use_case();
+        let (uc, ssh, repo, _clock, _flight) = build_use_case();
         let seeded = seed_existing(&repo, "match-1", 2025);
         ssh.queue_health_ok();
         let mut req = base_request();
@@ -692,7 +783,7 @@ mod tests {
 
     #[tokio::test(flavor = "multi_thread")]
     async fn identity_match_with_suggest_yields_suggested_with_matches() {
-        let (uc, ssh, repo, _clock) = build_use_case();
+        let (uc, ssh, repo, _clock, _flight) = build_use_case();
         let _ = seed_existing(&repo, "match-1", 2025);
         let _ = seed_existing(&repo, "match-2", 2024);
         ssh.queue_health_ok();
@@ -713,7 +804,7 @@ mod tests {
 
     #[tokio::test(flavor = "multi_thread")]
     async fn identity_match_with_force_new_skips_lookup_and_connects() {
-        let (uc, ssh, repo, _clock) = build_use_case();
+        let (uc, ssh, repo, _clock, _flight) = build_use_case();
         let seeded = seed_existing(&repo, "untouched", 2025);
         let mut req = base_request();
         req.reuse = ReusePolicy::ForceNew;
@@ -746,7 +837,7 @@ mod tests {
 
     #[tokio::test(flavor = "multi_thread")]
     async fn identity_match_unhealthy_is_purged_and_counted_as_replaced() {
-        let (uc, ssh, repo, _clock) = build_use_case();
+        let (uc, ssh, repo, _clock, _flight) = build_use_case();
         let seeded = seed_existing(&repo, "dying-match", 2025);
         // Identity probe fails -> session disconnected and purged.
         ssh.queue_health_fail(DomainError::Transport("kaput".to_string()));
@@ -773,7 +864,7 @@ mod tests {
 
     #[tokio::test(flavor = "multi_thread")]
     async fn multiple_identity_matches_with_auto_reuses_most_recent_healthy() {
-        let (uc, ssh, repo, _clock) = build_use_case();
+        let (uc, ssh, repo, _clock, _flight) = build_use_case();
         let _ = seed_existing(&repo, "old", 2024);
         let _ = seed_existing(&repo, "newer", 2025);
         // Both healthy.
@@ -798,7 +889,7 @@ mod tests {
 
     #[tokio::test(flavor = "multi_thread")]
     async fn connect_failure_propagates_as_connect_failed_domain_error() {
-        let (uc, ssh, repo, _clock) = build_use_case();
+        let (uc, ssh, repo, _clock, _flight) = build_use_case();
         ssh.queue_connect_error(DomainError::ConnectFailed("refused".to_string()));
         let err = uc
             .execute(base_request())
@@ -813,7 +904,7 @@ mod tests {
 
     #[tokio::test(flavor = "multi_thread")]
     async fn persistent_flag_propagates_to_the_session_entity() {
-        let (uc, _ssh, repo, _clock) = build_use_case();
+        let (uc, _ssh, repo, _clock, _flight) = build_use_case();
         let mut req = base_request();
         req.persistent = true;
         req.name = Some("persistent-backend".to_string());
@@ -833,7 +924,7 @@ mod tests {
 
     #[tokio::test(flavor = "multi_thread")]
     async fn agent_id_propagates_to_entity_and_secondary_index() {
-        let (uc, _ssh, repo, _clock) = build_use_case();
+        let (uc, _ssh, repo, _clock, _flight) = build_use_case();
         let agent = AgentId::new("host-instance-42".to_string());
         let mut req = base_request();
         req.agent_id = Some(agent.clone());
@@ -857,7 +948,7 @@ mod tests {
         // Without ranking, Auto would pick the newer (other-agent) session.
         // With ranking, Auto must pick the older session that belongs to
         // the requester agent.
-        let (uc, ssh, repo, _clock) = build_use_case();
+        let (uc, ssh, repo, _clock, _flight) = build_use_case();
         let mine = AgentId::new("agent-mine".to_string());
         let theirs = AgentId::new("agent-theirs".to_string());
         let _ = seed_existing_with_agent(&repo, "mine-old", 2024, Some(&mine));
@@ -885,7 +976,7 @@ mod tests {
     async fn auto_reuse_falls_back_to_newest_when_no_agent_match() {
         // Both healthy matches belong to other agents — ranking must leave
         // the newest-first ordering intact.
-        let (uc, ssh, repo, _clock) = build_use_case();
+        let (uc, ssh, repo, _clock, _flight) = build_use_case();
         let mine = AgentId::new("agent-mine".to_string());
         let other = AgentId::new("agent-other".to_string());
         let _ = seed_existing_with_agent(&repo, "other-old", 2024, Some(&other));
@@ -911,7 +1002,7 @@ mod tests {
     #[tokio::test(flavor = "multi_thread")]
     async fn suggest_orders_owned_sessions_first() {
         // Suggest must list owned sessions ahead of foreign ones.
-        let (uc, ssh, repo, _clock) = build_use_case();
+        let (uc, ssh, repo, _clock, _flight) = build_use_case();
         let mine = AgentId::new("agent-mine".to_string());
         let other = AgentId::new("agent-other".to_string());
         let _ = seed_existing_with_agent(&repo, "other-newer", 2025, Some(&other));
@@ -1030,5 +1121,247 @@ mod tests {
             vec!["a", "b"],
             "no-op ranking must preserve incoming order"
         );
+    }
+
+    // --- 010 FR-001..FR-004, FR-009: single-flight auto connects ---------
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn concurrent_auto_connects_share_one_handshake() {
+        let (uc, ssh, repo, _clock, flight) = build_use_case();
+        let uc = Arc::new(uc);
+        let gate = install_connect_gate(&ssh);
+        let mut req = base_request();
+        req.reuse = ReusePolicy::Auto;
+
+        let leader_uc = Arc::clone(&uc);
+        let leader_req = req.clone();
+        let leader = tokio::spawn(async move { leader_uc.execute(leader_req).await });
+        ssh.wait_for_connect_entries(1).await;
+
+        let follower_uc = Arc::clone(&uc);
+        let follower_req = req;
+        let follower = tokio::spawn(async move { follower_uc.execute(follower_req).await });
+        wait_for_waiters(&flight, 1).await;
+        gate.add_permits(1);
+
+        let leader_outcome = leader
+            .await
+            .expect("leader task joined")
+            .expect("leader connects");
+        let follower_outcome = follower
+            .await
+            .expect("follower task joined")
+            .expect("follower reuses");
+        let leader_id = match leader_outcome {
+            ConnectOutcome::Connected { session, .. } => session.id,
+            other => panic!("leader must connect: {other:?}"),
+        };
+        match follower_outcome {
+            ConnectOutcome::Reused { session, .. } => assert_eq!(session.id, leader_id),
+            other => panic!("follower must reuse: {other:?}"),
+        }
+        let connects = ssh
+            .calls()
+            .iter()
+            .filter(|call| matches!(call, FakeSshCall::Connect { .. }))
+            .count();
+        assert_eq!(connects, 1, "one handshake per identity");
+        assert_eq!(repo.list().await.expect("list").len(), 1);
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn auto_connect_during_a_flight_never_probes() {
+        let (uc, ssh, _repo, _clock, flight) = build_use_case();
+        let uc = Arc::new(uc);
+        let gate = install_connect_gate(&ssh);
+        let mut req = base_request();
+        req.reuse = ReusePolicy::Auto;
+
+        let leader_uc = Arc::clone(&uc);
+        let leader_req = req.clone();
+        let leader = tokio::spawn(async move { leader_uc.execute(leader_req).await });
+        ssh.wait_for_connect_entries(1).await;
+
+        let follower_uc = Arc::clone(&uc);
+        let follower = tokio::spawn(async move { follower_uc.execute(req).await });
+        wait_for_waiters(&flight, 1).await;
+        gate.add_permits(1);
+        let _ = leader.await.expect("leader task joined");
+        let _ = follower.await.expect("follower task joined");
+
+        let probes = ssh
+            .calls()
+            .iter()
+            .filter(|call| matches!(call, FakeSshCall::HealthCheck { .. }))
+            .count();
+        assert_eq!(probes, 0, "the follower must not probe");
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn follower_returns_reused_with_the_leader_session() {
+        let (uc, ssh, repo, _clock, flight) = build_use_case();
+        let uc = Arc::new(uc);
+        let gate = install_connect_gate(&ssh);
+        let mut leader_req = base_request();
+        leader_req.reuse = ReusePolicy::Auto;
+        let mut follower_req = leader_req.clone();
+        follower_req.persistent = true;
+
+        let leader_uc = Arc::clone(&uc);
+        let leader = tokio::spawn(async move { leader_uc.execute(leader_req).await });
+        ssh.wait_for_connect_entries(1).await;
+        let follower_uc = Arc::clone(&uc);
+        let follower = tokio::spawn(async move { follower_uc.execute(follower_req).await });
+        wait_for_waiters(&flight, 1).await;
+        gate.add_permits(1);
+
+        let leader_outcome = leader.await.expect("leader task joined").expect("connect");
+        let leader_id = match leader_outcome {
+            ConnectOutcome::Connected { session, .. } => session.id,
+            other => panic!("leader must connect: {other:?}"),
+        };
+        match follower
+            .await
+            .expect("follower task joined")
+            .expect("reuse")
+        {
+            ConnectOutcome::Reused {
+                session,
+                persistent,
+                ..
+            } => {
+                assert_eq!(session.id, leader_id);
+                assert!(persistent, "the follower renders its own persistent flag");
+            }
+            other => panic!("follower must reuse: {other:?}"),
+        }
+        assert_eq!(repo.list().await.expect("list").len(), 1);
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn leader_failure_reaches_every_follower() {
+        let (uc, ssh, repo, _clock, flight) = build_use_case();
+        let uc = Arc::new(uc);
+        let gate = install_connect_gate(&ssh);
+        ssh.queue_connect_error(DomainError::ConnectFailed("refused".to_string()));
+        let mut req = base_request();
+        req.reuse = ReusePolicy::Auto;
+
+        let leader_uc = Arc::clone(&uc);
+        let leader_req = req.clone();
+        let leader = tokio::spawn(async move { leader_uc.execute(leader_req).await });
+        ssh.wait_for_connect_entries(1).await;
+        let follower_uc = Arc::clone(&uc);
+        let follower = tokio::spawn(async move { follower_uc.execute(req).await });
+        wait_for_waiters(&flight, 1).await;
+        gate.add_permits(1);
+
+        for joined in [leader.await, follower.await] {
+            let err = joined
+                .expect("task joined")
+                .expect_err("the leader error reaches the follower");
+            assert_eq!(err, DomainError::ConnectFailed("refused".to_string()));
+        }
+        assert!(repo.list().await.expect("list").is_empty());
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn a_later_connect_after_a_failed_flight_connects_normally() {
+        let (uc, ssh, repo, _clock, _flight) = build_use_case();
+        let gate = install_connect_gate(&ssh);
+        ssh.queue_connect_error(DomainError::ConnectFailed("refused".to_string()));
+        let mut req = base_request();
+        req.reuse = ReusePolicy::Auto;
+
+        gate.add_permits(1);
+        let first = uc.execute(req.clone()).await;
+        assert!(first.is_err(), "the first flight fails");
+        assert!(repo.list().await.expect("list").is_empty());
+
+        gate.add_permits(1);
+        let second = uc.execute(req).await.expect("the retry connects");
+        assert!(matches!(second, ConnectOutcome::Connected { .. }));
+        let connects = ssh
+            .calls()
+            .iter()
+            .filter(|call| matches!(call, FakeSshCall::Connect { .. }))
+            .count();
+        assert_eq!(connects, 2, "the retry is a fresh handshake");
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn force_new_concurrent_calls_create_two_sessions() {
+        let (uc, ssh, repo, _clock, _flight) = build_use_case();
+        let uc = Arc::new(uc);
+        let gate = install_connect_gate(&ssh);
+        let mut req = base_request();
+        req.reuse = ReusePolicy::ForceNew;
+
+        let first_uc = Arc::clone(&uc);
+        let first_req = req.clone();
+        let first = tokio::spawn(async move { first_uc.execute(first_req).await });
+        let second_uc = Arc::clone(&uc);
+        let second_req = req;
+        let second = tokio::spawn(async move { second_uc.execute(second_req).await });
+        ssh.wait_for_connect_entries(2).await;
+        gate.add_permits(2);
+
+        let first_id = match first.await.expect("task joined").expect("connect") {
+            ConnectOutcome::Connected { session, .. } => session.id,
+            other => panic!("force_new must connect: {other:?}"),
+        };
+        let second_id = match second.await.expect("task joined").expect("connect") {
+            ConnectOutcome::Connected { session, .. } => session.id,
+            other => panic!("force_new must connect: {other:?}"),
+        };
+        assert_ne!(first_id, second_id);
+        assert_eq!(repo.list().await.expect("list").len(), 2);
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn suggest_concurrent_calls_do_not_join_a_flight() {
+        let (uc, ssh, repo, _clock, _flight) = build_use_case();
+        let uc = Arc::new(uc);
+        let gate = install_connect_gate(&ssh);
+        let req = base_request();
+
+        let first_uc = Arc::clone(&uc);
+        let first_req = req.clone();
+        let first = tokio::spawn(async move { first_uc.execute(first_req).await });
+        let second_uc = Arc::clone(&uc);
+        let second = tokio::spawn(async move { second_uc.execute(req).await });
+        ssh.wait_for_connect_entries(2).await;
+        gate.add_permits(2);
+
+        assert!(matches!(
+            first.await.expect("task joined").expect("connect"),
+            ConnectOutcome::Connected { .. }
+        ));
+        assert!(matches!(
+            second.await.expect("task joined").expect("connect"),
+            ConnectOutcome::Connected { .. }
+        ));
+        assert_eq!(repo.list().await.expect("list").len(), 2);
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn probe_timeout_purges_the_session() {
+        let (uc, ssh, repo, _clock, _flight) = build_use_case();
+        let seeded = seed_existing(&repo, "timing-out", 2025);
+        ssh.queue_health_fail(DomainError::Timeout("probe".to_string()));
+        let mut req = base_request();
+        req.reuse = ReusePolicy::Auto;
+
+        let outcome = uc.execute(req).await.expect("connect after purge");
+        match outcome {
+            ConnectOutcome::Connected {
+                session, replaced, ..
+            } => {
+                assert_eq!(replaced, 1);
+                assert_ne!(session.id, seeded.id);
+            }
+            other => panic!("unexpected outcome: {other:?}"),
+        }
+        assert!(repo.get(&seeded.id).await.expect("get").is_none());
     }
 }

@@ -20,6 +20,7 @@ pub mod channel_mux;
 pub mod clock;
 pub mod command_repo;
 pub mod config;
+pub mod connect_flight;
 pub mod forward_repo;
 pub mod id_generator;
 pub mod lifecycle_policy;

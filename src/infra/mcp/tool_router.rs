@@ -118,6 +118,7 @@ use crate::ports::auth_strategy::AuthStrategyPort;
 use crate::ports::clock::ClockPort;
 use crate::ports::command_repo::CommandRepository;
 use crate::ports::config::ConfigPort;
+use crate::ports::connect_flight::ConnectFlightPort;
 use crate::ports::forward_repo::ForwardRepository;
 use crate::ports::id_generator::IdGeneratorPort;
 use crate::ports::notifier::{NotifierPort, PeerHandle};
@@ -1515,8 +1516,10 @@ fn run_daemon_stats(use_case: &DaemonStatsUseCase) -> CallToolResult {
 // gated tool cannot live inside this shared block.
 
 #[tool_router]
-impl<S, F, SR, CR, ShR, TR, FR, N, AS, OS, SubR, C, Cfg, Idg, W, Sf, Sfs, Rs>
-    McpSshServer<UseCases<S, F, SR, CR, ShR, TR, FR, N, AS, OS, SubR, C, Cfg, Idg, W, Sf, Sfs, Rs>>
+impl<S, F, SR, CR, ShR, TR, FR, N, AS, OS, SubR, C, Cfg, Idg, W, Sf, Sfs, Rs, CF>
+    McpSshServer<
+        UseCases<S, F, SR, CR, ShR, TR, FR, N, AS, OS, SubR, C, Cfg, Idg, W, Sf, Sfs, Rs, CF>,
+    >
 where
     S: SshClientPort + Send + Sync + 'static,
     F: SftpClientPort + Send + Sync + 'static,
@@ -1536,6 +1539,7 @@ where
     Sf: RsyncTransportPort + Send + Sync + 'static,
     Sfs: RsyncSftpFsPort + Send + Sync + 'static,
     Rs: RsyncRepository + Send + Sync + 'static,
+    CF: ConnectFlightPort + Send + Sync + 'static,
 {
     /// Build an [`McpSshServer`] with the provided container, peer
     /// table, and shared idempotency cache.
@@ -1546,7 +1550,7 @@ where
     )]
     pub fn new(
         use_cases: Arc<
-            UseCases<S, F, SR, CR, ShR, TR, FR, N, AS, OS, SubR, C, Cfg, Idg, W, Sf, Sfs, Rs>,
+            UseCases<S, F, SR, CR, ShR, TR, FR, N, AS, OS, SubR, C, Cfg, Idg, W, Sf, Sfs, Rs, CF>,
         >,
         peer_table: Arc<PeerTable>,
         idempotency: Arc<IdempotencyCache>,
@@ -2292,7 +2296,7 @@ where
             destructive_hint = true,
             idempotent_hint = false
         ),
-        description = "PENALIZED FALLBACK — connect, execute one command, disconnect, all in one call. Pays a full SSH handshake (200-2000 ms) and tears down the session on every call. Use ONLY when you genuinely cannot keep state across calls.\n\nDO NOT USE WHEN:\n- You will touch the same host more than once. Open a session with ssh_connect (reuse=auto) and reuse it.\n- You expect any follow-up: tail logs, retry, run a sibling command, open a shell. Re-handshaking throws away cwd, env, agent forwarding, multiplexed channels, and any subscription you might want next.\n- The command emits more than a few KiB of output. Stream via ssh_exec + sub_open `command://<id>/output` instead.\n\nPreferred path (use this 95 %% of the time):\n1. ssh_connect address username [agent_id] reuse=auto  -> SESSION_ID\n2. ssh_exec SESSION_ID command  -> COMMAND_ID\n3. sub_open uri=command://<COMMAND_ID>/output  -> stream stdout/stderr\n4. sub_close sub_id=...  (or release_when_no_subs=true on step 2)\n5. Keep SESSION_ID for the next call. ssh_disconnect only at the end of the workload.\n\nWhen ssh_run is acceptable:\n- A truly one-shot probe from a context that will never touch this host again (e.g. capability sniffing across many distinct hosts, with N=1 command per host).\n- A test harness asserting end-to-end happy path in a single call.\n\nCost: 1 SSH handshake (200-2000 ms) + 1 channel + (optional) full session teardown. Multiply this by every call you make. Two ssh_run calls to the same host cost as much as one ssh_connect + two ssh_exec calls.\n\nWorkflow (if you must):\n1. ssh_run mints (or with reuse=auto, reuses) a session.\n2. Spawns the command and blocks until completion or `timeout_secs` fires.\n3. With `disconnect_after=true` (default) tears the session down — this is the expensive bit.\n\nStatus values: COMPLETED, TIMEOUT, FAILED, CANCELLED.\n\nErrors: CONNECTION_FAILED, AUTH_FAILED, MAX_COMMANDS_EXCEEDED, TRANSPORT_ERROR.",
+        description = "PENALIZED FALLBACK — connect, execute one command, disconnect, all in one call. A fresh session pays a full SSH handshake (200-2000 ms) and is torn down by default; a reused session pays neither and stays open. Use ONLY when you genuinely cannot keep state across calls.\n\nDO NOT USE WHEN:\n- You will touch the same host more than once. Open a session with ssh_connect (reuse=auto) and reuse it.\n- You expect any follow-up: tail logs, retry, run a sibling command, open a shell. Re-handshaking throws away cwd, env, agent forwarding, multiplexed channels, and any subscription you might want next.\n- The command emits more than a few KiB of output. Stream via ssh_exec + sub_open `command://<id>/output` instead.\n\nPreferred path (use this 95 %% of the time):\n1. ssh_connect address username [agent_id] reuse=auto  -> SESSION_ID\n2. ssh_exec SESSION_ID command  -> COMMAND_ID\n3. sub_open uri=command://<COMMAND_ID>/output  -> stream stdout/stderr\n4. sub_close sub_id=...  (or release_when_no_subs=true on step 2)\n5. Keep SESSION_ID for the next call. ssh_disconnect only at the end of the workload.\n\nWhen ssh_run is acceptable:\n- A truly one-shot probe from a context that will never touch this host again (e.g. capability sniffing across many distinct hosts, with N=1 command per host).\n- A test harness asserting end-to-end happy path in a single call.\n\nCost: 1 SSH handshake (200-2000 ms) + 1 channel + (optional) full session teardown, run only when this call created the session; a reused session stays open. Multiply this by every call you make. Two ssh_run calls to the same host cost as much as one ssh_connect + two ssh_exec calls.\n\nWorkflow (if you must):\n1. ssh_run mints (or with reuse=auto, reuses) a session.\n2. Spawns the command and blocks until completion or `timeout_secs` fires.\n3. With `disconnect_after=true` (default) tears down the session this call created — this is the expensive bit; a reused session stays open.\n\nStatus values: COMPLETED, TIMEOUT, FAILED, CANCELLED.\n\nErrors: CONNECTION_FAILED, AUTH_FAILED, MAX_COMMANDS_EXCEEDED, TRANSPORT_ERROR.",
         output_schema = schema_for_type::<SshRunResult>()
     )]
     async fn ssh_run(
@@ -2761,8 +2765,10 @@ where
 
 #[cfg(feature = "port_forward")]
 #[tool_router(router = forward_router)]
-impl<S, F, SR, CR, ShR, TR, FR, N, AS, OS, SubR, C, Cfg, Idg, W, Sf, Sfs, Rs>
-    McpSshServer<UseCases<S, F, SR, CR, ShR, TR, FR, N, AS, OS, SubR, C, Cfg, Idg, W, Sf, Sfs, Rs>>
+impl<S, F, SR, CR, ShR, TR, FR, N, AS, OS, SubR, C, Cfg, Idg, W, Sf, Sfs, Rs, CF>
+    McpSshServer<
+        UseCases<S, F, SR, CR, ShR, TR, FR, N, AS, OS, SubR, C, Cfg, Idg, W, Sf, Sfs, Rs, CF>,
+    >
 where
     S: SshClientPort + Send + Sync + 'static,
     F: SftpClientPort + Send + Sync + 'static,
@@ -2782,6 +2788,7 @@ where
     Sf: RsyncTransportPort + Send + Sync + 'static,
     Sfs: RsyncSftpFsPort + Send + Sync + 'static,
     Rs: RsyncRepository + Send + Sync + 'static,
+    CF: ConnectFlightPort + Send + Sync + 'static,
 {
     // ---------- Forward domain --------------------------------------
 
@@ -2835,8 +2842,10 @@ where
 // Combined tool router — base router plus the optional `ssh_forward` route
 // ---------------------------------------------------------------------------
 
-impl<S, F, SR, CR, ShR, TR, FR, N, AS, OS, SubR, C, Cfg, Idg, W, Sf, Sfs, Rs>
-    McpSshServer<UseCases<S, F, SR, CR, ShR, TR, FR, N, AS, OS, SubR, C, Cfg, Idg, W, Sf, Sfs, Rs>>
+impl<S, F, SR, CR, ShR, TR, FR, N, AS, OS, SubR, C, Cfg, Idg, W, Sf, Sfs, Rs, CF>
+    McpSshServer<
+        UseCases<S, F, SR, CR, ShR, TR, FR, N, AS, OS, SubR, C, Cfg, Idg, W, Sf, Sfs, Rs, CF>,
+    >
 where
     S: SshClientPort + Send + Sync + 'static,
     F: SftpClientPort + Send + Sync + 'static,
@@ -2856,6 +2865,7 @@ where
     Sf: RsyncTransportPort + Send + Sync + 'static,
     Sfs: RsyncSftpFsPort + Send + Sync + 'static,
     Rs: RsyncRepository + Send + Sync + 'static,
+    CF: ConnectFlightPort + Send + Sync + 'static,
 {
     /// Compose the always-on base [`ToolRouter`] with the feature-gated
     /// `ssh_forward` router. With `port_forward` disabled this is exactly the
@@ -3252,8 +3262,8 @@ mod serial_tool_helpers {
 /// Drive the connect-session use case from the rmcp `SshConnectArgs`.
 /// Pulled out as a free function so both feature flavours of the
 /// `#[tool_router]` impl can call it without duplicating the body.
-async fn run_connect<S, R, C, I, Cfg>(
-    use_case: &ConnectSessionUseCase<S, R, C, I, Cfg>,
+async fn run_connect<S, R, C, I, Cfg, CF>(
+    use_case: &ConnectSessionUseCase<S, R, C, I, Cfg, CF>,
     args: SshConnectArgs,
 ) -> Result<CallToolResult, McpError>
 where
@@ -3262,6 +3272,7 @@ where
     C: ClockPort + Send + Sync,
     I: IdGeneratorPort + Send + Sync,
     Cfg: ConfigPort + Send + Sync,
+    CF: ConnectFlightPort + Send + Sync,
 {
     let req = match build_connect_request(args) {
         Ok(r) => r,
@@ -3399,15 +3410,28 @@ fn build_run_connect_request(args: &SshRunArgs) -> Result<ConnectRequest, Domain
     })
 }
 
-/// Pull a usable `SessionId` out of the connect outcome. `Suggested`
-/// is unreachable (`reuse=Auto` returns `Reused` instead); kept as a
-/// defensive arm so a future use case change cannot silently break the
-/// orchestration.
-fn session_id_from_connect(outcome: ConnectOutcome) -> Result<SessionId, DomainError> {
+/// Whether `ssh_run`'s implicit connect created the session or reused one.
+///
+/// Only a created session may be torn down by the call; a reused session
+/// keeps its shells, commands, transfers and forwards.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum ConnectOrigin {
+    /// The connect opened and persisted a fresh session.
+    Created,
+    /// The connect returned an existing session.
+    Reused,
+}
+
+/// Pull a usable `SessionId` and its origin out of the connect outcome.
+/// `Suggested` is unreachable (`reuse=Auto` returns `Reused` instead);
+/// kept as a defensive arm so a future use case change cannot silently
+/// break the orchestration.
+fn session_id_from_connect(
+    outcome: ConnectOutcome,
+) -> Result<(SessionId, ConnectOrigin), DomainError> {
     match outcome {
-        ConnectOutcome::Connected { session, .. } | ConnectOutcome::Reused { session, .. } => {
-            Ok(session.id)
-        }
+        ConnectOutcome::Connected { session, .. } => Ok((session.id, ConnectOrigin::Created)),
+        ConnectOutcome::Reused { session, .. } => Ok((session.id, ConnectOrigin::Reused)),
         ConnectOutcome::Suggested { .. } => Err(DomainError::Internal(
             "ssh_run: unexpected SUGGESTED outcome with reuse=Auto".to_string(),
         )),
@@ -3456,18 +3480,19 @@ where
 }
 
 /// Resolve the `ssh_connect` step driven by `ssh_run`. Returns the
-/// freshly minted (or reused) session id, mapping every error class
-/// into the tool error body the orchestrator forwards to the caller.
-async fn connect_for_run<S, SR, C, Idg, Cfg>(
-    connect: &ConnectSessionUseCase<S, SR, C, Idg, Cfg>,
+/// session id together with its origin, mapping every error class into
+/// the tool error body the orchestrator forwards to the caller.
+async fn connect_for_run<S, SR, C, Idg, Cfg, CF>(
+    connect: &ConnectSessionUseCase<S, SR, C, Idg, Cfg, CF>,
     args: &SshRunArgs,
-) -> Result<SessionId, CallToolResult>
+) -> Result<(SessionId, ConnectOrigin), CallToolResult>
 where
     S: SshClientPort + Send + Sync,
     SR: SessionRepository + Send + Sync,
     C: ClockPort + Send + Sync,
     Idg: IdGeneratorPort + Send + Sync,
     Cfg: ConfigPort + Send + Sync,
+    CF: ConnectFlightPort + Send + Sync,
 {
     let req = build_run_connect_request(args).map_err(|e| render_tool_error("SSH_RUN", &e))?;
     let outcome = connect
@@ -3479,8 +3504,8 @@ where
 
 /// Drive the full `connect -> execute -> wait -> [disconnect]`
 /// orchestration backing `ssh_run`.
-async fn run_one_shot<S, SR, CR, ShR, TR, OS, C, Idg, Cfg, Sub>(
-    connect: &ConnectSessionUseCase<S, SR, C, Idg, Cfg>,
+async fn run_one_shot<S, SR, CR, ShR, TR, OS, C, Idg, Cfg, Sub, CF>(
+    connect: &ConnectSessionUseCase<S, SR, C, Idg, Cfg, CF>,
     execute: &ExecuteCommandUseCase<S, SR, CR, C, Idg, Cfg, Sub>,
     output: &GetCommandOutputUseCase<CR, OS>,
     disconnect: &DisconnectSessionUseCase<S, SR, CR, ShR, TR>,
@@ -3497,13 +3522,14 @@ where
     Idg: IdGeneratorPort + Send + Sync,
     Cfg: ConfigPort + Send + Sync,
     Sub: SubscriberRegistryPort + Send + Sync,
+    CF: ConnectFlightPort + Send + Sync,
 {
     let timeout = clamp_run_timeout(args.timeout_secs);
     let output_cap = clamp_run_output_bytes(args.max_output_bytes);
     let pty = args.pty.unwrap_or(false);
     let disconnect_after = args.disconnect_after.unwrap_or(true);
-    let session_id = match connect_for_run(connect, &args).await {
-        Ok(sid) => sid,
+    let (session_id, origin) = match connect_for_run(connect, &args).await {
+        Ok(resolved) => resolved,
         Err(body) => return Ok(body),
     };
     let result = match spawn_and_wait_for_command(
@@ -3520,22 +3546,41 @@ where
         Ok(r) => r,
         Err(err) => return Ok(render_tool_error("SSH_RUN", &err)),
     };
-    let disconnected = run_disconnect_after(disconnect, &session_id, disconnect_after).await;
-    Ok(build_run_response(
-        &result,
-        session_id.as_str(),
-        disconnected,
-    ))
+    Ok(finish_run(disconnect, result, session_id, origin, disconnect_after).await)
 }
 
-/// Disconnect the session if `disconnect_after` is true, otherwise
-/// keep it open. Disconnect failures are tolerated — the command
-/// already ran and the user-visible signal (the rendered result) is
-/// the actionable signal.
+/// Run the conditional teardown and compose the response. Split from
+/// [`run_one_shot`] so the orchestrator stays under the 30-line
+/// threshold.
+async fn finish_run<S, SR, CR, ShR, TR>(
+    disconnect: &DisconnectSessionUseCase<S, SR, CR, ShR, TR>,
+    result: GetCommandOutputResult,
+    session_id: SessionId,
+    origin: ConnectOrigin,
+    disconnect_after: bool,
+) -> CallToolResult
+where
+    S: SshClientPort + Send + Sync,
+    SR: SessionRepository + Send + Sync,
+    CR: CommandRepository + Send + Sync,
+    ShR: ShellRepository + Send + Sync,
+    TR: TransferRepository + Send + Sync,
+{
+    let disconnected =
+        run_disconnect_after(disconnect, &session_id, disconnect_after, origin).await;
+    build_run_response(&result, session_id.as_str(), disconnected)
+}
+
+/// Disconnect the session only when `disconnect_after` is true and
+/// `origin` is [`ConnectOrigin::Created`]. A reused session stays open so
+/// another workflow keeps its shells, commands, transfers and forwards.
+/// Disconnect failures are tolerated — the command already ran and the
+/// user-visible signal (the rendered result) is the actionable signal.
 async fn run_disconnect_after<S, SR, CR, ShR, TR>(
     disconnect: &DisconnectSessionUseCase<S, SR, CR, ShR, TR>,
     session_id: &SessionId,
     disconnect_after: bool,
+    origin: ConnectOrigin,
 ) -> bool
 where
     S: SshClientPort + Send + Sync,
@@ -3544,7 +3589,7 @@ where
     ShR: ShellRepository + Send + Sync,
     TR: TransferRepository + Send + Sync,
 {
-    if !disconnect_after {
+    if !disconnect_after || origin == ConnectOrigin::Reused {
         return false;
     }
     let _ = disconnect
@@ -4157,9 +4202,9 @@ lines and EXPIRES_AT. Pass _meta.idempotency_key on retries to dedup.";
 // ---------------------------------------------------------------------------
 
 #[tool_handler(router = Self::combined_tool_router())]
-impl<S, F, SR, CR, ShR, TR, FR, N, AS, OS, SubR, C, Cfg, Idg, W, Sf, Sfs, Rs> ServerHandler
+impl<S, F, SR, CR, ShR, TR, FR, N, AS, OS, SubR, C, Cfg, Idg, W, Sf, Sfs, Rs, CF> ServerHandler
     for McpSshServer<
-        UseCases<S, F, SR, CR, ShR, TR, FR, N, AS, OS, SubR, C, Cfg, Idg, W, Sf, Sfs, Rs>,
+        UseCases<S, F, SR, CR, ShR, TR, FR, N, AS, OS, SubR, C, Cfg, Idg, W, Sf, Sfs, Rs, CF>,
     >
 where
     S: SshClientPort + Send + Sync + 'static,
@@ -4180,6 +4225,7 @@ where
     Sf: RsyncTransportPort + Send + Sync + 'static,
     Sfs: RsyncSftpFsPort + Send + Sync + 'static,
     Rs: RsyncRepository + Send + Sync + 'static,
+    CF: ConnectFlightPort + Send + Sync + 'static,
 {
     fn supported_protocol_versions(&self) -> Cow<'static, [ProtocolVersion]> {
         Cow::Borrowed(supported_protocol_versions())
@@ -5402,5 +5448,259 @@ mod tests {
             Some(true),
             "a retry must re-run the check, not replay the cached refusal"
         );
+    }
+
+    // ---------------------------------------------------------------
+    // 010 FR-006 / FR-007 — ssh_run keeps a session it reused
+    // ---------------------------------------------------------------
+
+    use crate::infra::mcp::args::execute::SshRunArgs;
+    use crate::ports::subscriber_registry::SubscriberSnapshot;
+
+    /// Registry stub: `ssh_run` only pokes it, so every sync method is a
+    /// benign default.
+    #[derive(Debug, Default)]
+    struct NoopRegistry;
+
+    impl crate::ports::subscriber_registry::SubscriberRegistryPort for NoopRegistry {
+        fn next_seq(
+            &self,
+            _kind: crate::ports::subscriber_registry::ResourceKind,
+            _resource_id: &str,
+        ) -> u64 {
+            0
+        }
+        fn current_seq(
+            &self,
+            _kind: crate::ports::subscriber_registry::ResourceKind,
+            _resource_id: &str,
+        ) -> u64 {
+            0
+        }
+        fn poke(&self, _kind: crate::ports::subscriber_registry::ResourceKind, _resource_id: &str) {
+        }
+        fn compensate_truncation(&self, _uri: &str, _bytes_dropped: u64) {}
+        fn snapshot_subscribers(&self, _uri: &str) -> Vec<SubscriberSnapshot> {
+            Vec::new()
+        }
+        fn peer_byte_cursor(&self, _peer_id: &crate::domain::ids::PeerId, _uri: &str) -> u64 {
+            0
+        }
+        fn advance_peer_byte_cursor(
+            &self,
+            _peer_id: &crate::domain::ids::PeerId,
+            _uri: &str,
+            target: u64,
+        ) -> u64 {
+            target
+        }
+        fn gc_closed_peers(&self) -> usize {
+            0
+        }
+    }
+
+    /// Build the four use cases `run_one_shot` drives, over deterministic
+    /// fakes. The command wait budget is zero so the call returns without
+    /// a terminal-status wait.
+    fn build_run_wiring() -> (
+        super::ConnectSessionUseCase<
+            crate::adapters::ssh::fake::FakeSshClient,
+            crate::adapters::repo::dashmap::session::DashMapSessionRepo,
+            crate::adapters::clock::fake::FakeClock,
+            crate::adapters::id_generator::deterministic::SequentialIds,
+            crate::adapters::config::memory::MapConfig,
+            crate::adapters::connect_flight::ConnectFlightAdapter,
+        >,
+        super::ExecuteCommandUseCase<
+            crate::adapters::ssh::fake::FakeSshClient,
+            crate::adapters::repo::dashmap::session::DashMapSessionRepo,
+            crate::adapters::repo::dashmap::command::DashMapCommandRepo,
+            crate::adapters::clock::fake::FakeClock,
+            crate::adapters::id_generator::deterministic::SequentialIds,
+            crate::adapters::config::memory::MapConfig,
+            NoopRegistry,
+        >,
+        super::GetCommandOutputUseCase<
+            crate::adapters::repo::dashmap::command::DashMapCommandRepo,
+            FixedShellOutput,
+        >,
+        super::DisconnectSessionUseCase<
+            crate::adapters::ssh::fake::FakeSshClient,
+            crate::adapters::repo::dashmap::session::DashMapSessionRepo,
+            crate::adapters::repo::dashmap::command::DashMapCommandRepo,
+            crate::adapters::repo::dashmap::shell::DashMapShellRepo,
+            crate::adapters::repo::dashmap::transfer::DashMapTransferRepo,
+        >,
+        std::sync::Arc<crate::adapters::ssh::fake::FakeSshClient>,
+        std::sync::Arc<crate::adapters::repo::dashmap::session::DashMapSessionRepo>,
+    ) {
+        use std::sync::Arc;
+
+        use crate::adapters::clock::fake::FakeClock;
+        use crate::adapters::config::memory::MapConfig;
+        use crate::adapters::connect_flight::ConnectFlightAdapter;
+        use crate::adapters::id_generator::deterministic::SequentialIds;
+        use crate::adapters::repo::dashmap::command::DashMapCommandRepo;
+        use crate::adapters::repo::dashmap::session::DashMapSessionRepo;
+        use crate::adapters::repo::dashmap::shell::DashMapShellRepo;
+        use crate::adapters::repo::dashmap::transfer::DashMapTransferRepo;
+        use crate::adapters::ssh::fake::FakeSshClient;
+        use crate::application::connect_session::ConnectSessionUseCase;
+        use crate::application::disconnect_session::DisconnectSessionUseCase;
+        use crate::application::execute_command::ExecuteCommandUseCase;
+        use crate::application::get_command_output::GetCommandOutputUseCase;
+
+        let ssh = Arc::new(FakeSshClient::new());
+        let sessions = Arc::new(DashMapSessionRepo::new());
+        let commands = Arc::new(DashMapCommandRepo::new());
+        let shells = Arc::new(DashMapShellRepo::new());
+        let transfers = Arc::new(DashMapTransferRepo::new());
+        let clock = Arc::new(FakeClock::new(1_777_982_400_000_u64));
+        let ids = Arc::new(SequentialIds::default());
+        let config = Arc::new(MapConfig::default_v3());
+        let connect = ConnectSessionUseCase::new(
+            Arc::clone(&ssh),
+            Arc::clone(&sessions),
+            Arc::clone(&clock),
+            Arc::clone(&ids),
+            Arc::clone(&config),
+            Arc::new(ConnectFlightAdapter::new()),
+        );
+        let execute = ExecuteCommandUseCase::new(
+            Arc::clone(&ssh),
+            Arc::clone(&sessions),
+            Arc::clone(&commands),
+            Arc::clone(&clock),
+            Arc::clone(&ids),
+            Arc::clone(&config),
+            Arc::new(NoopRegistry),
+        );
+        let output = GetCommandOutputUseCase::new(
+            Arc::clone(&commands),
+            Arc::new(FixedShellOutput(Bytes::new())),
+        );
+        let disconnect = DisconnectSessionUseCase::new(
+            Arc::clone(&ssh),
+            Arc::clone(&sessions),
+            Arc::clone(&commands),
+            Arc::clone(&shells),
+            Arc::clone(&transfers),
+        );
+        (connect, execute, output, disconnect, ssh, sessions)
+    }
+
+    fn run_args(disconnect_after: Option<bool>) -> SshRunArgs {
+        SshRunArgs {
+            address: "h.example.com:22".to_string(),
+            username: "alice".to_string(),
+            command: "true".to_string(),
+            password: Some("x".to_string()),
+            key_path: None,
+            agent_id: None,
+            pty: None,
+            timeout_secs: Some(0),
+            max_output_bytes: None,
+            disconnect_after,
+        }
+    }
+
+    fn reused_session() -> crate::domain::session::SessionEntity {
+        use crate::domain::identity::Address;
+        use crate::domain::ids::SessionId;
+
+        crate::domain::session::SessionEntity {
+            id: SessionId::new("sess-reused".to_string()),
+            name: None,
+            agent_id: None,
+            address: Address::new("h.example.com".to_string(), 22).expect("address"),
+            username: "alice".to_string(),
+            connected_at: chrono::Utc::now(),
+            default_timeout: std::time::Duration::from_secs(30),
+            retry_attempts: 0,
+            compression_enabled: true,
+            last_health_check: None,
+            healthy: None,
+        }
+    }
+
+    fn first_text(result: &rmcp::model::CallToolResult) -> String {
+        result
+            .content
+            .first()
+            .and_then(|c| c.as_text())
+            .map(|t| t.text.clone())
+            .unwrap_or_default()
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn run_reused_session_stays_connected() {
+        use crate::adapters::ssh::fake::FakeSshCall;
+        use crate::domain::ids::SessionId;
+        use crate::ports::session_repo::SessionRepository;
+
+        let (connect, execute, output, disconnect, ssh, sessions) = build_run_wiring();
+        sessions
+            .insert(reused_session())
+            .await
+            .expect("seed session");
+
+        let result = super::run_one_shot(&connect, &execute, &output, &disconnect, run_args(None))
+            .await
+            .expect("ssh_run");
+        let text = first_text(&result);
+        assert!(text.contains("DISCONNECTED: false"), "{text}");
+        assert!(
+            !ssh.calls()
+                .iter()
+                .any(|call| matches!(call, FakeSshCall::Disconnect { .. })),
+            "a reused session must not be disconnected"
+        );
+        let still_there = sessions
+            .get(&SessionId::new("sess-reused".to_string()))
+            .await
+            .expect("get");
+        assert!(still_there.is_some(), "the reused session must survive");
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn run_created_session_disconnects() {
+        use crate::adapters::ssh::fake::FakeSshCall;
+        use crate::ports::session_repo::SessionRepository;
+
+        let (connect, execute, output, disconnect, ssh, sessions) = build_run_wiring();
+        let result = super::run_one_shot(&connect, &execute, &output, &disconnect, run_args(None))
+            .await
+            .expect("ssh_run");
+        let text = first_text(&result);
+        assert!(text.contains("DISCONNECTED: true"), "{text}");
+        assert!(
+            ssh.calls()
+                .iter()
+                .any(|call| matches!(call, FakeSshCall::Disconnect { .. })),
+            "a created session must be disconnected"
+        );
+        assert!(
+            sessions.list().await.expect("list").is_empty(),
+            "the created session must be purged"
+        );
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn run_reused_session_renders_disconnected_false() {
+        use crate::ports::session_repo::SessionRepository;
+
+        let (connect, execute, output, disconnect, _ssh, sessions) = build_run_wiring();
+        sessions
+            .insert(reused_session())
+            .await
+            .expect("seed session");
+        let result = super::run_one_shot(&connect, &execute, &output, &disconnect, run_args(None))
+            .await
+            .expect("ssh_run");
+        let text = first_text(&result);
+        assert!(text.contains("DISCONNECTED: false"), "{text}");
+        assert!(text.contains("NEXT:"), "the kept session must carry NEXT");
+        let structured = result.structured_content.expect("structured present");
+        assert_eq!(structured["disconnected"], false);
     }
 }

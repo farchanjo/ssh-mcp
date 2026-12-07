@@ -438,11 +438,11 @@ fn build_auth_chain(password: Option<&str>, key_path: Option<&str>) -> AuthChain
 ///
 /// # Timeout Behavior
 ///
-/// On timeout, the function:
-/// 1. Returns partial stdout/stderr collected so far
-/// 2. Sets `timed_out: true` in the response
-/// 3. Sets `exit_code: -1` (no exit code available)
-/// 4. Closes the channel gracefully to keep the session alive
+/// One deadline bounds the whole call — channel open, exec request and
+/// output collection. A timeout before the channel exists returns empty
+/// buffers; a timeout during collection returns the partial output. Both
+/// set `timed_out: true` and `exit_code: -1` (no exit code available).
+/// An open channel is always closed gracefully to keep the session alive.
 ///
 /// # Exit Code
 ///
@@ -452,43 +452,91 @@ pub async fn execute_ssh_command(
     command: &str,
     timeout: Duration,
 ) -> Result<SshCommandResponse, String> {
-    let mut channel = open_and_exec_command(handle_arc, command).await?;
+    let deadline = time::Instant::now() + timeout;
+    let Some(channel) = open_channel_under_deadline(handle_arc, command, deadline, timeout).await?
+    else {
+        return Ok(SshCommandResponse {
+            stdout: String::new(),
+            stderr: String::new(),
+            exit_code: -1,
+            timed_out: true,
+        });
+    };
+    Ok(collect_response(channel, deadline, timeout).await)
+}
 
+/// Collect output under `deadline` and build the response.
+///
+/// A timeout keeps the partial buffers and logs the existing warning.
+/// The channel is always closed gracefully so the session stays alive.
+async fn collect_response(
+    mut channel: Channel<client::Msg>,
+    deadline: time::Instant,
+    timeout: Duration,
+) -> SshCommandResponse {
     // Pre-allocate buffers to reduce reallocations during output collection
     let mut stdout = Vec::with_capacity(4096);
     let mut stderr = Vec::with_capacity(1024);
     let mut exit_code: Option<u32> = None;
-    let mut timed_out = false;
-
-    // Read channel messages with timeout
-    let result = time::timeout(
-        timeout,
+    let timed_out = time::timeout_at(
+        deadline,
         collect_sync_output(&mut channel, &mut stdout, &mut stderr, &mut exit_code),
     )
-    .await;
-
-    // Handle timeout - return partial output, don't treat as error
-    if result.is_err() {
-        timed_out = true;
+    .await
+    .is_err();
+    if timed_out {
         warn!(
             "Command timed out after {timeout:?}, returning partial output ({} bytes stdout, {} bytes stderr)",
             stdout.len(),
             stderr.len()
         );
     }
-
-    // Always close the channel gracefully to keep the session alive
     let _ = channel.close().await;
-
-    let stdout_str = String::from_utf8_lossy(&stdout).into_owned();
-    let stderr_str = String::from_utf8_lossy(&stderr).into_owned();
-
-    Ok(SshCommandResponse {
-        stdout: stdout_str,
-        stderr: stderr_str,
+    SshCommandResponse {
+        stdout: String::from_utf8_lossy(&stdout).into_owned(),
+        stderr: String::from_utf8_lossy(&stderr).into_owned(),
         exit_code: exit_code.map_or(-1, u32::cast_signed),
         timed_out,
-    })
+    }
+}
+
+/// Open a session channel and issue the exec request under `deadline`.
+///
+/// `Ok(None)` means the deadline fired before a channel existed, so the
+/// caller has nothing to close.
+async fn open_channel_under_deadline(
+    handle_arc: &Arc<client::Handle<SshClientHandler>>,
+    command: &str,
+    deadline: time::Instant,
+    timeout: Duration,
+) -> Result<Option<Channel<client::Msg>>, String> {
+    bounded_open(
+        deadline,
+        timeout,
+        open_and_exec_command(handle_arc, command),
+    )
+    .await
+}
+
+/// Bound the channel-open + exec future with `deadline`.
+///
+/// Split from [`open_channel_under_deadline`] so the deadline branch is
+/// testable without a live SSH server.
+async fn bounded_open<F, T>(
+    deadline: time::Instant,
+    timeout: Duration,
+    open: F,
+) -> Result<Option<T>, String>
+where
+    F: Future<Output = Result<T, String>>,
+{
+    match time::timeout_at(deadline, open).await {
+        Ok(opened) => opened.map(Some),
+        Err(_elapsed) => {
+            warn!("Command timed out after {timeout:?} before the channel opened");
+            Ok(None)
+        }
+    }
 }
 
 /// Open a session channel and execute a command on it.
@@ -1153,6 +1201,42 @@ pub fn broadcast_close(command: &Arc<RunningCommand>, exit_code: Option<i32>) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test(start_paused = true)]
+    async fn deadline_covers_channel_open_and_exec() {
+        let timeout = Duration::from_secs(10);
+        let started = time::Instant::now();
+        let deadline = started + timeout;
+
+        // A pending open future stands in for `open_and_exec_command`: the
+        // SSH banner exchange never returns.
+        let opened = bounded_open::<_, ()>(deadline, timeout, std::future::pending()).await;
+        assert!(matches!(opened, Ok(None)), "a stalled open must time out");
+        assert!(
+            started.elapsed() <= timeout + Duration::from_millis(250),
+            "the open phase must stop at the deadline, took {:?}",
+            started.elapsed()
+        );
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn bounded_open_returns_the_channel_inside_the_deadline() {
+        let timeout = Duration::from_secs(10);
+        let deadline = time::Instant::now() + timeout;
+        let opened = bounded_open(deadline, timeout, async { Ok::<u8, String>(7) }).await;
+        assert_eq!(opened, Ok(Some(7)));
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn bounded_open_propagates_the_open_error() {
+        let timeout = Duration::from_secs(10);
+        let deadline = time::Instant::now() + timeout;
+        let opened = bounded_open(deadline, timeout, async {
+            Err::<u8, String>("refused".to_string())
+        })
+        .await;
+        assert_eq!(opened, Err("refused".to_string()));
+    }
 
     mod address_parsing {
         use super::*;

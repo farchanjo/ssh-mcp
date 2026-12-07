@@ -17,3 +17,16 @@
 - [Validated corpus](doc/arch/functional/functional.md): functional behavior and requirements.
 - [Quality scenarios](doc/arch/quality/quality-scenarios.md): measurable quality scenarios.
 - [Threat model](doc/arch/threat-model/threat-model.md): security boundaries and mitigations.
+
+## Specs
+
+- [001 russh-advisory-upgrade](doc/arch/sdd/001-russh-advisory-upgrade/spec.md)
+- [002 rmcp-sdk-upgrade](doc/arch/sdd/002-rmcp-sdk-upgrade/spec.md)
+- [003 direct-dependency-refresh](doc/arch/sdd/003-direct-dependency-refresh/spec.md)
+- [004 documentation-drift-corrections](doc/arch/sdd/004-documentation-drift-corrections/spec.md)
+- [005 subscription-pause-delivery](doc/arch/sdd/005-subscription-pause-delivery/spec.md)
+- [006 resources-subscribe-lane-removal](doc/arch/sdd/006-resources-subscribe-lane-removal/spec.md)
+- [007 sub-open-resource-check](doc/arch/sdd/007-sub-open-resource-check/spec.md)
+- [008 debouncer-consumer-lifetime](doc/arch/sdd/008-debouncer-consumer-lifetime/spec.md)
+- [009 subscription-stability-and-producer-buffers-pace-and-dirty](doc/arch/sdd/009-subscription-stability-and-producer-buffers-pace-and-dirty/spec.md)
+- [010 session-reuse-safety](doc/arch/sdd/010-session-reuse-safety/spec.md)

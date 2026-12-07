@@ -64,6 +64,7 @@ use crate::ports::auth_strategy::AuthStrategyPort;
 use crate::ports::clock::ClockPort;
 use crate::ports::command_repo::CommandRepository;
 use crate::ports::config::ConfigPort;
+use crate::ports::connect_flight::ConnectFlightPort;
 use crate::ports::forward_repo::ForwardRepository;
 use crate::ports::id_generator::IdGeneratorPort;
 use crate::ports::lifecycle_policy::LifecyclePolicyPort;
@@ -93,7 +94,7 @@ use crate::ports::transfer_repo::TransferRepository;
 /// inbound `infra::mcp` tool and resource handlers compile as one impl
 /// block instead of two mirrored copies.
 #[derive(Debug)]
-pub struct UseCases<S, F, SR, CR, ShR, TR, FR, N, AS, OS, SubR, C, Cfg, Idg, W, Sf, Sfs, Rs>
+pub struct UseCases<S, F, SR, CR, ShR, TR, FR, N, AS, OS, SubR, C, Cfg, Idg, W, Sf, Sfs, Rs, CF>
 where
     S: SshClientPort + Send + Sync + 'static,
     F: SftpClientPort + Send + Sync + 'static,
@@ -113,9 +114,10 @@ where
     Sf: RsyncTransportPort + Send + Sync + 'static,
     Sfs: RsyncSftpFsPort + Send + Sync + 'static,
     Rs: RsyncRepository + Send + Sync + 'static,
+    CF: ConnectFlightPort + Send + Sync + 'static,
 {
     /// Connect / reuse an SSH session.
-    pub connect: Arc<ConnectSessionUseCase<S, SR, C, Idg, Cfg>>,
+    pub connect: Arc<ConnectSessionUseCase<S, SR, C, Idg, Cfg, CF>>,
     /// Disconnect a single session.
     pub disconnect: Arc<DisconnectSessionUseCase<S, SR, CR, ShR, TR>>,
     /// List sessions (optional `agent_id` filter).
