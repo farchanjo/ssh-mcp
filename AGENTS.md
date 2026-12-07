@@ -14,7 +14,7 @@ tooling-obligation: use speckit for every loop step; the file-level path is a fa
 
 - Run `speckit status`, then `speckit next`; execute exactly the phase it names.
 - `speckit validate` must be green before every commit.
-- Keep `.agents/skills/speckit/SKILL.md` current as the project evolves; update it in the change that moves the behavior it documents.
+- Keep `plugin/skills/speckit/SKILL.md` current as the project evolves; update it in the change that moves the behavior it documents.
 - Angular commit headers `<type>(<scope>): <subject>`; no AI attribution (ADR-0026).
 
 ## Constitution
@@ -56,87 +56,15 @@ One line per category root under `doc/arch/`:
 - `doc/arch/functional/` — product-level functional documentation
 - `doc/arch/runbooks/` — operational runbooks
 - `doc/arch/schemas/` — CUE data and configuration schemas
-- `doc/arch/commands/` — generated CLI reference, one document per command
-- `doc/arch/agents/` — project roles, one generated file per role
-- `doc/arch/skills/` — project capabilities, one generated file per capability
+- `doc/arch/integration/` — harness-native material, one directory per harness
 
-## Agents and skills
-
-Every path below MUST be read and followed before acting on this repository. The mandate and the skills are the role; the artifact is the procedure.
-
-### implement
-
-- `doc/arch/agents/implement-lead.md` — Writes production code inside the declared scope, following the corpus rules it cites and the layering of the architecture model. (skills: rust)
+Harness directories present: `doc/arch/integration/claude/`
 
 ## Contracts
 
 doc/arch/contracts/INDEX.md
 
 - no contract registered yet
-
-## Commands
-
-The full reference is the committed corpus:
-
-doc/arch/commands/README.md
-
-- `speckit status`
-- `speckit next`
-- `speckit validate`
-- `speckit agent` — sub-verbs: `list`, `show`, `propose`, `confirm`, `reject`, `remove`, `stats`, `score`, `regenerate`, `index`, `source`
-- `speckit analyze`
-- `speckit ask`
-- `speckit brief`
-- `speckit check`
-- `speckit clarify`
-- `speckit commit` — sub-verbs: `check`, `suggest`
-- `speckit completions`
-- `speckit config` — sub-verbs: `list`, `get`, `set`, `unset`, `drift`
-- `speckit constitution`
-- `speckit context` — sub-verbs: `score`, `pack`
-- `speckit contract` — sub-verbs: `new`, `review`, `list`, `show`, `diff`, `approve`, `deprecate`, `withdraw`, `undeprecate`, `check`
-- `speckit crew` — sub-verbs: `review`, `backfill`
-- `speckit decision` — sub-verbs: `status`, `probe`, `extract`, `eval`, `probe-rule`
-- `speckit dedupe`
-- `speckit diagram` — sub-verbs: `render`
-- `speckit dismiss`
-- `speckit doctrine` — sub-verbs: `list`, `show`
-- `speckit explain`
-- `speckit feature` — sub-verbs: `new`, `list`, `select`, `renumber`, `reorder`, `insert`, `compact`, `archive`, `restore`, `land`
-- `speckit generate`
-- `speckit gitlab` — sub-verbs: `sync`, `status`
-- `speckit guard` — sub-verbs: `check`, `hook`
-- `speckit guide`
-- `speckit hook` — sub-verbs: `session-start`, `user-prompt`, `post-edit`, `pre-commit`, `stop`, `subagent-start`
-- `speckit implement`
-- `speckit init`
-- `speckit library` — sub-verbs: `add`, `list`, `validate`, `show`, `update`, `remove`, `ask`, `search`, `open`, `browse`, `extract`, `export`, `import`, `reembed`, `serve`
-- `speckit license` — sub-verbs: `list`, `show`, `set`, `check`
-- `speckit manual`
-- `speckit mcp` — sub-verbs: `serve`
-- `speckit mermaid` — sub-verbs: `render`
-- `speckit migrate`
-- `speckit missing`
-- `speckit model` — sub-verbs: `api`
-- `speckit module` — sub-verbs: `add`, `list`, `show`, `check`, `retire`, `remove`
-- `speckit nexttest`
-- `speckit off`
-- `speckit on`
-- `speckit pack` — sub-verbs: `add`, `list`, `update`, `remove`, `export`, `import`
-- `speckit plan` — sub-verbs: `setup`
-- `speckit provider` — sub-verbs: `list`, `status`, `probe`
-- `speckit reindex`
-- `speckit search`
-- `speckit semantic` — sub-verbs: `enable`, `off`, `status`, `deep-status`
-- `speckit skill` — sub-verbs: `list`, `show`, `propose`, `confirm`, `reject`, `remove`, `stats`, `score`, `regenerate`, `index`, `source`
-- `speckit spec` — sub-verbs: `score`
-- `speckit specify`
-- `speckit stats` — sub-verbs: `findings`, `guard`, `profile`, `attributes`, `compliance`, `corpus`, `recommendations`
-- `speckit tasks` — sub-verbs: `setup`
-- `speckit verify`
-- `speckit version`
-- `speckit watch`
-- `speckit workflow` — sub-verbs: `render`
 
 ## Modules
 
@@ -147,6 +75,14 @@ No module declared.
 tooling: speckit
 
 The corpus is governed; use the binary for every loop step.
+
+## Language servers
+
+- `rust` -> `rust-analyzer`
+- `python` -> `pyright-langserver`
+- `cue` -> `cue`
+
+Prefer the LSP operations over text search for symbols: `documentSymbol`, `workspaceSymbol`, `goToDefinition`, `findReferences`, `hover`, `goToImplementation`, `prepareCallHierarchy`.
 
 ## Notes
 

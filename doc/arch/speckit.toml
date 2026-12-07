@@ -4,3 +4,53 @@ enabled = true
 # Use the repository's actual integration branch.
 [workflow]
 integrationBranch = "master"
+
+[[crew.agents]]
+slug = "implement-lead"
+class = "implement"
+scope = ["src/**", "tests/**", "Cargo.toml", "Cargo.lock"]
+
+[ci]
+enabled = true
+
+[deploy]
+enabled = true
+
+[[crew.agents]]
+slug = "review-lead"
+class = "review"
+scope = ["src/**", "tests/**", "docs/**", "doc/arch/**"]
+
+[[crew.agents]]
+slug = "security-lead"
+class = "security"
+scope = ["src/**", "doc/arch/threat-model/**"]
+
+[[crew.agents]]
+slug = "ops-lead"
+class = "ops"
+scope = [".github/**", ".config/**", ".cargo/**", "scripts/**", "doc/arch/runbooks/**", "docs/OPERATIONS.md", "CI.md", "Dockerfile", "Makefile", ".gitignore", ".dockerignore", ".env.example", ".gitlab-ci.yml", "clippy.toml", "rust-toolchain.toml", "pytest.ini", "assets/**", "com.farchanjo.ssh-mcp.plist"]
+
+[[crew.agents]]
+slug = "spec-lead"
+class = "implement"
+scope = ["doc/arch/sdd/**", "doc/arch/adr/**", "doc/arch/specs/**", "doc/arch/functional/**", "doc/arch/quality/**", "doc/arch/schemas/**", "doc/arch/memory/**", "docs/adr/**", "doc/arch/speckit.toml"]
+
+[[crew.agents]]
+slug = "docs-lead"
+class = "docs"
+scope = ["docs/**", "README.md", "CHANGELOG.md", "CONTRIBUTING.md", "REVIEW_CHECKLIST.md", "CODE_OF_CONDUCT.md", "MAINTAINERS", "LICENSE", "LICENSES/**", "llms.txt", "session.md", "AGENTS.md", "doc/arch/integration/claude/**"]
+
+[[crew.agents]]
+slug = "research-lead"
+class = "review"
+scope = ["src/**", "tests/**", "docs/**", "doc/arch/**", "Cargo.toml", "Cargo.lock"]
+
+[lsp]
+enabled = true
+mode = "auto"
+languages = ["rust", "python", "cue"]
+ignore = []
+enforce = "advisory"
+nudge = "light"
+enforceScope = "advisory"

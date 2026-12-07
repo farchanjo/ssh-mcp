@@ -65,3 +65,32 @@ scripts/soak_metrics.csv
 /dist/
 /ssh-mcp-v*.tar.gz
 doc/.specify/
+
+# speckit born-local control plane (ADR-0029).
+doc/.specify/speckit-*.db
+doc/.specify/speckit-*.db-wal
+doc/.specify/speckit-*.db-shm
+doc/.specify/reindex.lock
+doc/.specify/machine.toml
+doc/.specify/renumber.lock
+doc/.specify/renumber-journal.json
+doc/.specify/hook-stop.lock
+doc/.specify/model-catalog.json
+doc/.specify/proposals/
+doc/.specify/removed/
+.speckit/worktrees/
+doc/.specify/integration-install.toml
+doc/arch/integration/*/marketplaces/*/.claude-plugin/types/
+doc/arch/integration/*/marketplaces/*/tsconfig.json
+
+# Harness integration (feature 231, ADR-0267): `speckit integration install claude` writes
+# these from doc/arch/integration/claude/, which is the only committed copy, so the derived output
+# is never committed. `adopt` copies an installed edit back into the source.
+/.claude/agents/
+/.claude/skills/
+/.claude/commands/
+/.claude/rules/
+/.claude/settings.json
+/.mcp.json
+/doc/.specify/integration-proposals/
+/doc/.specify/integration-slots/
