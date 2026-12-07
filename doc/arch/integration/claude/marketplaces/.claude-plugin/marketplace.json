@@ -1,0 +1,15 @@
+{
+  "name": "speckit-local",
+  "description": "Project-local language-server plugins",
+  "owner": {
+    "name": "speckit"
+  },
+  "plugins": [
+    {
+      "name": "cue-lsp",
+      "description": "cue language server for .cue files",
+      "version": "1.0.0",
+      "source": "./cue-lsp"
+    }
+  ]
+}

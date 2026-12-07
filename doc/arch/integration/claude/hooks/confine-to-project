@@ -1,0 +1,246 @@
+#!/usr/bin/env python3
+"""PreToolUse hook: keep every tool call inside the project directory.
+
+Denied:
+- Read, Write, Edit, MultiEdit, NotebookEdit, Glob, Grep and LSP on a path
+  that resolves outside the project root.
+- Bash commands that change directory out of the root (`cd`, `pushd`,
+  `git -C`, `make -C`, `cargo --manifest-path`), write outside it through a
+  redirection, or name an outside path as an argument of a file-mutating
+  command (`rm`, `mv`, `cp`, `tee`, `touch`, `mkdir`, ...).
+- ssh-mcp `ssh_upload` / `ssh_download` with a `local_path` outside the root
+  (relative local paths resolve against the home directory, as the server does).
+
+The only exception is a Bash segment whose command is the speckit binary: the
+bare `speckit` on PATH or the speckit plugin's cached binary. Such a segment
+skips every check, its redirections included. Everything else outside the root
+is denied, including the harness configuration under the home directory and
+device files such as `/dev/null`. A `>&N` file-descriptor duplication is not a
+path and passes.
+
+Bash reads outside the root (for example `cat /proc/cpuinfo`) are not
+inspected: a hook cannot sandbox a shell, it only blocks the obvious exits.
+Any internal error denies the call (fail closed).
+"""
+
+import json
+import os
+import re
+import shlex
+import sys
+from pathlib import Path
+
+FILE_TOOLS = {
+    "Read": ("file_path",),
+    "Write": ("file_path",),
+    "Edit": ("file_path",),
+    "MultiEdit": ("file_path",),
+    "NotebookEdit": ("notebook_path",),
+    "Glob": ("path",),
+    "Grep": ("path",),
+    "LSP": ("filePath",),
+}
+SSH_LOCAL_PATH_TOOLS = {"mcp__ssh__ssh_upload", "mcp__ssh__ssh_download"}
+DIRECTORY_COMMANDS = {"cd", "pushd"}
+MUTATING_COMMANDS = {
+    "rm", "rmdir", "mv", "cp", "tee", "touch", "mkdir", "ln",
+    "chmod", "chown", "truncate", "install", "unlink", "shred",
+}
+COMMAND_WRAPPERS = {"sudo", "env", "command", "builtin", "exec", "nice", "nohup", "time"}
+SEPARATOR_CHARS = set(";&|()\n")
+SPECKIT_CACHE_ROOTS = (
+    "~/.claude-gw/plugins/cache/speckit",
+    "~/.claude/plugins/cache/speckit",
+)
+HEREDOC = re.compile(r"<<-?\s*(['\"]?)([A-Za-z_][A-Za-z0-9_]*)\1")
+
+
+class Denied(Exception):
+    """A tool call that leaves the project root."""
+
+
+def project_root() -> Path:
+    configured = os.environ.get("CLAUDE_PROJECT_DIR")
+    if configured:
+        return Path(configured).resolve()
+    # doc/arch/integration/claude/hooks/<this file> -> repository root
+    return Path(__file__).resolve().parents[5]
+
+
+def is_within(path: Path, base: Path) -> bool:
+    return path == base or base in path.parents
+
+
+def resolve(raw: str, base: Path) -> Path:
+    expanded = os.path.expanduser(os.path.expandvars(raw))
+    if "$" in expanded or "`" in expanded:
+        raise Denied(f"cannot resolve `{raw}` statically")
+    candidate = Path(expanded)
+    if not candidate.is_absolute():
+        candidate = base / candidate
+    return candidate.resolve()
+
+
+def check_path(path: Path, root: Path, label: str) -> None:
+    if is_within(path, root):
+        return
+    raise Denied(f"{label} `{path}` is outside the project root `{root}`")
+
+
+def strip_heredocs(command: str) -> str:
+    """Drop heredoc bodies: they are data, not shell words."""
+    kept: list[str] = []
+    terminators: list[str] = []
+    for line in command.split("\n"):
+        if terminators:
+            if line.strip() == terminators[0]:
+                terminators.pop(0)
+            continue
+        kept.append(line)
+        terminators.extend(match.group(2) for match in HEREDOC.finditer(line))
+    return "\n".join(kept)
+
+
+def is_separator(token: str) -> bool:
+    return all(char in SEPARATOR_CHARS for char in token)
+
+
+def split_segments(command: str) -> list[list[str]]:
+    lexer = shlex.shlex(strip_heredocs(command), posix=True, punctuation_chars=";&|()<>\n")
+    lexer.whitespace = " \t\r"
+    lexer.whitespace_split = True
+    lexer.commenters = ""
+    segments: list[list[str]] = [[]]
+    for token in lexer:
+        if is_separator(token):
+            segments.append([])
+        else:
+            segments[-1].append(token)
+    return [segment for segment in segments if segment]
+
+
+def strip_prefix(words: list[str]) -> list[str]:
+    index = 0
+    while index < len(words):
+        word = words[index]
+        if "=" in word and not word.startswith(("-", "=")) and word.split("=", 1)[0].isidentifier():
+            index += 1
+        elif word in COMMAND_WRAPPERS:
+            index += 1
+        else:
+            break
+    return words[index:]
+
+
+def is_speckit(words: list[str]) -> bool:
+    """True when the segment runs the speckit binary (bare or cached plugin path)."""
+    if not words:
+        return False
+    word = words[0]
+    if word == "speckit":
+        return True
+    candidate = Path(os.path.expanduser(word))
+    if not candidate.is_absolute() or candidate.name != "speckit":
+        return False
+    resolved = candidate.resolve()
+    return any(
+        is_within(resolved, Path(cache).expanduser().resolve())
+        for cache in SPECKIT_CACHE_ROOTS
+    )
+
+
+def option_value(words: list[str], option: str) -> str | None:
+    for position, word in enumerate(words):
+        if word == option and position + 1 < len(words):
+            return words[position + 1]
+        if word.startswith(option + "="):
+            return word.split("=", 1)[1]
+    return None
+
+
+def check_redirections(words: list[str], cwd: Path, root: Path) -> list[str]:
+    remaining: list[str] = []
+    position = 0
+    while position < len(words):
+        word = words[position]
+        is_operator = word and all(char in "<>&|" for char in word) and ("<" in word or ">" in word)
+        if not is_operator:
+            remaining.append(word)
+            position += 1
+            continue
+        target = words[position + 1] if position + 1 < len(words) else None
+        if ">" in word and target is not None and not target.isdigit() and target != "-":
+            check_path(resolve(target, cwd), root, "redirection target")
+        position += 2
+    return remaining
+
+
+def check_bash(command: str, cwd: Path, root: Path) -> None:
+    for segment in split_segments(command):
+        if is_speckit(strip_prefix(segment)):
+            continue
+        words = strip_prefix(check_redirections(segment, cwd, root))
+        if not words:
+            continue
+        name = os.path.basename(words[0])
+        arguments = words[1:]
+        if name in DIRECTORY_COMMANDS:
+            targets = [word for word in arguments if not word.startswith("-")]
+            if not targets:
+                raise Denied(f"`{name}` without a directory goes to the home directory")
+            target = resolve(targets[0], cwd)
+            check_path(target, root, "directory")
+            cwd = target
+        elif name in {"git", "make"} and (value := option_value(arguments, "-C")) is not None:
+            check_path(resolve(value, cwd), root, f"`{name} -C` directory")
+        elif name == "cargo" and (value := option_value(arguments, "--manifest-path")) is not None:
+            check_path(resolve(value, cwd), root, "cargo manifest")
+        elif name in MUTATING_COMMANDS:
+            for word in arguments:
+                if not word.startswith("-"):
+                    check_path(resolve(word, cwd), root, f"`{name}` argument")
+
+
+def check_call(payload: dict, root: Path) -> None:
+    tool = payload.get("tool_name", "")
+    arguments = payload.get("tool_input") or {}
+    cwd = Path(payload.get("cwd") or root).resolve()
+    if tool in FILE_TOOLS:
+        for key in FILE_TOOLS[tool]:
+            raw = arguments.get(key)
+            if raw:
+                check_path(resolve(raw, cwd), root, f"{tool} path")
+        if tool in {"Glob", "Grep"} and not arguments.get("path"):
+            check_path(cwd, root, f"{tool} working directory")
+    elif tool == "Bash":
+        check_bash(arguments.get("command", ""), cwd, root)
+    elif tool in SSH_LOCAL_PATH_TOOLS:
+        raw = arguments.get("local_path")
+        if raw:
+            check_path(resolve(raw, Path.home()), root, "local_path")
+
+
+def respond(decision: str, reason: str) -> None:
+    output = {
+        "hookSpecificOutput": {
+            "hookEventName": "PreToolUse",
+            "permissionDecision": decision,
+            "permissionDecisionReason": reason,
+        }
+    }
+    sys.stdout.write(json.dumps(output))
+
+
+def main() -> int:
+    try:
+        payload = json.load(sys.stdin)
+        check_call(payload, project_root())
+    except Denied as denial:
+        respond("deny", f"confine-to-project: {denial}. Stay inside the project directory.")
+    except Exception as error:  # fail closed on any parse or hook error
+        respond("deny", f"confine-to-project: hook error ({type(error).__name__}: {error}); call denied.")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

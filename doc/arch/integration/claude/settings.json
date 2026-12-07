@@ -1,0 +1,81 @@
+{
+  "$schema": "https://json.schemastore.org/claude-code-settings.json",
+  "permissions": {
+    "allow": [
+      "Bash(make dev)",
+      "Bash(make check)",
+      "Bash(make fmt)",
+      "Bash(make lint-dev)",
+      "Bash(make test)",
+      "Bash(make test-integration)",
+      "Bash(make gates)",
+      "Bash(make tools-export-check)",
+      "Bash(make info)",
+      "Bash(cargo nextest run:*)",
+      "Bash(speckit:*)"
+    ],
+    "deny": [
+      "Bash(make release)",
+      "Bash(make release-min)",
+      "Bash(make all)",
+      "Bash(make install)",
+      "Bash(make sign)",
+      "Bash(make lint)",
+      "Bash(sudo make:*)",
+      "Bash(cargo build --release:*)",
+      "Bash(cargo build -r:*)",
+      "Bash(cargo clippy --release:*)",
+      "Bash(git push:*)",
+      "Bash(git merge:*)"
+    ]
+  },
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "^(Read|Write|Edit|MultiEdit|NotebookEdit|Glob|Grep|LSP|Bash|mcp__ssh__ssh_upload|mcp__ssh__ssh_download)$",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"${CLAUDE_PROJECT_DIR}/doc/arch/integration/claude/hooks/confine-to-project\"",
+            "timeout": 10,
+            "statusMessage": "Checking the call stays inside the project"
+          }
+        ]
+      }
+    ],
+    "SubagentStart": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "speckit",
+            "args": [
+              "hook",
+              "subagent-start"
+            ],
+            "timeout": 5
+          }
+        ]
+      }
+    ]
+  },
+  "enabledPlugins": {
+    "cue-lsp@speckit-local": true,
+    "pyright-lsp@claude-plugins-official": true,
+    "rust-analyzer-lsp@claude-plugins-official": true
+  },
+  "extraKnownMarketplaces": {
+    "claude-plugins-official": {
+      "source": {
+        "source": "github",
+        "repo": "anthropics/claude-plugins-official"
+      }
+    },
+    "speckit-local": {
+      "source": {
+        "source": "directory",
+        "path": "./doc/arch/integration/claude/marketplaces"
+      }
+    }
+  }
+}

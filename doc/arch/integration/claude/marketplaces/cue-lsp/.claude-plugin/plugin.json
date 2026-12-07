@@ -1,0 +1,20 @@
+{
+  "name": "cue-lsp",
+  "description": "cue-lsp language server for .cue files. Synced by `speckit lsp sync`.",
+  "version": "1.0.0",
+  "author": {
+    "name": "speckit"
+  },
+  "license": "AGPL-3.0-only",
+  "lspServers": {
+    "cue": {
+      "command": "cue",
+      "args": [
+        "lsp"
+      ],
+      "extensionToLanguage": {
+        ".cue": "cue"
+      }
+    }
+  }
+}
