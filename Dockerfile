@@ -9,7 +9,7 @@ COPY . .
 
 # Build the actual binary
 RUN apk update && apk add --no-cache \
-    openssl-dev zlib-dev musl-dev \
+    bash openssl-dev zlib-dev musl-dev sccache \
     openssl-libs-static zlib-static \
     && rm -rf /var/cache/apk/*
 RUN cargo build --release

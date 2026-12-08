@@ -1,5 +1,12 @@
-#!/bin/sh
+#!/usr/bin/env bash
 # rustc wrapper for sccache.
+#
+# The shebang is bash on purpose. dash (the Debian/Ubuntu /bin/sh) drops every
+# environment variable whose name is not a shell identifier when it starts, and
+# cargo sets `CARGO_BIN_EXE_<bin>` for integration tests. A `/bin/sh` wrapper
+# therefore hides those variables from sccache and rustc, so any integration
+# test calling `env!("CARGO_BIN_EXE_...")` fails to compile on a cache miss.
+# bash keeps them. Keep `bash` installed in the Dockerfile builder stage.
 #
 # sccache 0.19 exits 1 on every rustc call while `CARGO_INCREMENTAL=1` is
 # exported ("incremental compilation is prohibited: Unset CARGO_INCREMENTAL to
