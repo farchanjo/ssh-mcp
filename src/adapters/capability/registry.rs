@@ -118,9 +118,11 @@ impl CapabilityRegistry {
     /// Forget every recorded capability for `peer_id`.
     ///
     /// Called by the peer-GC pump when an rmcp transport closes.
-    /// Idempotent — silent no-op on never-recorded peers.
-    pub fn forget_peer(&self, peer_id: &PeerId) {
-        self.peers.remove(peer_id);
+    /// Returns whether an entry was removed; a never-recorded peer is a
+    /// silent `false` no-op.
+    #[must_use]
+    pub fn forget_peer(&self, peer_id: &PeerId) -> bool {
+        self.peers.remove(peer_id).is_some()
     }
 
     /// Number of peers with at least one recorded capability. Test
@@ -183,7 +185,7 @@ mod tests {
         let peer = pid("peer-1");
         reg.record_capability(peer.clone(), CapabilityFlag::InlinePush, true);
         assert!(reg.peer_has_capability(&peer, CapabilityFlag::InlinePush));
-        reg.forget_peer(&peer);
+        assert!(reg.forget_peer(&peer));
         assert!(!reg.peer_has_capability(&peer, CapabilityFlag::InlinePush));
         assert!(reg.is_empty());
     }
@@ -193,7 +195,7 @@ mod tests {
         let reg = CapabilityRegistry::new();
         let peer = pid("never-seen");
         // Must not panic / not allocate beyond the empty registry.
-        reg.forget_peer(&peer);
+        assert!(!reg.forget_peer(&peer));
         assert_eq!(reg.len(), 0);
     }
 
@@ -231,7 +233,7 @@ mod tests {
         assert!(reg.peer_has_capability(&alice, CapabilityFlag::InlinePush));
         assert!(!reg.peer_has_capability(&bob, CapabilityFlag::InlinePush));
         // Forgetting alice must not touch bob's state.
-        reg.forget_peer(&alice);
+        let _ = reg.forget_peer(&alice);
         assert!(!reg.peer_has_capability(&alice, CapabilityFlag::InlinePush));
         assert!(!reg.peer_has_capability(&bob, CapabilityFlag::InlinePush));
         assert_eq!(reg.len(), 1);

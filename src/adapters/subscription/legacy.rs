@@ -862,7 +862,7 @@ fn run_peer_gc_tick(peer_table: Option<&PeerTable>, capabilities: Option<&Capabi
     let table_dropped = peer_table.map_or(0, |table| {
         table.gc_closed_peers_with(|id| {
             if let Some(reg) = capabilities {
-                reg.forget_peer(id);
+                let _ = reg.forget_peer(id);
             }
         })
     });

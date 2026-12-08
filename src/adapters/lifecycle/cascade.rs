@@ -174,20 +174,13 @@ impl CascadeCoordinator {
             .is_some_and(|r| r.value().state.load(Ordering::Acquire) == SESSION_REAPED)
     }
 
-    /// Drop the session entry once it is reaped and idle. Called by
-    /// the session reaper to keep the coordinator's `DashMap` size
-    /// bounded over long-running deployments.
-    pub fn drop_session(&self, session_id: &SessionId) {
-        self.sessions.remove(session_id);
-    }
-
     /// Drop every session that has already fired its auto-disconnect hook
     /// (`SESSION_REAPED`) and carries no active resource refs.
     ///
     /// Called by the leak-watcher eviction sweep (BUG #18) so the
     /// coordinator's `DashMap` stays bounded across long-running
-    /// deployments — the per-session [`Self::drop_session`] path is never
-    /// reached in production. A re-`inc_session` after the drop simply
+    /// deployments — the per-session removal path is never reached in
+    /// production. A re-`inc_session` after the drop simply
     /// recreates a fresh `Active` entry.
     pub fn sweep_reaped_sessions(&self) {
         // Retain a session while it still holds active refs OR has not yet
@@ -348,7 +341,7 @@ mod tests {
         let c = CascadeCoordinator::new();
         let s = sess("s-1");
         c.inc_session(&s);
-        c.drop_session(&s);
+        c.sessions.remove(&s);
         assert_eq!(c.session_active_refs(&s), 0);
     }
 
@@ -456,7 +449,7 @@ mod tests {
         c.inc_session(&s);
         // Concurrent drop + close — the close path tolerates an
         // already-dropped session.
-        c.drop_session(&s);
+        c.sessions.remove(&s);
         c.on_resource_closed(ResourceKind::Shell, "x", &s);
         assert_eq!(c.session_active_refs(&s), 0);
     }
@@ -468,7 +461,7 @@ mod tests {
         c.inc_session(&s);
         c.on_resource_closed(ResourceKind::Shell, "x", &s);
         assert!(c.is_session_reaped(&s));
-        c.drop_session(&s);
+        c.sessions.remove(&s);
         c.inc_session(&s);
         assert!(!c.is_session_reaped(&s));
     }

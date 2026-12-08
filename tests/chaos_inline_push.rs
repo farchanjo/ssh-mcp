@@ -299,7 +299,7 @@ async fn chaos_inline_peer_gc_evicts_during_fan_out() {
     let gc_peer_id = peer_id.clone();
     let gc = tokio::spawn(async move {
         tokio::time::sleep(Duration::from_millis(2)).await;
-        gc_registry.forget_peer(&gc_peer_id);
+        assert!(gc_registry.forget_peer(&gc_peer_id));
     });
     for _ in 0..100 {
         br.notify_lanes_with_bytes("shell://gc/output", b"ABCDEFGH")

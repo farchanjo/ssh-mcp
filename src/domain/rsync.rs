@@ -148,6 +148,30 @@ impl RsyncStatus {
     }
 }
 
+/// Terminal outcome a session can be forced to.
+///
+/// The three terminal [`RsyncStatus`] variants only: a non-terminal
+/// status is unrepresentable at the [`RsyncSession::terminate`] call.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TerminalStatus {
+    /// The sync finished cleanly.
+    Completed,
+    /// The sync aborted with an error.
+    Failed,
+    /// The sync was cancelled by the operator.
+    Cancelled,
+}
+
+impl From<TerminalStatus> for RsyncStatus {
+    fn from(outcome: TerminalStatus) -> Self {
+        match outcome {
+            TerminalStatus::Completed => Self::Completed,
+            TerminalStatus::Failed => Self::Failed,
+            TerminalStatus::Cancelled => Self::Cancelled,
+        }
+    }
+}
+
 /// One per-file outcome the transport reports back to the aggregate.
 ///
 /// Kept in the domain layer so a caller states the event instead of
@@ -304,25 +328,11 @@ impl RsyncSession {
         }
     }
 
-    /// Force-flip the status to [`RsyncStatus::Completed`] regardless
-    /// of the current state. Idempotent: a subsequent terminal
-    /// transition observes the terminal state and returns the
-    /// observed status without changing it.
-    pub fn complete(&self) {
-        self.force_terminal(RsyncStatus::Completed);
-    }
-
-    /// Force-flip to [`RsyncStatus::Failed`]. Idempotent.
-    pub fn fail(&self) {
-        self.force_terminal(RsyncStatus::Failed);
-    }
-
-    /// Force-flip to [`RsyncStatus::Cancelled`]. Idempotent.
-    pub fn cancel(&self) {
-        self.force_terminal(RsyncStatus::Cancelled);
-    }
-
-    fn force_terminal(&self, target: RsyncStatus) {
+    /// Force-flip the status to the terminal `outcome` regardless of
+    /// the current state. Idempotent: a subsequent terminal transition
+    /// observes the terminal state and returns without changing it.
+    pub fn terminate(&self, outcome: TerminalStatus) {
+        let target = RsyncStatus::from(outcome);
         let mut current = self.status.load(Ordering::Acquire);
         loop {
             if let Some(status) = RsyncStatus::from_byte(current)
@@ -363,7 +373,7 @@ impl RsyncSession {
 
 #[cfg(test)]
 mod tests {
-    use super::{FileOutcome, RsyncSession, RsyncStatus};
+    use super::{FileOutcome, RsyncSession, RsyncStatus, TerminalStatus};
     use crate::domain::ids::SessionId;
     use crate::domain::rsync_ids::RsyncId;
 
@@ -489,33 +499,33 @@ mod tests {
     #[test]
     fn complete_lands_terminal_state_idempotently() {
         let s = fresh();
-        s.complete();
+        s.terminate(TerminalStatus::Completed);
         assert_eq!(s.status(), RsyncStatus::Completed);
         // Subsequent terminal calls observe the terminal state and
         // do not flip back.
-        s.fail();
+        s.terminate(TerminalStatus::Failed);
         assert_eq!(s.status(), RsyncStatus::Completed);
-        s.cancel();
+        s.terminate(TerminalStatus::Cancelled);
         assert_eq!(s.status(), RsyncStatus::Completed);
     }
 
     #[test]
     fn fail_lands_terminal_state_idempotently() {
         let s = fresh();
-        s.fail();
+        s.terminate(TerminalStatus::Failed);
         assert_eq!(s.status(), RsyncStatus::Failed);
-        s.complete();
-        s.cancel();
+        s.terminate(TerminalStatus::Completed);
+        s.terminate(TerminalStatus::Cancelled);
         assert_eq!(s.status(), RsyncStatus::Failed);
     }
 
     #[test]
     fn cancel_lands_terminal_state_idempotently() {
         let s = fresh();
-        s.cancel();
+        s.terminate(TerminalStatus::Cancelled);
         assert_eq!(s.status(), RsyncStatus::Cancelled);
-        s.complete();
-        s.fail();
+        s.terminate(TerminalStatus::Completed);
+        s.terminate(TerminalStatus::Failed);
         assert_eq!(s.status(), RsyncStatus::Cancelled);
     }
 

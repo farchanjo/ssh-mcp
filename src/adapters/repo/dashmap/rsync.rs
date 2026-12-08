@@ -188,7 +188,7 @@ mod tests {
     use super::DashMapRsyncRepo;
     use crate::domain::error::DomainError;
     use crate::domain::ids::SessionId;
-    use crate::domain::rsync::{FileOutcome, RsyncSession};
+    use crate::domain::rsync::{FileOutcome, RsyncSession, TerminalStatus};
     use crate::domain::rsync_ids::RsyncId;
     use crate::ports::rsync_repo::RsyncRepository;
     use std::sync::Arc;
@@ -310,7 +310,7 @@ mod tests {
         let cap = 2_usize;
         for i in 0..cap {
             let done = fresh(&format!("rs-done-{i}"), "s-cap");
-            done.complete();
+            done.terminate(TerminalStatus::Completed);
             repo.insert_if_under_cap(done, cap)
                 .await
                 .expect("terminal insert");

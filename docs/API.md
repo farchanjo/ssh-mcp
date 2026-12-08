@@ -1029,7 +1029,7 @@ NEXT: sub_open uri=rsync://01902e76-.../progress | ssh_rsync_stats rsync_id=0190
 
 ### ssh_rsync_cancel
 
-Cancel a live rsync session. Idempotent: cancelling an already-terminated session is a no-op. Drives `RsyncSession::cancel()` (CAS to `Cancelled`) and tears down the russh channel through the `RsyncTransportPort::close` path.
+Cancel a live rsync session. Idempotent: cancelling an already-terminated session is a no-op. Drives `RsyncSession::terminate(TerminalStatus::Cancelled)` (CAS to `Cancelled`) and tears down the russh channel through the `RsyncTransportPort::close` path.
 
 | Field | Type | Default | Description |
 |-------|------|---------|-------------|

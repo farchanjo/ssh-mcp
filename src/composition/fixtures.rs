@@ -44,7 +44,7 @@ mod tests {
         let peer = PeerId::new("fixture-peer".to_string());
         reg.record_capability(peer.clone(), CapabilityFlag::InlinePush, true);
         assert!(reg.peer_has_capability(&peer, CapabilityFlag::InlinePush));
-        reg.forget_peer(&peer);
+        assert!(reg.forget_peer(&peer));
         assert!(reg.is_empty());
     }
 }

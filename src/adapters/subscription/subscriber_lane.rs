@@ -1205,6 +1205,11 @@ mod tests {
         assert!(!summary.paused);
     }
 
+    #[test]
+    fn inline_lane_counter_tracks_opt_in_and_close_sync() {
+        inline_lane_counter_tracks_opt_in_and_close();
+    }
+
     #[tokio::test(flavor = "multi_thread")]
     async fn inline_lane_counter_tracks_opt_in_and_close() {
         let a = adapter();

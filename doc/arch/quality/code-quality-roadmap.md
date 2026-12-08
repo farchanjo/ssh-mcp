@@ -25,17 +25,23 @@ same census reads 6,272: `switch.type-code` and `module.special-general-mix`
 are zero, `module.shallow` is 60 (+2: `command.rs`, `command_async.rs`) and
 `one-type-per-file` is 110 (+6: feature 012 split files); the rest of the
 delta is files that fell inside the validator scan horizon. Feature 013
-retired eight `module.pass-through` sites; the three residual
-`complete`/`fail`/`cancel` forwards are F-03b's, and the rule now reads 18.
+retired eight `module.pass-through` sites; feature 014 retired five more and
+recorded four residuals, so the rule reads 13, of which 9 are the fake slice.
 The five recurrence items fire in 48 of the last 50 runs
 (`speckit missing --offline`). Counts below are findings, not files, unless a
 column says otherwise.
+
+**Residual policy.** A flagged forward that is the right design is recorded
+as an accepted residual with its reason; it is not inlined to dodge the
+detector. Consequently `module.pass-through` will not clear while the four
+non-fake residuals stand, and the owner decides at the end of phase R whether
+to accept that or to inline a contract.
 
 | Rule | Findings | Production | Test modules | Files |
 | --- | ---: | ---: | ---: | ---: |
 | `switch.type-code` | 0 | 0 | 0 | 0 |
 | `module.special-general-mix` | 0 | 0 | 0 | 0 |
-| `module.pass-through` | 18 | 18 | 0 | 11 |
+| `module.pass-through` | 13 | 13 | 0 | 9 |
 | `module.shallow` | 60 | 60 | 0 | 60 |
 | `name.hard-to-describe` | 1,268 | 367 | 901 | 186 |
 | `calisthenics-code.one-type-per-file` | 110 | 110 | 0 | 110 |
@@ -130,7 +136,7 @@ low, medium or high on blast radius and rollback difficulty.
 | F-01 | `switch-type-code-enums` | `switch.type-code` | 3 sites: `src/domain/lifecycle.rs:83` (`from_u8`), `src/adapters/rsync/wire/io.rs:132` (`from_wire`), `src/adapters/serial/state.rs:538` (`into_tokio_data_bits`) | ADR 0015 | no (rsync bytes fixed) | no | 0015, 0016 | medium | unit round-trip tests per site; validate count 3 -> 0 on two runs; v7 snapshot unchanged |
 | F-02 | `module-special-general-split` | `module.special-general-mix` | 4 files: `adapters/lifecycle/leak_watcher.rs`, `adapters/notifier/rmcp_peer.rs`, `adapters/ssh/internal/client.rs`, `application/subscription_admin.rs` | ADR 0014 | no | no | 0014, 0017 | medium | module split with `crate::` imports (D-06); existing tests green; count 4 -> 0 |
 | F-03a | `pass-through-domain-ports` | `module.pass-through` | 8 sites: `domain/rsync.rs` 4 (`with_files_total`, `with_bytes_total`, `record_file_deleted`, `record_file_failed`), `domain/session.rs` 2, `ports/connect_flight.rs` 2 | F-01 | no | no | 0015 | medium | deepen the wrappers; 8 -> 0; the three residual `complete`/`fail`/`cancel` move to F-03b |
-| F-03b | `pass-through-adapters` | `module.pass-through` | 18 sites: the three residual `domain/rsync.rs` (`complete`, `fail`, `cancel`), `ssh/fake.rs` 6, `rsync/fake/transport.rs` 2, `sftp/fake.rs` 1, `clock/fake.rs` 1, `capability/registry.rs` 1, `lifecycle/cascade.rs` 1, `subscription/flush_state.rs` 1, `subscription/subscriber_lane.rs` 1, `sftp/russh_sftp_adapter.rs` 1 | F-03a | no | no | 0015 | medium | fake forwards become the fake's decision; count 18 -> 0 on two runs |
+| F-03b | `pass-through-adapters` | `module.pass-through` | 13 sites: 4 accepted non-fake residuals (`clock/fake.rs` `set`, `sftp/russh_sftp_adapter.rs` `register`, `subscription/flush_state.rs` `mark_dirty`, `subscription/subscriber_lane.rs` `set_inline_push`) and 9 fakes (`ssh/fake.rs` 6, `rsync/fake/transport.rs` 2, `sftp/fake.rs` 1) | F-03a | no | no | 0015, 0019 | medium | fake forwards become the fake's decision; the 4 residuals stay with reasons; count 13 -> 4, then the owner decides whether the recurrence can clear |
 | F-04a | `shallow-ports-application` | `module.shallow` | 12 files: `ports/` 8, `application/` 4 | F-03b | no | no | 0014 | medium | fold or widen; count under `ports/` and `application/` -> 0 |
 | F-04b | `shallow-adapters-runtime` | `module.shallow` | 23 files: `adapters/repo/` 6, `adapters/ssh/` 3 plus `internal/command.rs` and `internal/command_async.rs` (feature 012), `adapters/sftp/` 3, `adapters/rsync/` 9 | F-04a | no | no | 0014 | medium | fold or widen; count under those trees -> 0 |
 | F-04c | `shallow-adapters-services` | `module.shallow` | 12 files: `adapters/subscription/` 6, `adapters/lifecycle/` 2, `adapters/config/` 1, `adapters/notifier/` 1, `adapters/auth/` 1, `adapters/connect_flight/` 1 | F-04b | no | no | 0014 | medium | fold or widen; count under those trees -> 0 |

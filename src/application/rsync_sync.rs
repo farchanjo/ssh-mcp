@@ -24,7 +24,7 @@ use crate::adapters::rsync::types::{PreserveFlags, RsyncProgressEvent};
 use crate::domain::command::CommandRequest;
 use crate::domain::error::DomainError;
 use crate::domain::ids::SessionId;
-use crate::domain::rsync::{FileOutcome, RsyncSession, RsyncStats, RsyncStatus};
+use crate::domain::rsync::{FileOutcome, RsyncSession, RsyncStats, RsyncStatus, TerminalStatus};
 use crate::domain::rsync_ids::RsyncId;
 use crate::ports::config::ConfigPort;
 use crate::ports::id_generator::IdGeneratorPort;
@@ -506,7 +506,7 @@ where
             .get(rsync_id)
             .await?
             .ok_or_else(|| not_found(rsync_id))?;
-        entity.cancel();
+        entity.terminate(TerminalStatus::Cancelled);
         // Both transports' close paths are idempotent — closing a
         // session that the other transport opened is a no-op.
         self.wire.close(rsync_id).await?;
@@ -787,14 +787,14 @@ async fn pump_progress_events<T>(
                 // `Failed` so the snapshot eventually flips off
                 // `Pending` for callers polling `ssh_rsync_stats`, and
                 // end the resource so its lane and debouncer go too.
-                session.fail();
+                session.terminate(TerminalStatus::Failed);
                 if let Some(sink) = resource_end {
                     sink.terminal(ResourceKind::Rsync, rsync_id.as_str());
                 }
                 return;
             }
             Err(_) => {
-                session.fail();
+                session.terminate(TerminalStatus::Failed);
                 if let Some(sink) = resource_end {
                     sink.terminal(ResourceKind::Rsync, rsync_id.as_str());
                 }
@@ -833,14 +833,14 @@ fn apply_terminal_event(
 ) -> bool {
     match event {
         RsyncProgressEvent::SyncCompleted { .. } => {
-            session.complete();
+            session.terminate(TerminalStatus::Completed);
             if let Some(sink) = resource_end {
                 sink.terminal(ResourceKind::Rsync, rsync_id.as_str());
             }
             true
         }
         RsyncProgressEvent::SessionFailed { .. } => {
-            session.fail();
+            session.terminate(TerminalStatus::Failed);
             if let Some(sink) = resource_end {
                 sink.terminal(ResourceKind::Rsync, rsync_id.as_str());
             }
@@ -923,7 +923,7 @@ mod tests {
     use crate::domain::error::DomainError;
     use crate::domain::identity::Address;
     use crate::domain::ids::SessionId;
-    use crate::domain::rsync::RsyncSession;
+    use crate::domain::rsync::{RsyncSession, TerminalStatus};
     use crate::domain::rsync_ids::RsyncId;
     use crate::domain::session::SessionEntity;
     use crate::ports::rsync_repo::RsyncRepository;
@@ -1230,7 +1230,7 @@ mod tests {
                 RsyncId::new(format!("rs-done-{i}")),
                 session_id.clone(),
             ));
-            seeded.fail();
+            seeded.terminate(TerminalStatus::Failed);
             repo.insert_if_under_cap(seeded, 4)
                 .await
                 .expect("terminal insert");
