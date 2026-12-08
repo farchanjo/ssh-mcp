@@ -18,12 +18,12 @@
 use crate::embed::grace_timeout::GraceTimeout;
 use std::future::Future;
 use std::time::Duration;
+#[cfg(unix)]
 use tokio::signal::unix::{Signal, SignalKind, signal};
 use tokio::task::JoinHandle;
 use tokio::time::timeout;
 use tokio_util::sync::CancellationToken;
 
-#[cfg(unix)]
 /// Spawn the signal listener task. Cancels `shutdown` on the first
 /// SIGTERM / SIGINT / SIGHUP. Returns the join handle so callers can
 /// optionally `.await` it on graceful exit.

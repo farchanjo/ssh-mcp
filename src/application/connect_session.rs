@@ -638,10 +638,7 @@ mod tests {
         let outcome = uc.execute(req).await.expect("execute");
         match outcome {
             ConnectOutcome::Connected {
-                session,
-                replaced,
-                retries: _,
-                ..
+                session, replaced, ..
             } => {
                 assert_ne!(session.id.as_str(), "explicit-dead");
                 assert_eq!(replaced, 0);
@@ -735,10 +732,7 @@ mod tests {
         let outcome = uc.execute(req).await.expect("execute");
         match outcome {
             ConnectOutcome::Connected {
-                session,
-                replaced,
-                retries: _,
-                ..
+                session, replaced, ..
             } => {
                 assert_ne!(session.id, seeded.id);
                 assert_eq!(replaced, 0);
@@ -768,10 +762,7 @@ mod tests {
         let outcome = uc.execute(base_request()).await.expect("execute");
         match outcome {
             ConnectOutcome::Connected {
-                session,
-                replaced,
-                retries: _,
-                ..
+                session, replaced, ..
             } => {
                 assert_eq!(replaced, 1);
                 assert_ne!(session.id, seeded.id);

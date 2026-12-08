@@ -96,6 +96,32 @@ changed.
   names, arguments, response keys, error codes, push schemes, env vars and
   defaults stay as they are.
 
+### Fixed
+
+- **The Windows build works again after `v7.2.0`.** Feature 020 (`328d0f81`)
+  moved the `#[cfg(unix)]` attributes off the unix-only imports onto
+  platform-neutral items (`Strategy`, `FLIST_TOP_LEVEL`, `ITEM_TRANSFER`,
+  `spawn_signal_listener`), and feature 021 hoisted unix-only imports
+  ungated, so every Windows build since `v7.2.0` failed. The gates now match
+  the platform again: unix behavior is unchanged, and Windows compiles and
+  regains its documented `not(unix)` stubs — no-op mode bits, the
+  `symlink unsupported on this platform` error and a signal listener parked
+  on the cancellation token (`src/adapters/ssh/internal/auth/chain.rs`,
+  `src/embed/signals.rs`, `src/adapters/rsync/wire/flist.rs`,
+  `src/adapters/rsync/wire/receiver.rs`).
+- **The six pre-existing Windows-only clippy lints are fixed without a new
+  `allow`/`expect`**: `missing_const_for_fn` on `pick_mode`, `pick_uid`,
+  `pick_gid` and the `not(unix)` `apply_mode_bits` is cleared by `const fn`
+  platform variants, `unused_async` on the `not(unix)` `create_symlink` by
+  returning a `std::future::ready` value, and `absolute_paths` on the agent
+  pipe connect by importing `NamedPipeClient`
+  (`src/adapters/rsync/wire/flist.rs`,
+  `src/adapters/rsync/wire/receiver.rs`,
+  `src/adapters/ssh/internal/auth/agent_auth.rs`).
+- **The CI Python step resolves an interpreter on Windows again.** It tries
+  `py -3`, then `python`, and keeps `python3` on Unix, so the Windows job no
+  longer fails on a missing `python3` (`.github/workflows/ci.yml`).
+
 ## [7.2.0] — 2026-12-07
 
 Minor release. Session reuse safety: concurrent `ssh_connect(reuse=auto)` calls

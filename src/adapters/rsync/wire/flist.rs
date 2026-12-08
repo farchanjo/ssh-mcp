@@ -69,6 +69,7 @@ use crate::adapters::rsync::wire::session::{
 use crate::domain::error::DomainError;
 use globset::GlobSet;
 use std::fs::Metadata;
+#[cfg(unix)]
 use std::os::unix::fs::MetadataExt;
 use std::path::Path;
 use std::path::PathBuf;
@@ -83,7 +84,6 @@ use tokio::io::{AsyncRead, AsyncWrite};
 /// Top-level directory marker — needed for remote `--delete`. Mirrors
 /// openrsync's `FLIST_TOP_LEVEL` (0x0001) and upstream rsync's
 /// `XMIT_TOP_DIR`.
-#[cfg(unix)]
 pub const FLIST_TOP_LEVEL: u8 = 0x01;
 
 /// Mode bits identical to the previous entry. Mirrors openrsync's
@@ -1750,7 +1750,18 @@ const fn pick_mtime(real: i64, preserve: PreserveFlags) -> i64 {
 /// type marker when `preserve.perms` is set, the synthetic default
 /// otherwise. The synthetic default is `0o755` for directories and
 /// `0o644` for everything else.
+#[cfg(unix)]
 fn pick_mode(metadata: &Metadata, is_directory: bool, preserve: PreserveFlags) -> u32 {
+    if preserve.perms {
+        let real = real_mode(metadata);
+        let kind = if is_directory { S_IFDIR } else { real & S_IFMT };
+        return (real & !S_IFMT) | kind;
+    }
+    walk_mode_default(is_directory)
+}
+
+#[cfg(not(unix))]
+const fn pick_mode(metadata: &Metadata, is_directory: bool, preserve: PreserveFlags) -> u32 {
     if preserve.perms {
         let real = real_mode(metadata);
         let kind = if is_directory { S_IFDIR } else { real & S_IFMT };
@@ -1761,7 +1772,16 @@ fn pick_mode(metadata: &Metadata, is_directory: bool, preserve: PreserveFlags) -
 
 /// Pick the wire uid — real on-disk uid when `preserve.owner` is set,
 /// `0` otherwise.
+#[cfg(unix)]
 fn pick_uid(metadata: &Metadata, preserve: PreserveFlags) -> u32 {
+    if preserve.owner {
+        return real_uid(metadata);
+    }
+    0
+}
+
+#[cfg(not(unix))]
+const fn pick_uid(metadata: &Metadata, preserve: PreserveFlags) -> u32 {
     if preserve.owner {
         return real_uid(metadata);
     }
@@ -1770,7 +1790,16 @@ fn pick_uid(metadata: &Metadata, preserve: PreserveFlags) -> u32 {
 
 /// Pick the wire gid — real on-disk gid when `preserve.group` is set,
 /// `0` otherwise.
+#[cfg(unix)]
 fn pick_gid(metadata: &Metadata, preserve: PreserveFlags) -> u32 {
+    if preserve.group {
+        return real_gid(metadata);
+    }
+    0
+}
+
+#[cfg(not(unix))]
+const fn pick_gid(metadata: &Metadata, preserve: PreserveFlags) -> u32 {
     if preserve.group {
         return real_gid(metadata);
     }
@@ -1888,6 +1917,7 @@ mod tests {
     use crate::adapters::rsync::wire::gen_flist_filtered;
     use crate::adapters::rsync::wire::is_reg;
     use crate::adapters::rsync::wire::send_flist;
+    #[cfg(unix)]
     use std::os::unix::fs::PermissionsExt;
     use tokio::io::AsyncReadExt;
     use tokio::io::duplex;

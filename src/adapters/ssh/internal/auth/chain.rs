@@ -19,7 +19,6 @@ use russh::client;
 use std::path::PathBuf;
 use tracing::debug;
 
-#[cfg(unix)]
 /// Statically dispatched russh-handshake strategy variant.
 ///
 /// AFIT is not dyn-safe, so heterogeneous strategies cannot be stored

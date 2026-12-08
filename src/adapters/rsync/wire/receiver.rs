@@ -64,10 +64,15 @@ use crate::domain::rsync_stats::RsyncStats;
 use std::cmp::Reverse;
 use std::collections::HashSet;
 use std::fs::{FileTimes, Metadata, OpenOptions};
+#[cfg(unix)]
 use std::fs::{Permissions, set_permissions};
+#[cfg(not(unix))]
+use std::future;
 use std::io;
 use std::io::SeekFrom;
+#[cfg(unix)]
 use std::os::unix::fs::PermissionsExt;
+#[cfg(unix)]
 use std::os::unix::fs::symlink;
 use std::path::PathBuf;
 use std::time::{Duration, SystemTime};
@@ -76,10 +81,10 @@ use tokio::io::AsyncSeekExt;
 use tokio::io::AsyncWriteExt;
 use tokio::io::{AsyncRead, AsyncWrite};
 use tokio::sync::mpsc::Sender;
+#[cfg(unix)]
 use tokio::task::spawn_blocking;
 use tokio_util::sync::CancellationToken;
 
-#[cfg(unix)]
 /// Bit set on `iflags` shorts that would mean "transfer me" if the
 /// receiver were itemizing. Mirrors upstream rsync 3.2.7's
 /// `ITEM_TRANSFER = 1 << 15` (`rsync.h` line 229). Slice 7 always
@@ -612,7 +617,7 @@ fn apply_mode_bits(path: &Path, mode: u32) {
 }
 
 #[cfg(not(unix))]
-fn apply_mode_bits(_path: &Path, _mode: u32) {
+const fn apply_mode_bits(_path: &Path, _mode: u32) {
     // No-op on non-Unix hosts. The wire mode field is a POSIX
     // construct — mirroring it onto e.g. NTFS would be a synthetic
     // mapping the rsync wire never specifies.
@@ -744,8 +749,10 @@ async fn create_symlink(link: &Path, target: &Path) -> io::Result<()> {
 }
 
 #[cfg(not(unix))]
-async fn create_symlink(_link: &Path, _target: &Path) -> io::Result<()> {
-    Err(io::Error::other("symlink unsupported on this platform"))
+fn create_symlink(_link: &Path, _target: &Path) -> future::Ready<io::Result<()>> {
+    future::ready(Err(io::Error::other(
+        "symlink unsupported on this platform",
+    )))
 }
 
 /// Apply mode + mtime to a destination directory after every child has
@@ -1443,30 +1450,33 @@ impl ZeroStats {
     reason = "test code uses unwrap/expect for brevity per project convention"
 )]
 mod tests {
-    use super::ZeroStats;
-    use super::apply_post_attrs;
     use super::cleanup_failed_tempfile;
     use super::write_literal_sparse;
     use super::{
-        ITEM_MISSING_DATA, ITEM_TRANSFER, build_keep_set, consume_token_stream, delete_extras,
-        next_token, sort_request_entries, tempfile_for, write_null_sum,
+        build_keep_set, consume_token_stream, delete_extras, next_token, sort_request_entries,
+        tempfile_for, write_null_sum,
     };
+    // Only the cfg(unix) attr tests below consume these symbols.
+    #[cfg(unix)]
+    use super::{ITEM_MISSING_DATA, ITEM_TRANSFER, ZeroStats, apply_post_attrs};
     use super::{SPARSE_RUN_THRESHOLD, finalize_sparse_length};
     use crate::adapters::rsync::wire::Flist;
     use crate::adapters::rsync::wire::MplexReader;
     use crate::adapters::rsync::wire::MplexWriter;
     use crate::adapters::rsync::wire::Path;
+    #[cfg(unix)]
     use crate::adapters::rsync::wire::ReceiverApplyOpts;
     use crate::adapters::rsync::wire::WireSession;
     use crate::adapters::rsync::wire::receiver::FileHasher;
     use crate::adapters::rsync::wire::receiver::PathBuf;
+    #[cfg(unix)]
     use crate::adapters::rsync::wire::receiver::apply_file_attrs;
     use crate::adapters::rsync::wire::receiver::fs;
+    #[cfg(unix)]
     use std::os::unix::fs::PermissionsExt;
     use tokio::io::AsyncSeekExt;
     use tokio::io::AsyncWriteExt;
     use tokio::io::duplex;
-    // Only the cfg(unix) attr tests below consume these two symbols.
     #[cfg(unix)]
     #[test]
     fn iflags_layout_matches_upstream_constants() {

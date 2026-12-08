@@ -117,24 +117,36 @@ jobs:
         shell: bash
         run: RUSTFLAGS="--cfg loom" cargo nextest run --tests --features test-fixtures
 
+      # Windows has no `python3` on PATH: the python.org installer ships the
+      # `py` launcher (and optionally `python`), while Unix keeps `python3`.
       - name: Set up Python venv
         shell: bash
         run: |
-          python3 -m venv .venv-ci
           if [ "$RUNNER_OS" = "Windows" ]; then
-            echo "VPY=$GITHUB_WORKSPACE/.venv-ci/Scripts/python.exe" >> "$GITHUB_ENV"
+            if py -3 --version >/dev/null 2>&1; then
+              PYTHON=(py -3)
+            elif python --version >/dev/null 2>&1; then
+              PYTHON=(python)
+            else
+              echo "::error::no Python 3 interpreter on PATH (tried py -3, python)"
+              exit 1
+            fi
+            VENV_PY="$GITHUB_WORKSPACE/.venv-ci/Scripts/python.exe"
           else
-            echo "VPY=$GITHUB_WORKSPACE/.venv-ci/bin/python" >> "$GITHUB_ENV"
+            PYTHON=(python3)
+            VENV_PY="$GITHUB_WORKSPACE/.venv-ci/bin/python"
           fi
+          "${PYTHON[@]}" -m venv .venv-ci
+          echo "VPY=$VENV_PY" >> "$GITHUB_ENV"
 
       - name: Install Python test deps
         shell: bash
-        run: '$VPY -m pip install --quiet --upgrade pip pytest pytest-timeout paramiko requests'
+        run: '"$VPY" -m pip install --quiet --upgrade pip pytest pytest-timeout paramiko requests'
 
       - name: Python MCP integration tests
         shell: bash
         working-directory: scripts
-        run: '$VPY -m pytest test_http.py test_stdio.py test_resources.py test_v47_batches.py test_v47_idempotency.py test_v47_llm_workflows.py test_v47_prompts.py test_v47_subscriptions.py test_v7_rsync_http.py test_v7_rsync_stdio.py -q'
+        run: '"$VPY" -m pytest test_http.py test_stdio.py test_resources.py test_v47_batches.py test_v47_idempotency.py test_v47_llm_workflows.py test_v47_prompts.py test_v47_subscriptions.py test_v7_rsync_http.py test_v7_rsync_stdio.py -q'
 
       - name: Stage binaries
         shell: bash

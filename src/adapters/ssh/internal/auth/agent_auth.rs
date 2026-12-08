@@ -2,6 +2,8 @@
 use russh::keys;
 #[cfg(unix)]
 use tokio::net::UnixStream;
+#[cfg(windows)]
+use tokio::net::windows::named_pipe::NamedPipeClient;
 
 use crate::adapters::ssh::internal::auth::traits::AuthStrategy;
 use crate::adapters::ssh::internal::session::SshClientHandler;
@@ -112,10 +114,7 @@ const OPENSSH_AGENT_PIPE: &str = r"\\.\pipe\openssh-ssh-agent";
 /// agent named pipe. `SSH_AUTH_SOCK` has no meaning on Windows —
 /// OpenSSH for Windows always uses the fixed pipe path.
 #[cfg(windows)]
-async fn connect_agent() -> Result<
-    keys::agent::client::AgentClient<tokio::net::windows::named_pipe::NamedPipeClient>,
-    String,
-> {
+async fn connect_agent() -> Result<keys::agent::client::AgentClient<NamedPipeClient>, String> {
     keys::agent::client::AgentClient::connect_named_pipe(OPENSSH_AGENT_PIPE)
         .await
         .map_err(|e| format!("Failed to connect to SSH agent named pipe: {e}"))

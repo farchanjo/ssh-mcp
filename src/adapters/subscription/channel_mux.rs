@@ -615,7 +615,7 @@ mod tests {
         while drained < attempts {
             match tokio::time::timeout(Duration::from_secs(5), out_rx.recv()).await {
                 Ok(Some((_, LaneMsg::Snapshot { .. }))) => drained += 1,
-                Ok(Some(_)) | Ok(None) | Err(_) => break,
+                Ok(Some(_) | None) | Err(_) => break,
             }
         }
         assert_eq!(drained, attempts, "the consumer dropped replay markers");
