@@ -43,20 +43,6 @@
 //!   russh handle (`SessionNotFound`, `TransferNotFound`),
 //! - the [`Send`] + [`Sync`] static guarantees and the `Clone` shape.
 
-use std::fmt;
-use std::path::{Path, PathBuf};
-use std::sync::Arc;
-use std::sync::atomic::{AtomicU64, Ordering};
-use std::time::{Duration, Instant};
-
-use chrono::{DateTime, Utc};
-use dashmap::DashMap;
-use russh::client;
-use tokio::fs;
-use tokio::sync::{Notify, OnceCell, broadcast, watch};
-use tokio_util::sync::CancellationToken;
-use tracing::warn;
-
 use crate::adapters::sftp::internal::sftp::{
     ResumePlan, TransferShared, classify_transfer_error, open_sftp_session,
     preflight_resume_download, preflight_resume_upload, resolve_local_path,
@@ -70,9 +56,28 @@ use crate::adapters::ssh::internal::status_sink::{
     SharedTransferStatusSink,
 };
 use crate::domain::error::DomainError;
-use crate::domain::ids::{SessionId, TransferId};
-use crate::domain::transfer::{TransferDirection, TransferEntity, TransferStatus as DomainStatus};
-use crate::ports::sftp_client::{DownloadRequest, SftpClientPort, UploadRequest};
+use crate::domain::ids::SessionId;
+use crate::domain::transfer::TransferEntity;
+use crate::domain::transfer_direction::TransferDirection;
+use crate::domain::transfer_id::TransferId;
+use crate::domain::transfer_status::TransferStatus as DomainStatus;
+use crate::ports::download_request::DownloadRequest;
+use crate::ports::sftp_client::SftpClientPort;
+use crate::ports::upload_request::UploadRequest;
+use chrono::{DateTime, Utc};
+use dashmap::DashMap;
+use russh::client;
+use std::fmt;
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::time::Duration;
+use std::time::Instant;
+use tokio::fs;
+use tokio::sync::broadcast;
+use tokio::sync::{Notify, OnceCell, watch};
+use tokio_util::sync::CancellationToken;
+use tracing::warn;
 
 /// Wall-clock throttle for partial-progress writes pumped from the live
 /// broadcast into the [`crate::ports::transfer_repo::TransferRepository`]
@@ -1137,9 +1142,10 @@ mod tests {
         UploadRequest, fresh_entity,
     };
     use crate::domain::error::DomainError;
-    use crate::domain::ids::{SessionId, TransferId};
-    use crate::domain::transfer::TransferStatus;
-    use crate::ports::sftp_client::DownloadRequest;
+    use crate::domain::ids::SessionId;
+    use crate::domain::transfer_id::TransferId;
+    use crate::domain::transfer_status::TransferStatus;
+    use crate::ports::download_request::DownloadRequest;
     use tokio_util::sync::CancellationToken;
 
     fn adapter() -> RusshSftpAdapter {
@@ -1335,16 +1341,15 @@ mod tests {
 #[cfg(test)]
 mod progress_watcher_tests {
     use super::{PROGRESS_TICK_THROTTLE, RusshSftpAdapter};
-    use crate::adapters::sftp::internal::types::ProgressEvent;
-    use crate::adapters::ssh::internal::status_sink::{
-        SharedTransferStatusSink, TransferStatusSink,
-    };
-    use crate::domain::ids::TransferId;
-    use std::future::Future;
+    use crate::adapters::sftp::russh_sftp_adapter::ProgressEvent;
+    use crate::adapters::ssh::internal::status_sink::SharedTransferStatusSink;
+    use crate::adapters::ssh::internal::status_sink::TransferStatusSink;
+    use crate::domain::transfer_id::TransferId;
     use std::pin::Pin;
     use std::sync::Arc;
     use std::sync::Mutex;
-    use std::sync::atomic::{AtomicU64, Ordering};
+    use std::sync::atomic::AtomicU64;
+    use std::sync::atomic::Ordering;
     use std::time::Duration;
     use tokio::sync::broadcast;
     use tokio::time::sleep;

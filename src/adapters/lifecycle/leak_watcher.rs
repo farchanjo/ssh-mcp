@@ -19,27 +19,27 @@
 //!
 //! See ADR 0005 §"Hygiene tail" for the operator-facing semantics.
 
-use std::collections::HashSet;
-use std::sync::Arc;
-use std::time::Duration;
-
-use dashmap::DashMap;
-use tokio::sync::broadcast;
-use tokio::task::JoinHandle;
-use tokio::time::interval;
-use tokio_util::sync::CancellationToken;
-
 use crate::adapters::clock::system::SystemClock;
 use crate::adapters::config::internal::{leak_kill_secs, leak_warn_secs};
-use crate::adapters::lifecycle::leak_risk::{LeakRiskAlert, LeakRiskSeverity, LeakWatcherProbe};
-use crate::adapters::lifecycle::refcount::{
-    CLOSED_RETENTION_MS, LifecycleScanEntry, RefcountedLifecycleAdapter,
-};
+use crate::adapters::lifecycle::leak_risk::LeakRiskAlert;
+use crate::adapters::lifecycle::leak_risk::LeakRiskSeverity;
+use crate::adapters::lifecycle::leak_risk::LeakWatcherProbe;
+use crate::adapters::lifecycle::refcount::CLOSED_RETENTION_MS;
+use crate::adapters::lifecycle::refcount::LifecycleScanEntry;
+use crate::adapters::lifecycle::refcount::RefcountedLifecycleAdapter;
 use crate::application::read_resource::parse_uri;
 use crate::domain::lifecycle::LifecycleState;
 use crate::ports::clock::ClockPort;
 use crate::ports::lifecycle_policy::LifecyclePolicyPort;
-use crate::ports::subscriber_registry::ResourceKind;
+use crate::ports::resource_kind::ResourceKind;
+use dashmap::DashMap;
+use std::collections::HashSet;
+use std::sync::Arc;
+use std::time::Duration;
+use tokio::sync::broadcast;
+use tokio::task::JoinHandle;
+use tokio::time::interval;
+use tokio_util::sync::CancellationToken;
 
 /// Broadcast channel capacity for [`LeakRiskAlert`] subscribers.
 ///
@@ -298,6 +298,7 @@ pub fn classify(entry: &LifecycleScanEntry, warn_ms: u64, kill_ms: u64) -> Optio
     reason = "tests use unwrap for brevity per AGENTS.md test policy"
 )]
 mod tests {
+    use super::LeakWatcherProbe;
     use super::{
         DEFAULT_SCAN_INTERVAL, LEAK_BROADCAST_CAPACITY, LeakRiskSeverity, LeakWatcher,
         LeakWatcherConfig, LifecycleScanEntry, classify,
@@ -306,9 +307,10 @@ mod tests {
     use crate::adapters::lifecycle::cascade::CascadeCoordinator;
     use crate::adapters::lifecycle::refcount::RefcountedLifecycleAdapter;
     use crate::domain::ids::SessionId;
-    use crate::domain::lifecycle::{LifecyclePolicy, LifecycleState};
+    use crate::domain::lifecycle::LifecycleState;
+    use crate::domain::lifecycle_policy::LifecyclePolicy;
     use crate::ports::lifecycle_policy::LifecyclePolicyPort;
-    use crate::ports::subscriber_registry::ResourceKind;
+    use crate::ports::resource_kind::ResourceKind;
     use std::sync::Arc;
     use std::time::Duration;
 
@@ -515,8 +517,6 @@ mod tests {
     }
 
     // -- v5 Phase 3 — LeakWatcherProbe surface ---------------------------
-
-    use super::LeakWatcherProbe;
 
     #[tokio::test(flavor = "multi_thread")]
     async fn probe_current_alerts_reflects_active_warning() {

@@ -9,7 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 Code-quality only: **no wire, behaviour, config or default change**. Tool names,
 argument names, response keys, env vars, error codes and push schemes stay as
-they are; the public library paths of the renamed functions changed.
+they are; the public library paths of the renamed functions and the moved types
+changed.
 
 ### Changed
 
@@ -21,6 +22,19 @@ they are; the public library paths of the renamed functions changed.
   `record_bytes_with_tail` -> `record_tail_bytes`, `render_tool_error_smart` ->
   `render_error_smart`, `gen_flist_local_with_opts` -> `gen_flist_preserve`).
   The 10 MCP prompt names and the `run_one_shot` orchestrators keep their names.
+- **135 second top-level types moved out of their files into one module per
+  type** across `src/domain` (37), `src/ports` (22) and `src/application` (76),
+  under [ADR 0014](doc/arch/adr/0014-module-and-type-moves.md): a type is named
+  by its own file and imported by its full `crate::` path
+  (`crate::domain::address::Address`,
+  `crate::ports::resource_kind::ResourceKind`,
+  `crate::application::connect_request::ConnectRequest`), and no `pub use` shim
+  hides the move. **The MCP wire is unchanged** — tool names, arguments,
+  response keys, error codes, push schemes, env vars and defaults stay as they
+  are; only the public library paths of the moved types changed. Four private
+  helpers (`IdentityMatches`, `CleanupCounts`, `RemoteCapabilities`,
+  `PatternHit`) stay in their file, because moving one would widen it from
+  private to `pub(crate)`.
 
 ## [7.2.0] — 2026-12-07
 

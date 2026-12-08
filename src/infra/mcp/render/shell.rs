@@ -5,19 +5,21 @@
 //! `render_shell_send_key_ok`, `ShellReadBuilder`, `ShellWaitForBuilder`,
 //! `render_shell_close_ok` — but takes the v4 use case Outcomes as input.
 
-use serde_json::{Value, json};
-
-use crate::application::close_shell::CloseShellOutcome;
-use crate::application::open_shell::OpenShellOutcome;
-use crate::application::read_shell::{ReadShellOutcome, ReadShellStatus};
-use crate::application::send_key::SendKeyOutcome;
-use crate::application::wait_for_pattern::{WaitForPatternOutcome, WaitForPatternStatus};
-use crate::application::write_shell::WriteShellOutcome;
-use crate::domain::ids::{AgentId, SessionId};
+use crate::application::close_shell_outcome::CloseShellOutcome;
+use crate::application::open_shell_outcome::OpenShellOutcome;
+use crate::application::read_shell_outcome::ReadShellOutcome;
+use crate::application::read_shell_status::ReadShellStatus;
+use crate::application::send_key_outcome::SendKeyOutcome;
+use crate::application::wait_for_pattern_outcome::WaitForPatternOutcome;
+use crate::application::wait_for_pattern_status::WaitForPatternStatus;
+use crate::application::write_shell_outcome::WriteShellOutcome;
+use crate::domain::agent_id::AgentId;
+use crate::domain::ids::SessionId;
 use crate::domain::shell::ShellEntity;
 use crate::infra::mcp::helpers::nonce::generate_nonce;
 use crate::infra::mcp::helpers::output::{render_output_block, sanitize_value, truncate_tail_utf8};
 use crate::infra::mcp::render::{append_next_line, append_subscribe_hint};
+use serde_json::{Value, json};
 
 /// Default byte cap applied to data blocks when the request did not
 /// supply one. Mirrors the v3 `output_default_bytes` config knob (16
@@ -494,12 +496,14 @@ mod tests {
         shell_close_render, shell_press_render, shell_read_render, shell_write_render,
         wait_for_render,
     };
-    use crate::application::close_shell::CloseShellOutcome;
-    use crate::application::read_shell::{ReadShellOutcome, ReadShellStatus};
-    use crate::application::send_key::SendKeyOutcome;
-    use crate::application::wait_for_pattern::{WaitForPatternOutcome, WaitForPatternStatus};
-    use crate::application::write_shell::WriteShellOutcome;
-    use crate::domain::ids::ShellId;
+    use crate::application::close_shell_outcome::CloseShellOutcome;
+    use crate::application::read_shell_outcome::ReadShellOutcome;
+    use crate::application::send_key_outcome::SendKeyOutcome;
+    use crate::application::wait_for_pattern_outcome::WaitForPatternOutcome;
+    use crate::application::write_shell_outcome::WriteShellOutcome;
+    use crate::domain::shell_id::ShellId;
+    use crate::infra::mcp::render::shell::ReadShellStatus;
+    use crate::infra::mcp::render::shell::WaitForPatternStatus;
     use bytes::Bytes;
     use chrono::Utc;
 

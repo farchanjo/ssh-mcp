@@ -25,13 +25,11 @@
 //! on `#[tool]` is unchanged regardless — the env gates the runtime
 //! emission, not the published contract.
 
-use std::env;
-use std::sync::OnceLock;
-
+use crate::adapters::config::internal::STRUCTURED_CONTENT_ENV_VAR;
 use rmcp::model::{CallToolResult, ContentBlock};
 use serde_json::Value;
-
-use crate::adapters::config::internal::STRUCTURED_CONTENT_ENV_VAR;
+use std::env;
+use std::sync::OnceLock;
 
 /// Process-level cache for the `SSH_MCP_STRUCTURED_CONTENT` decision.
 ///

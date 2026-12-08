@@ -8,10 +8,9 @@
 //! plus a one-shot `SshCommandResponse` used by the health-check path that
 //! executes `echo 1` on idle sessions.
 
-use std::fmt;
-
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
+use std::fmt;
 
 /// Internal representation of a command's one-shot result (used by the
 /// health-check path that executes `echo 1` on idle sessions).

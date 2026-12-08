@@ -34,12 +34,12 @@
 //! port surface; this layer therefore stays peer-keyed and only
 //! exposes resource-keyed operations.
 
-use std::fmt;
-
 use crate::domain::error::DomainError;
 use crate::domain::ids::SessionId;
-use crate::domain::lifecycle::{LifecyclePolicy, LifecycleSnapshot};
-use crate::ports::subscriber_registry::ResourceKind;
+use crate::domain::lifecycle_policy::LifecyclePolicy;
+use crate::domain::lifecycle_snapshot::LifecycleSnapshot;
+use crate::ports::resource_kind::ResourceKind;
+use std::fmt;
 
 /// Sync, dyn-safe slice of the lifecycle adapter.
 ///
@@ -193,12 +193,11 @@ impl LifecyclePolicyPort for NoopLifecycle {
 
 #[cfg(test)]
 mod tests {
-    use std::sync::Arc;
-
     use super::{LifecyclePolicyAsync, LifecyclePolicyPort, NoopLifecycle};
     use crate::domain::ids::SessionId;
-    use crate::domain::lifecycle::LifecyclePolicy;
-    use crate::ports::subscriber_registry::ResourceKind;
+    use crate::domain::lifecycle_policy::LifecyclePolicy;
+    use crate::ports::lifecycle_policy::ResourceKind;
+    use std::sync::Arc;
 
     fn _assert_sync_dyn_safe(_p: &dyn LifecyclePolicyPort) {}
 

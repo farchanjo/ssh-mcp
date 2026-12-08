@@ -6,7 +6,7 @@
 //! Composition root constructs one [`LaneFanoutBridge`] holding the
 //! shared [`SubscriberLaneAdapter`] and the production
 //! [`NotifierPort`], then installs it on the [`MemoryRegistry`] via
-//! `install_lane_bridge`. Producer-side [`MemoryRegistry::broadcast`]
+//! `install_lane_bridge`. Producer-side [`crate::adapters::subscription::memory_registry::MemoryRegistry::broadcast`]
 //! calls the bridge before the legacy peer fanout, fanning each push
 //! out to every lane bound to the URI and incrementing per-lane
 //! atomics.
@@ -18,33 +18,36 @@
 //! per fragment INSTEAD of the legacy `notifications/resources/updated`.
 //! Opt-out lanes keep the legacy fan-out byte-identical.
 
+use crate::adapters::config::internal::{
+    DEFAULT_INLINE_PUSH_COALESCE_MS, inline_coalesce_ms, inline_notify_cap,
+};
+use crate::adapters::id_generator::uuid::UuidIds;
+use crate::adapters::subscription::memory_registry::MemoryRegistry;
+use crate::adapters::subscription::subscriber_lane::LaneState;
+use crate::adapters::subscription::subscriber_lane::SubscriberLaneAdapter;
+use crate::domain::inline_payload::InlinePayload;
+use crate::domain::subscription::SubId;
+use crate::ports::id_generator::IdGeneratorPort;
+use crate::ports::local_subscriber_lane_async::SubscriberLaneAsync;
+use crate::ports::notifier::LaneNotifierBridge;
+use crate::ports::notifier::NotifierPort;
+use crate::ports::notifier::PeerHandle;
+use crate::ports::subscriber_lane::SubscriberLanePort;
+use bytes::Bytes;
+use dashmap::DashMap;
+use dashmap::mapref::entry::Entry;
 use std::fmt;
 use std::future::Future;
 use std::pin::Pin;
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
 use std::time::Duration;
-
-use bytes::Bytes;
-use dashmap::DashMap;
-use dashmap::mapref::entry::Entry;
 use tokio::runtime::Handle;
 use tokio::sync::mpsc;
 use tokio::sync::mpsc::error::TrySendError;
-use tokio::time::{sleep, timeout};
+use tokio::time::sleep;
+use tokio::time::timeout;
 use tracing::debug;
-
-use crate::adapters::config::internal::{
-    DEFAULT_INLINE_PUSH_COALESCE_MS, inline_coalesce_ms, inline_notify_cap,
-};
-use crate::adapters::id_generator::uuid::UuidIds;
-use crate::adapters::subscription::memory_registry::MemoryRegistry;
-use crate::adapters::subscription::subscriber_lane::{LaneState, SubscriberLaneAdapter};
-use crate::domain::inline_payload::InlinePayload;
-use crate::domain::subscription::SubId;
-use crate::ports::id_generator::IdGeneratorPort;
-use crate::ports::notifier::{LaneNotifierBridge, NotifierPort, PeerHandle};
-use crate::ports::subscriber_lane::{SubscriberLaneAsync, SubscriberLanePort};
 
 /// Default per-notification byte ceiling for inline-push fragments.
 ///
@@ -715,26 +718,31 @@ pub fn install_lane_lifetime<N>(
     reason = "tests use unwrap/expect for brevity per AGENTS.md test policy"
 )]
 mod tests {
+    use super::{DEFAULT_INLINE_MAX_BYTES, LaneFanoutBridge};
+    use crate::adapters::id_generator::uuid::UuidIds;
+    use crate::adapters::subscription::lane_bridge::mpsc;
+    use crate::adapters::subscription::subscriber_lane::LaneState;
+    use crate::adapters::subscription::subscriber_lane::SubscriberLaneAdapter;
+    use crate::domain::error::DomainError;
+    use crate::domain::filter_rule::FilterRule;
+    use crate::domain::inline_payload::InlinePayload;
+    use crate::domain::lag_policy::LagPolicy;
+    use crate::domain::peer_id::PeerId;
+    use crate::domain::subscription::SubId;
+    use crate::domain::subscription_lifetime::SubscriptionLifetime;
+    use crate::ports::lane_admin::LaneAdmin;
+    use crate::ports::lane_policy::LanePolicy;
+    use crate::ports::local_subscriber_lane_async::SubscriberLaneAsync;
+    use crate::ports::notifier::LaneNotifierBridge;
+    use crate::ports::notifier::NotifierPort;
+    use crate::ports::notifier::PeerHandle;
+    use crate::ports::resource_kind::ResourceKind;
+    use crate::ports::subscriber_lane::SubscriberLanePort;
     use std::sync::Arc;
     use std::sync::Mutex;
     use std::sync::atomic::{AtomicBool, Ordering};
     use std::time::Duration;
-
-    use tokio::sync::mpsc;
     use tokio::time::sleep;
-
-    use super::{DEFAULT_INLINE_MAX_BYTES, LaneFanoutBridge};
-    use crate::adapters::id_generator::uuid::UuidIds;
-    use crate::adapters::subscription::subscriber_lane::{LaneState, SubscriberLaneAdapter};
-    use crate::domain::error::DomainError;
-    use crate::domain::ids::PeerId;
-    use crate::domain::inline_payload::InlinePayload;
-    use crate::domain::subscription::{FilterRule, LagPolicy, SubId, SubscriptionLifetime};
-    use crate::ports::notifier::{LaneNotifierBridge, NotifierPort, PeerHandle};
-    use crate::ports::subscriber_lane::{
-        LaneAdmin, LanePolicy, SubscriberLaneAsync, SubscriberLanePort,
-    };
-    use crate::ports::subscriber_registry::ResourceKind;
 
     #[derive(Debug, Default)]
     struct RecordingNotifier {
@@ -1637,8 +1645,6 @@ mod tests {
 
     #[tokio::test(flavor = "multi_thread")]
     async fn pause_unknown_lane_returns_sub_not_found() {
-        use crate::domain::error::DomainError;
-        use crate::domain::subscription::SubId;
         let a = adapter();
         let err = a
             .pause_lane(&SubId::new("ghost".to_string()))
@@ -1654,7 +1660,6 @@ mod tests {
 
     #[tokio::test(flavor = "multi_thread")]
     async fn resume_of_a_lane_closed_while_paused_returns_sub_not_found() {
-        use crate::domain::error::DomainError;
         let a = adapter();
         let lane = open_lane(&a, StubPeer::new("peer-closed"), "shell://x/output").await;
         let b = bridge(

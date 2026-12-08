@@ -31,16 +31,15 @@
 //!   dispatch.
 //! - No `await` is performed while a `DashMap` shard guard is alive.
 
-use std::collections::HashSet;
-use std::sync::Arc;
-
+use crate::domain::error::DomainError;
+use crate::domain::ids::SessionId;
+use crate::domain::shell::ShellEntity;
+use crate::domain::shell_id::ShellId;
+use crate::ports::shell_repo::ShellRepository;
 use dashmap::DashMap;
 use dashmap::mapref::entry::Entry;
-
-use crate::domain::error::DomainError;
-use crate::domain::ids::{SessionId, ShellId};
-use crate::domain::shell::ShellEntity;
-use crate::ports::shell_repo::ShellRepository;
+use std::collections::HashSet;
+use std::sync::Arc;
 
 /// In-process [`ShellRepository`] backed by [`DashMap`].
 #[derive(Debug, Default, Clone)]
@@ -186,15 +185,17 @@ impl DashMapShellRepo {
 
 #[cfg(test)]
 mod tests {
-    use std::time::Duration;
-
-    use chrono::{TimeZone, Utc};
-
     use super::DashMapShellRepo;
     use crate::domain::error::DomainError;
-    use crate::domain::ids::{SessionId, ShellId};
-    use crate::domain::shell::{ShellEntity, ShellStatus, ShellTerminal};
+    use crate::domain::ids::SessionId;
+    use crate::domain::shell::ShellEntity;
+    use crate::domain::shell_id::ShellId;
+    use crate::domain::shell_status::ShellStatus;
+    use crate::domain::shell_terminal::ShellTerminal;
     use crate::ports::shell_repo::ShellRepository;
+    use chrono::TimeZone;
+    use chrono::Utc;
+    use std::time::Duration;
 
     fn entity(id: &str, session: &str) -> ShellEntity {
         ShellEntity::new(

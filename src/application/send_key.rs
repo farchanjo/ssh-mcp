@@ -29,57 +29,24 @@
 //! # Concurrency contract
 //!
 //! No repository or fake guard crosses an `await` point. The shell lookup
-//! returns an owned [`ShellEntity`] before the SSH write fires, and the
+//! returns an owned [`crate::domain::shell::ShellEntity`] before the SSH write fires, and the
 //! `Arc<C>` clock handle is dereferenced synchronously.
 
-use std::sync::Arc;
-
-use bytes::Bytes;
-use chrono::{DateTime, Utc};
-
+use crate::application::send_key_outcome::SendKeyOutcome;
+use crate::application::send_key_request::SendKeyRequest;
+use crate::domain::encode_error::EncodeError;
 use crate::domain::error::DomainError;
-use crate::domain::ids::ShellId;
-use crate::domain::keys::{EncodeError, KeyModifiers, ShellKey};
+use crate::domain::key_modifiers::KeyModifiers;
+use crate::domain::keys::ShellKey;
 use crate::ports::clock::ClockPort;
 use crate::ports::shell_repo::ShellRepository;
 use crate::ports::ssh_client::SshClientPort;
+use bytes::Bytes;
+use std::sync::Arc;
 
 /// Hard cap on the per-request `repeat` factor. Mirrors the v3
 /// `MAX_SEND_KEY_REPEAT` constant in `src/mcp/tools/shell.rs`.
 pub const MAX_SEND_KEY_REPEAT: u8 = 64;
-
-/// Inbound DTO. Built by the rmcp tool wrapper (etapa H16).
-#[derive(Debug, Clone)]
-pub struct SendKeyRequest {
-    /// Target shell.
-    pub shell_id: ShellId,
-    /// Named keystroke to send.
-    pub key: ShellKey,
-    /// Modifier flags applied on top of [`Self::key`].
-    pub modifiers: KeyModifiers,
-    /// How many times to send the encoded payload back-to-back. Must lie
-    /// in `1..=64`.
-    pub repeat: u8,
-}
-
-/// Outbound DTO surfacing every observable result the rmcp tool wrapper
-/// must render.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct SendKeyOutcome {
-    /// Echo of the target shell.
-    pub shell_id: ShellId,
-    /// Stable label of the encoded key (e.g. `"ctrl_c"`, `"arrow_up"`).
-    pub key_label: String,
-    /// `+`-joined active modifier label (e.g. `"shift+ctrl"`), `None` when
-    /// no modifier was set.
-    pub modifier_label: Option<String>,
-    /// Echo of the requested repeat factor.
-    pub repeat: u8,
-    /// Total bytes written to the PTY (`encoded.len() * repeat`).
-    pub bytes_sent: usize,
-    /// Wall-clock instant at which the use case dispatched the write.
-    pub sent_at: DateTime<Utc>,
-}
 
 /// Send-key use case generic over every adapter dependency. The composition
 /// root pins concrete adapter types per binary; tests inject fakes via
@@ -213,16 +180,19 @@ fn format_modifiers_label(mods: KeyModifiers) -> Option<String> {
 
 #[cfg(test)]
 mod tests {
-    use super::{
-        MAX_SEND_KEY_REPEAT, SendKeyOutcome, SendKeyRequest, SendKeyUseCase, format_modifiers_label,
-    };
+    use super::{MAX_SEND_KEY_REPEAT, SendKeyUseCase, format_modifiers_label};
     use crate::adapters::clock::fake::FakeClock;
     use crate::adapters::repo::dashmap::shell::DashMapShellRepo;
     use crate::adapters::ssh::fake::{FakeSshCall, FakeSshClient};
+    use crate::application::send_key_outcome::SendKeyOutcome;
+    use crate::application::send_key_request::SendKeyRequest;
     use crate::domain::error::DomainError;
-    use crate::domain::ids::{SessionId, ShellId};
-    use crate::domain::keys::{KeyModifiers, ShellKey};
-    use crate::domain::shell::{ShellEntity, ShellTerminal};
+    use crate::domain::ids::SessionId;
+    use crate::domain::key_modifiers::KeyModifiers;
+    use crate::domain::keys::ShellKey;
+    use crate::domain::shell::ShellEntity;
+    use crate::domain::shell_id::ShellId;
+    use crate::domain::shell_terminal::ShellTerminal;
     use crate::ports::clock::ClockPort;
     use crate::ports::shell_repo::ShellRepository;
     use chrono::Utc;

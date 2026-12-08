@@ -8,11 +8,9 @@
 #![deny(warnings)]
 #![deny(clippy::unwrap_used)]
 
-use std::error::Error;
-
-use tokio::runtime::Builder;
-
 use ssh_mcp::composition::prod::run_stdio;
+use std::error::Error;
+use tokio::runtime::Builder;
 
 fn main() -> Result<(), Box<dyn Error + Send + Sync>> {
     let runtime = Builder::new_multi_thread().enable_all().build()?;

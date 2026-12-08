@@ -5,8 +5,12 @@
 //! (RFC 9562 §5.7 — monotonic time-ordering, see ADR 0004), while tests
 //! can swap a deterministic counter so snapshots stay stable.
 
-use crate::domain::ids::{CommandId, ForwardId, SessionId, ShellId, TransferId};
+use crate::domain::command_id::CommandId;
+use crate::domain::forward_id::ForwardId;
+use crate::domain::ids::SessionId;
 use crate::domain::rsync_ids::RsyncId;
+use crate::domain::shell_id::ShellId;
+use crate::domain::transfer_id::TransferId;
 
 /// Sync, dyn-safe id generator.
 pub trait IdGeneratorPort: Send + Sync + 'static {
@@ -64,17 +68,17 @@ mod tests {
         fn new_session_id(&self) -> crate::domain::ids::SessionId {
             crate::domain::ids::SessionId::new(self.next("sess"))
         }
-        fn new_command_id(&self) -> crate::domain::ids::CommandId {
-            crate::domain::ids::CommandId::new(self.next("cmd"))
+        fn new_command_id(&self) -> crate::domain::command_id::CommandId {
+            crate::domain::command_id::CommandId::new(self.next("cmd"))
         }
-        fn new_shell_id(&self) -> crate::domain::ids::ShellId {
-            crate::domain::ids::ShellId::new(self.next("shell"))
+        fn new_shell_id(&self) -> crate::domain::shell_id::ShellId {
+            crate::domain::shell_id::ShellId::new(self.next("shell"))
         }
-        fn new_transfer_id(&self) -> crate::domain::ids::TransferId {
-            crate::domain::ids::TransferId::new(self.next("xfer"))
+        fn new_transfer_id(&self) -> crate::domain::transfer_id::TransferId {
+            crate::domain::transfer_id::TransferId::new(self.next("xfer"))
         }
-        fn new_forward_id(&self) -> crate::domain::ids::ForwardId {
-            crate::domain::ids::ForwardId::new(self.next("fwd"))
+        fn new_forward_id(&self) -> crate::domain::forward_id::ForwardId {
+            crate::domain::forward_id::ForwardId::new(self.next("fwd"))
         }
     }
 

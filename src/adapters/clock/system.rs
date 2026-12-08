@@ -5,11 +5,9 @@
 //! cheap, so the adapter is a zero-sized type that can be cloned and
 //! shared via `Arc<SystemClock>` without heap allocation.
 
-use std::time::Instant;
-
-use chrono::{DateTime, Utc};
-
 use crate::ports::clock::ClockPort;
+use chrono::{DateTime, Utc};
+use std::time::Instant;
 
 /// Production wall-clock and monotonic-clock adapter.
 ///

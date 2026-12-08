@@ -41,16 +41,15 @@
 //! single forward-repository type parameter across both feature
 //! configurations.
 
-use std::collections::HashSet;
-use std::sync::Arc;
-
-use dashmap::DashMap;
-use dashmap::mapref::entry::Entry;
-
 use crate::domain::error::DomainError;
 use crate::domain::forward::ForwardEntity;
-use crate::domain::ids::{ForwardId, SessionId};
+use crate::domain::forward_id::ForwardId;
+use crate::domain::ids::SessionId;
 use crate::ports::forward_repo::ForwardRepository;
+use dashmap::DashMap;
+use dashmap::mapref::entry::Entry;
+use std::collections::HashSet;
+use std::sync::Arc;
 
 /// In-process [`ForwardRepository`] backed by [`DashMap`].
 #[derive(Debug, Default, Clone)]
@@ -194,13 +193,14 @@ impl ForwardRepository for DashMapForwardRepo {
 
 #[cfg(test)]
 mod tests {
-    use chrono::{TimeZone, Utc};
-
     use super::DashMapForwardRepo;
     use crate::domain::error::DomainError;
-    use crate::domain::forward::{ForwardEntity, ForwardStatus};
-    use crate::domain::ids::{ForwardId, SessionId};
+    use crate::domain::forward::ForwardEntity;
+    use crate::domain::forward_id::ForwardId;
+    use crate::domain::forward_status::ForwardStatus;
+    use crate::domain::ids::SessionId;
     use crate::ports::forward_repo::ForwardRepository;
+    use chrono::{TimeZone, Utc};
 
     fn entity(id: &str, session: &str, local_port: u16) -> ForwardEntity {
         ForwardEntity::new(

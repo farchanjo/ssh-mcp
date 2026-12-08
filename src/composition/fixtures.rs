@@ -6,9 +6,9 @@
 
 #![cfg(test)]
 
-use std::sync::Arc;
-
+use crate::adapters::capability::registry::CapabilityFlag;
 use crate::adapters::capability::registry::CapabilityRegistry;
+use std::sync::Arc;
 
 /// Build a fresh, empty [`CapabilityRegistry`] handle for tests.
 ///
@@ -23,8 +23,8 @@ pub fn build_capability_registry() -> Arc<CapabilityRegistry> {
 #[cfg(test)]
 mod tests {
     use super::build_capability_registry;
-    use crate::adapters::capability::registry::CapabilityFlag;
-    use crate::domain::ids::PeerId;
+    use crate::composition::fixtures::CapabilityFlag;
+    use crate::domain::peer_id::PeerId;
 
     #[test]
     fn composition_root_compiles() {

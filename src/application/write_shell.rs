@@ -33,41 +33,13 @@
 //! case clones small handles ([`Arc`]) into local bindings before
 //! entering await points, exactly like the H10 canary.
 
-use std::sync::Arc;
-
-use bytes::Bytes;
-
+use crate::application::write_shell_outcome::WriteShellOutcome;
+use crate::application::write_shell_request::WriteShellRequest;
 use crate::domain::error::DomainError;
-use crate::domain::ids::ShellId;
 use crate::ports::clock::ClockPort;
 use crate::ports::shell_repo::ShellRepository;
 use crate::ports::ssh_client::SshClientPort;
-
-/// Inbound DTO. Built by the rmcp tool wrapper (etapa H16).
-#[derive(Debug, Clone)]
-pub struct WriteShellRequest {
-    /// Target shell.
-    pub shell_id: ShellId,
-    /// Bytes to forward to the PTY writer task.
-    pub bytes: Bytes,
-}
-
-/// Outbound DTO surfacing every observable result the rmcp tool wrapper
-/// must render.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct WriteShellOutcome {
-    /// Echo of the targeted shell id so the inbound adapter can render
-    /// the response without retaining the original DTO.
-    pub shell_id: ShellId,
-    /// Number of bytes the SSH writer task accepted. The russh adapter
-    /// reports `bytes.len()` on success; alternative adapters (e.g. an
-    /// in-memory test fake) may report fewer when scripted to do so.
-    pub bytes_written: usize,
-    /// RFC 3339 wall-clock timestamp at which the activity touch was
-    /// recorded. Mirrors the v3 `touch_activity` callback that bumps the
-    /// shell's inactivity TTL countdown.
-    pub last_activity_at: String,
-}
+use std::sync::Arc;
 
 /// Write-shell use case generic over every adapter dependency. The
 /// composition root pins concrete adapter types per binary; tests inject
@@ -135,13 +107,17 @@ where
 
 #[cfg(test)]
 mod tests {
-    use super::{WriteShellOutcome, WriteShellRequest, WriteShellUseCase};
+    use super::WriteShellUseCase;
     use crate::adapters::clock::fake::FakeClock;
     use crate::adapters::repo::dashmap::shell::DashMapShellRepo;
     use crate::adapters::ssh::fake::{FakeSshCall, FakeSshClient};
+    use crate::application::write_shell_outcome::WriteShellOutcome;
+    use crate::application::write_shell_request::WriteShellRequest;
     use crate::domain::error::DomainError;
-    use crate::domain::ids::{SessionId, ShellId};
-    use crate::domain::shell::{ShellEntity, ShellTerminal};
+    use crate::domain::ids::SessionId;
+    use crate::domain::shell::ShellEntity;
+    use crate::domain::shell_id::ShellId;
+    use crate::domain::shell_terminal::ShellTerminal;
     use crate::ports::clock::ClockPort;
     use crate::ports::shell_repo::ShellRepository;
     use bytes::Bytes;

@@ -13,5 +13,4 @@
     clippy::module_name_repetitions,
     reason = "Serial* prefix mirrors the existing Shell* / Command* aggregates"
 )]
-
 pub mod state;

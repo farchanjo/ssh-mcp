@@ -39,9 +39,6 @@
 //! no `Arc`. The matcher's worst-case state is the `BlockHashtable`
 //! alongside whatever the caller already pinned — always per-task.
 
-use tokio::io::AsyncWrite;
-use tokio::task::yield_now;
-
 use crate::adapters::rsync::wire::blocks::{BlockSet, MAX_CHUNK};
 use crate::adapters::rsync::wire::hash::{
     FileHasher, combine_s1_s2, hash_roll, hash_slow_into, hash_split,
@@ -49,6 +46,8 @@ use crate::adapters::rsync::wire::hash::{
 use crate::adapters::rsync::wire::io::MplexWriter;
 use crate::adapters::rsync::wire::session::WireSession;
 use crate::domain::error::DomainError;
+use tokio::io::AsyncWrite;
+use tokio::task::yield_now;
 
 /// Bucket count for the per-file rolling-hash hashtable. Mirrors
 /// openrsync's `BLKTAB_SZ = 65536` from `blocks.c` line 57. Power of
@@ -72,7 +71,7 @@ const MATCH_LOOP_YIELD_INTERVAL: u32 = 65_536;
 /// hash maps to that bucket. Collisions are common — at protocol 31
 /// the receiver caps `block_count` around `2^16` typical, so a bucket
 /// can hold one entry on average but several in the tail. We carry
-/// the indices as `u32` rather than full [`BlockSig`] copies so the
+/// the indices as `u32` rather than full [`crate::adapters::rsync::wire::blocks::BlockSig`] copies so the
 /// matcher can re-borrow `&BlockSig` from the source-of-truth slice
 /// without lifetime hand-waving.
 ///
@@ -720,12 +719,15 @@ where
     clippy::too_many_lines,
     reason = "test code uses unwrap/expect for brevity per project convention; longer table-driven tests document the wire shape verbatim"
 )]
+#[cfg(test)]
 mod tests {
     use super::{BlockHashtable, emit_match_tokens};
+    use crate::adapters::rsync::wire::WireSession;
     use crate::adapters::rsync::wire::blocks::{BlockSet, BlockSig};
     use crate::adapters::rsync::wire::hash::{FileHasher, hash_fast, hash_slow_into};
     use crate::adapters::rsync::wire::io::{MplexReader, MplexWriter};
-    use crate::adapters::rsync::wire::session::WireSession;
+    use md5::Digest as Md5Digest;
+    use md5::Md5;
     use tokio::io::duplex;
 
     /// Build a [`BlockSet`] from `bytes` with `block_len`-sized blocks.
@@ -1025,7 +1027,6 @@ mod tests {
 
         let (_tokens, digest) = run_matcher(&bytes, &blockset, seed, 31).await;
 
-        use md5::{Digest as Md5Digest, Md5};
         let mut want = Md5::new();
         Md5Digest::update(&mut want, &bytes);
         assert_eq!(&digest[..], want.finalize().as_slice());

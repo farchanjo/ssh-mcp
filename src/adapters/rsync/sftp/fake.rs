@@ -19,16 +19,15 @@
     dead_code,
     reason = "fake adapter exposes scripted helpers that are used selectively per test scenario"
 )]
-
-use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
-
-use bytes::{Bytes, BytesMut};
-use dashmap::DashMap;
-
 use crate::domain::error::DomainError;
 use crate::domain::ids::SessionId;
-use crate::ports::rsync_sftp_fs::{RemoteDirEntry, RemoteMetadata, RsyncSftpFsPort};
+use crate::ports::remote_dir_entry::RemoteDirEntry;
+use crate::ports::remote_metadata::RemoteMetadata;
+use crate::ports::rsync_sftp_fs::RsyncSftpFsPort;
+use bytes::{Bytes, BytesMut};
+use dashmap::DashMap;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 
 /// Kind of in-memory entry the fake stores.
 #[derive(Debug, Clone)]

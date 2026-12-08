@@ -11,9 +11,8 @@
 //! `#[cfg(test)]` or the `test-fixtures` feature so this type never
 //! appears in a release binary.
 
-use std::time::Duration;
-
 use crate::ports::config::ConfigPort;
+use std::time::Duration;
 
 /// In-memory [`ConfigPort`] backed by per-accessor fields.
 #[derive(Debug, Clone)]
@@ -395,10 +394,9 @@ impl ConfigPort for MapConfig {
 
 #[cfg(test)]
 mod tests {
-    use std::time::Duration;
-
     use super::MapConfig;
     use crate::ports::config::ConfigPort;
+    use std::time::Duration;
 
     #[test]
     fn default_v3_returns_baseline() {

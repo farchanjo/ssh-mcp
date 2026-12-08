@@ -10,12 +10,14 @@
 //! caller decides whether to abort the daemon (typically only on a
 //! fatal `BrokenPipe`).
 
+use crate::domain::command_id::CommandId;
+use crate::domain::ids::SessionId;
+use crate::domain::shell_id::ShellId;
+use crate::domain::subscription::SubId;
+use crate::domain::transfer_id::TransferId;
 use serde::Serialize;
 use thiserror::Error;
 use tokio::io::{AsyncWrite, AsyncWriteExt as _};
-
-use crate::domain::ids::{CommandId, SessionId, ShellId, TransferId};
-use crate::domain::subscription::SubId;
 
 /// Stable v5.0 NDJSON protocol marker carried by `heartbeat` and
 /// `daemon_stats` events.

@@ -16,12 +16,6 @@
 //! propagates into the watcher task — the runtime stays up no matter
 //! what the repository does.
 
-use core::future::Future;
-use std::pin::Pin;
-use std::sync::Arc;
-
-use tracing::{debug, warn};
-
 use crate::adapters::config::env::EnvConfig;
 use crate::adapters::repo::dashmap::command::DashMapCommandRepo;
 #[cfg(feature = "port_forward")]
@@ -35,20 +29,26 @@ use crate::adapters::ssh::internal::status_sink::{
     TransferRegistrationSink, TransferStatusSink,
 };
 use crate::domain::command::CommandEntity;
+use crate::domain::command_id::CommandId;
 use crate::domain::error::DomainError;
 #[cfg(feature = "port_forward")]
 use crate::domain::forward::ForwardEntity;
 #[cfg(feature = "port_forward")]
-use crate::domain::ids::ForwardId;
-use crate::domain::ids::{CommandId, ShellId, TransferId};
+use crate::domain::forward_id::ForwardId;
 use crate::domain::shell::ShellEntity;
+use crate::domain::shell_id::ShellId;
 use crate::domain::transfer::TransferEntity;
+use crate::domain::transfer_id::TransferId;
 use crate::ports::command_repo::CommandRepository;
 use crate::ports::config::ConfigPort;
 #[cfg(feature = "port_forward")]
 use crate::ports::forward_repo::ForwardRepository;
 use crate::ports::shell_repo::ShellRepository;
 use crate::ports::transfer_repo::TransferRepository;
+use core::future::Future;
+use std::pin::Pin;
+use std::sync::Arc;
+use tracing::{debug, warn};
 
 /// Future returned by every sink method. Boxed so the trait stays
 /// object-safe.
@@ -529,6 +529,7 @@ pub struct RepoForwardRegistrationSink {
 }
 
 #[cfg(feature = "port_forward")]
+#[cfg(feature = "port_forward")]
 impl RepoForwardRegistrationSink {
     /// Wire the sink to an already-shared repository handle.
     #[must_use]
@@ -537,6 +538,7 @@ impl RepoForwardRegistrationSink {
     }
 }
 
+#[cfg(feature = "port_forward")]
 #[cfg(feature = "port_forward")]
 impl ForwardRegistrationSink for RepoForwardRegistrationSink {
     fn register(&self, entity: ForwardEntity) -> SinkFuture<'_> {
@@ -592,14 +594,24 @@ mod tests {
     use crate::adapters::repo::dashmap::command::DashMapCommandRepo;
     use crate::adapters::repo::dashmap::shell::DashMapShellRepo;
     use crate::adapters::repo::dashmap::transfer::DashMapTransferRepo;
-    use crate::adapters::ssh::internal::status_sink::{
-        CommandRegistrationSink, CommandStatusSink, ShellRegistrationSink, ShellStatusSink,
-        TransferRegistrationSink, TransferStatusSink,
-    };
-    use crate::domain::command::{CommandEntity, CommandStatus};
-    use crate::domain::ids::{CommandId, SessionId, ShellId, TransferId};
-    use crate::domain::shell::{ShellEntity, ShellStatus, ShellTerminal};
-    use crate::domain::transfer::{TransferDirection, TransferEntity, TransferStatus};
+    use crate::adapters::ssh::internal::status_sink::CommandRegistrationSink;
+    use crate::adapters::ssh::internal::status_sink::CommandStatusSink;
+    use crate::adapters::ssh::internal::status_sink::ShellRegistrationSink;
+    use crate::adapters::ssh::internal::status_sink::ShellStatusSink;
+    use crate::adapters::ssh::internal::status_sink::TransferRegistrationSink;
+    use crate::adapters::ssh::internal::status_sink::TransferStatusSink;
+    use crate::domain::command::CommandEntity;
+    use crate::domain::command_id::CommandId;
+    use crate::domain::command_status::CommandStatus;
+    use crate::domain::ids::SessionId;
+    use crate::domain::shell::ShellEntity;
+    use crate::domain::shell_id::ShellId;
+    use crate::domain::shell_status::ShellStatus;
+    use crate::domain::shell_terminal::ShellTerminal;
+    use crate::domain::transfer::TransferEntity;
+    use crate::domain::transfer_direction::TransferDirection;
+    use crate::domain::transfer_id::TransferId;
+    use crate::domain::transfer_status::TransferStatus;
     use crate::ports::command_repo::CommandRepository;
     use crate::ports::shell_repo::ShellRepository;
     use crate::ports::transfer_repo::TransferRepository;
@@ -965,7 +977,7 @@ mod tests {
         use crate::adapters::repo::dashmap::forward::DashMapForwardRepo;
         use crate::adapters::ssh::internal::status_sink::ForwardRegistrationSink;
         use crate::domain::forward::ForwardEntity;
-        use crate::domain::ids::ForwardId;
+        use crate::domain::forward_id::ForwardId;
         use crate::ports::forward_repo::ForwardRepository;
         let repo = Arc::new(DashMapForwardRepo::new());
         let sink = RepoForwardRegistrationSink::new(Arc::clone(&repo));

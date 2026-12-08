@@ -1,4 +1,5 @@
 //! Use case: enumerate every active ssh-mcp resource.
+
 //!
 //! Translates the legacy v3 `list_resources_impl` into a
 //! hexagonal use case orchestrating the five repositories.
@@ -24,99 +25,16 @@
 //! await point. Repository errors are propagated unchanged so callers can
 //! distinguish a backend fault from an empty universe.
 
-use std::sync::Arc;
-
+use crate::application::list_resources_outcome::ListResourcesOutcome;
+use crate::application::list_resources_request::ListResourcesRequest;
+use crate::application::resource_listing::ResourceListing;
 use crate::domain::error::DomainError;
-use crate::domain::ids::{CommandId, SessionId, ShellId, TransferId};
-use crate::domain::transfer::TransferDirection;
 use crate::ports::command_repo::CommandRepository;
+use crate::ports::forward_repo::ForwardRepository;
 use crate::ports::session_repo::SessionRepository;
 use crate::ports::shell_repo::ShellRepository;
 use crate::ports::transfer_repo::TransferRepository;
-
-use crate::domain::ids::ForwardId;
-use crate::ports::forward_repo::ForwardRepository;
-
-/// Inbound DTO. Currently a unit struct — the v3 surface does not
-/// paginate; H16 may extend this with an opaque cursor parameter.
-#[derive(Debug, Default, Clone, Copy)]
-pub struct ListResourcesRequest;
-
-/// Single resource entry surfaced to the inbound adapter.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum ResourceListing {
-    /// `shell://<shell_id>/output` — interactive PTY output buffer.
-    Shell {
-        /// Canonical URI.
-        uri: String,
-        /// Shell identifier.
-        shell_id: ShellId,
-        /// Owning session.
-        session_id: SessionId,
-        /// Negotiated `TERM` value.
-        term_type: String,
-    },
-    /// `command://<command_id>/output` — async command output stream.
-    Command {
-        /// Canonical URI.
-        uri: String,
-        /// Command identifier.
-        command_id: CommandId,
-        /// Verbatim shell command line.
-        command: String,
-        /// Owning session.
-        session_id: SessionId,
-    },
-    /// `transfer://<transfer_id>/progress` — point-in-time SFTP progress.
-    Transfer {
-        /// Canonical URI.
-        uri: String,
-        /// Transfer identifier.
-        transfer_id: TransferId,
-        /// Direction of the transfer.
-        direction: TransferDirection,
-        /// Owning session.
-        session_id: SessionId,
-    },
-    /// `session://<session_id>/health` — SSH session health snapshot.
-    Session {
-        /// Canonical URI.
-        uri: String,
-        /// Session identifier.
-        session_id: SessionId,
-        /// Resolved `host:port`.
-        host: String,
-        /// Last known health flag (`None` when never probed).
-        healthy: Option<bool>,
-    },
-    /// `forward://<forward_id>/events` — port-forward event log.
-    ///
-    /// Always present so the resource enumerator has a single shape. When
-    /// the `port_forward` feature is disabled the forward repository stays
-    /// empty, so this variant is simply never produced.
-    Forward {
-        /// Canonical URI.
-        uri: String,
-        /// Forwarder identifier.
-        forward_id: ForwardId,
-        /// Local listener port.
-        local_port: u16,
-        /// Remote endpoint string `<host>:<port>`.
-        remote: String,
-        /// Owning session.
-        session_id: SessionId,
-    },
-}
-
-/// Outbound DTO carrying every resource entry the inbound adapter must
-/// render.
-#[derive(Debug, Default, Clone, PartialEq, Eq)]
-pub struct ListResourcesOutcome {
-    /// Aggregated entries; ordering is unspecified to match the
-    /// underlying [`dashmap::DashMap`] iteration semantics. Inbound
-    /// adapters that need a stable ordering must sort by `uri`.
-    pub resources: Vec<ResourceListing>,
-}
+use std::sync::Arc;
 
 /// List-resources use case generic over every repository port.
 ///
@@ -273,32 +191,38 @@ async fn collect_forward_resources<FR: ForwardRepository + Send + Sync>(
 
 #[cfg(test)]
 mod tests {
-    use super::{ListResourcesRequest, ListResourcesUseCase, ResourceListing};
+    use super::ListResourcesUseCase;
     use crate::adapters::repo::dashmap::command::DashMapCommandRepo;
+    use crate::adapters::repo::dashmap::forward::DashMapForwardRepo;
     use crate::adapters::repo::dashmap::session::DashMapSessionRepo;
     use crate::adapters::repo::dashmap::shell::DashMapShellRepo;
     use crate::adapters::repo::dashmap::transfer::DashMapTransferRepo;
+    use crate::application::list_resources_request::ListResourcesRequest;
+    use crate::application::resource_listing::ResourceListing;
+    use crate::domain::address::Address;
     use crate::domain::command::CommandEntity;
-    use crate::domain::identity::Address;
-    use crate::domain::ids::{CommandId, SessionId, ShellId, TransferId};
+    use crate::domain::command_id::CommandId;
+    #[cfg(feature = "port_forward")]
+    use crate::domain::forward::ForwardEntity;
+    #[cfg(feature = "port_forward")]
+    use crate::domain::forward_id::ForwardId;
+    use crate::domain::ids::SessionId;
     use crate::domain::session::SessionEntity;
-    use crate::domain::shell::{ShellEntity, ShellTerminal};
-    use crate::domain::transfer::{TransferDirection, TransferEntity};
+    use crate::domain::shell::ShellEntity;
+    use crate::domain::shell_id::ShellId;
+    use crate::domain::shell_terminal::ShellTerminal;
+    use crate::domain::transfer::TransferEntity;
+    use crate::domain::transfer_direction::TransferDirection;
+    use crate::domain::transfer_id::TransferId;
     use crate::ports::command_repo::CommandRepository;
+    #[cfg(feature = "port_forward")]
+    use crate::ports::forward_repo::ForwardRepository;
     use crate::ports::session_repo::SessionRepository;
     use crate::ports::shell_repo::ShellRepository;
     use crate::ports::transfer_repo::TransferRepository;
     use chrono::{TimeZone, Utc};
     use std::sync::Arc;
     use std::time::Duration;
-
-    use crate::adapters::repo::dashmap::forward::DashMapForwardRepo;
-    #[cfg(feature = "port_forward")]
-    use crate::domain::forward::ForwardEntity;
-    #[cfg(feature = "port_forward")]
-    use crate::domain::ids::ForwardId;
-    #[cfg(feature = "port_forward")]
-    use crate::ports::forward_repo::ForwardRepository;
 
     type UseCaseUnderTest = ListResourcesUseCase<
         DashMapSessionRepo,

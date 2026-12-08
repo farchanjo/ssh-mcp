@@ -37,18 +37,20 @@ use ssh_mcp::adapters::lifecycle::refcount::RefcountedLifecycleAdapter;
 use ssh_mcp::adapters::repo::dashmap::session::DashMapSessionRepo;
 use ssh_mcp::adapters::repo::dashmap::transfer::DashMapTransferRepo;
 use ssh_mcp::adapters::sftp::fake::FakeSftpClient;
-use ssh_mcp::application::download_file::{DownloadFileUseCase, DownloadRequest};
-use ssh_mcp::application::upload_file::{UploadFileUseCase, UploadRequest};
+use ssh_mcp::application::download_file::DownloadFileUseCase;
+use ssh_mcp::application::download_request::DownloadRequest;
+use ssh_mcp::application::upload_file::UploadFileUseCase;
+use ssh_mcp::application::upload_request::UploadRequest;
+use ssh_mcp::domain::address::Address;
 use ssh_mcp::domain::error::DomainError;
-use ssh_mcp::domain::identity::Address;
 use ssh_mcp::domain::ids::SessionId;
 use ssh_mcp::domain::session::SessionEntity;
-use ssh_mcp::domain::transfer::TransferStatus;
+use ssh_mcp::domain::transfer_status::TransferStatus;
 use ssh_mcp::ports::lifecycle_policy::LifecyclePolicyPort;
+use ssh_mcp::ports::resource_kind::ResourceKind;
 use ssh_mcp::ports::session_repo::SessionRepository;
-use ssh_mcp::ports::subscriber_registry::{
-    ResourceKind, SubscriberRegistryPort, SubscriberSnapshot,
-};
+use ssh_mcp::ports::subscriber_registry::SubscriberRegistryPort;
+use ssh_mcp::ports::subscriber_snapshot::SubscriberSnapshot;
 use ssh_mcp::ports::transfer_repo::TransferRepository;
 
 /// Stub registry — same shape as the test stubs in
@@ -75,13 +77,13 @@ impl SubscriberRegistryPort for StubRegistry {
         Vec::new()
     }
 
-    fn peer_byte_cursor(&self, _peer_id: &ssh_mcp::domain::ids::PeerId, _uri: &str) -> u64 {
+    fn peer_byte_cursor(&self, _peer_id: &ssh_mcp::domain::peer_id::PeerId, _uri: &str) -> u64 {
         0
     }
 
     fn advance_peer_cursor(
         &self,
-        _peer_id: &ssh_mcp::domain::ids::PeerId,
+        _peer_id: &ssh_mcp::domain::peer_id::PeerId,
         _uri: &str,
         target: u64,
     ) -> u64 {

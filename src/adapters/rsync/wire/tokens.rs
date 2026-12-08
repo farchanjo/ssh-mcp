@@ -28,14 +28,13 @@
 //! `FileHasher` is consumed by value when finalising — no shared digest
 //! context.
 
-use tokio::io::AsyncWrite;
-
 use crate::adapters::rsync::wire::blocks::{BlockSet, MAX_CHUNK};
 use crate::adapters::rsync::wire::hash::FileHasher;
 use crate::adapters::rsync::wire::io::MplexWriter;
 use crate::adapters::rsync::wire::match_path::{BlockHashtable, emit_match_tokens};
 use crate::adapters::rsync::wire::session::WireSession;
 use crate::domain::error::DomainError;
+use tokio::io::AsyncWrite;
 
 /// Dispatch on `blockset.is_whole_file()`.
 ///
@@ -187,10 +186,13 @@ where
 )]
 mod tests {
     use super::{MAX_CHUNK, emit_whole_tokens};
+    use crate::adapters::rsync::wire::WireSession;
     use crate::adapters::rsync::wire::blocks::{BlockSet, BlockSig};
-    use crate::adapters::rsync::wire::hash::FileHasher;
     use crate::adapters::rsync::wire::io::{MplexReader, MplexWriter};
-    use crate::adapters::rsync::wire::session::WireSession;
+    use crate::adapters::rsync::wire::tokens::FileHasher;
+    use md4::Md4;
+    use md5::Digest as Md5Digest;
+    use md5::Md5;
     use tokio::io::duplex;
 
     fn drain_to_buf() -> WireSession {
@@ -328,7 +330,6 @@ mod tests {
             .await
             .expect("digest");
         // Empty file with seed=7 → MD4 of seed-LE only.
-        use md4::{Digest, Md4};
         let mut h = Md4::new();
         h.update(7_i32.to_le_bytes());
         assert_eq!(&digest[..], h.finalize().as_slice());
@@ -374,7 +375,6 @@ mod tests {
             .expect("digest");
 
         // Reference: plain MD5 of the file bytes — no seed mixed in.
-        use md5::{Digest as Md5Digest, Md5};
         let mut want = Md5::new();
         Md5Digest::update(&mut want, bytes);
         assert_eq!(&digest[..], want.finalize().as_slice());

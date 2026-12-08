@@ -4,24 +4,22 @@
 //! Mirrors the layout of
 //! [`crate::adapters::repo::dashmap::transfer::DashMapTransferRepo`] —
 //! a primary `by_id` map plus a `by_session` secondary index that
-//! powers [`Self::list_filtered`] and [`Self::count_by_session`] in
+//! powers [`crate::ports::rsync_repo::RsyncRepository::list_filtered`] and [`crate::ports::rsync_repo::RsyncRepository::count_by_session`] in
 //! `O(1)` after the shard lookup.
 //!
 //! Stored values are wrapped in [`Arc`] so producer threads (the
 //! transport reader loop) and consumer threads (`ssh_rsync_stats`)
 //! observe the same atomic counters.
 
-use std::collections::HashSet;
-use std::sync::Arc;
-
-use dashmap::DashMap;
-use dashmap::mapref::entry::Entry;
-
 use crate::domain::error::DomainError;
 use crate::domain::ids::SessionId;
 use crate::domain::rsync::RsyncSession;
 use crate::domain::rsync_ids::RsyncId;
 use crate::ports::rsync_repo::RsyncRepository;
+use dashmap::DashMap;
+use dashmap::mapref::entry::Entry;
+use std::collections::HashSet;
+use std::sync::Arc;
 
 /// In-process [`RsyncRepository`] backed by [`DashMap`].
 #[derive(Debug, Default, Clone)]
@@ -187,9 +185,11 @@ impl RsyncRepository for DashMapRsyncRepo {
 mod tests {
     use super::DashMapRsyncRepo;
     use crate::domain::error::DomainError;
+    use crate::domain::file_outcome::FileOutcome;
     use crate::domain::ids::SessionId;
-    use crate::domain::rsync::{FileOutcome, RsyncSession, TerminalStatus};
+    use crate::domain::rsync::RsyncSession;
     use crate::domain::rsync_ids::RsyncId;
+    use crate::domain::terminal_status::TerminalStatus;
     use crate::ports::rsync_repo::RsyncRepository;
     use std::sync::Arc;
 

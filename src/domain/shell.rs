@@ -1,59 +1,15 @@
-//! Interactive shell aggregate value objects.
+//! Interactive shell aggregate value object.
 //!
 //! Mirrors the v3 `crate::adapters::ssh::internal::types::ShellInfo` payload
-//! and the lifecycle enum
-//! `crate::adapters::ssh::internal::types::ShellStatus` without any tokio
-//! coupling.
+//! without any tokio coupling.
 
-use std::fmt;
-use std::time::Duration;
-
+use crate::domain::ids::SessionId;
+use crate::domain::shell_id::ShellId;
+use crate::domain::shell_status::ShellStatus;
+use crate::domain::shell_terminal::ShellTerminal;
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
-
-use crate::domain::ids::{SessionId, ShellId};
-
-/// Lifecycle states of an interactive shell session.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum ShellStatus {
-    /// Shell is open and accepting input.
-    Open,
-    /// Shell has been closed (either by the operator or by the inactivity TTL).
-    Closed,
-}
-
-impl fmt::Display for ShellStatus {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::Open => f.write_str("open"),
-            Self::Closed => f.write_str("closed"),
-        }
-    }
-}
-
-/// Terminal description used when allocating the PTY.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct ShellTerminal {
-    /// `TERM` value (e.g. `xterm-256color`).
-    pub term_type: String,
-    /// PTY width in columns.
-    pub cols: u32,
-    /// PTY height in rows.
-    pub rows: u32,
-}
-
-impl ShellTerminal {
-    /// Build a terminal description.
-    #[must_use]
-    pub const fn new(term_type: String, cols: u32, rows: u32) -> Self {
-        Self {
-            term_type,
-            cols,
-            rows,
-        }
-    }
-}
+use std::time::Duration;
 
 /// Snapshot of a single interactive shell session.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -106,15 +62,13 @@ impl ShellEntity {
 
 #[cfg(test)]
 mod tests {
-    use super::{SessionId, ShellEntity, ShellId, ShellStatus, ShellTerminal};
+    use super::ShellEntity;
+    use crate::domain::ids::SessionId;
+    use crate::domain::shell_id::ShellId;
+    use crate::domain::shell_status::ShellStatus;
+    use crate::domain::shell_terminal::ShellTerminal;
     use chrono::Utc;
     use std::time::Duration;
-
-    #[test]
-    fn shell_status_display_matches_serde() {
-        assert_eq!(ShellStatus::Open.to_string(), "open");
-        assert_eq!(ShellStatus::Closed.to_string(), "closed");
-    }
 
     #[test]
     fn shell_entity_close_flips_status() {

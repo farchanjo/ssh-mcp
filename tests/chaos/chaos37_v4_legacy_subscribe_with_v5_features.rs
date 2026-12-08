@@ -17,13 +17,15 @@ use ssh_mcp::adapters::lifecycle::cascade::CascadeCoordinator;
 use ssh_mcp::adapters::lifecycle::refcount::RefcountedLifecycleAdapter;
 use ssh_mcp::adapters::subscription::memory_registry::MemoryRegistry;
 use ssh_mcp::domain::error::DomainError;
-use ssh_mcp::domain::ids::{PeerId, SessionId};
-use ssh_mcp::domain::lifecycle::{LifecyclePolicy, LifecycleState};
+use ssh_mcp::domain::ids::SessionId;
+use ssh_mcp::domain::lifecycle::LifecycleState;
+use ssh_mcp::domain::lifecycle_policy::LifecyclePolicy;
+use ssh_mcp::domain::peer_id::PeerId;
 use ssh_mcp::ports::lifecycle_policy::LifecyclePolicyPort;
+use ssh_mcp::ports::local_subscriber_registry_async::SubscriberRegistryAsync;
 use ssh_mcp::ports::notifier::{NotifierPort, PeerHandle};
-use ssh_mcp::ports::subscriber_registry::{
-    ResourceKind, SubscriberRegistryAsync, SubscriberRegistryPort,
-};
+use ssh_mcp::ports::resource_kind::ResourceKind;
+use ssh_mcp::ports::subscriber_registry::SubscriberRegistryPort;
 use uuid::Uuid;
 
 /// Test notifier that ignores every fan-out — the chaos test does not

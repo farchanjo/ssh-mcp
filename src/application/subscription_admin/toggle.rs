@@ -1,27 +1,10 @@
 //! `sub_pause` / `sub_resume` use cases: toggle lane delivery.
 
-use std::sync::Arc;
-
+use crate::application::subscription_admin::sub_toggle_outcome::SubToggleOutcome;
+use crate::application::subscription_admin::sub_toggle_request::SubToggleRequest;
 use crate::domain::error::DomainError;
-use crate::domain::subscription::SubId;
-use crate::ports::notifier::LaneNotifierBridge;
-use crate::ports::subscriber_lane::LaneAdmin;
-
-/// Inbound DTO for `sub_pause` / `sub_resume`.
-#[derive(Debug, Clone)]
-pub struct SubToggleRequest {
-    /// Lane id to mutate.
-    pub sub_id: SubId,
-}
-
-/// Outbound DTO for pause/resume.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct SubToggleOutcome {
-    /// Affected lane id.
-    pub sub_id: SubId,
-    /// New paused flag.
-    pub paused: bool,
-}
+use crate::ports::lane_admin::LaneAdmin;
+use std::sync::Arc;
 
 /// `sub_pause` use case.
 #[derive(Debug, Clone)]
@@ -50,49 +33,23 @@ impl PauseSubUseCase {
     }
 }
 
-/// `sub_resume` use case.
-#[derive(Debug, Clone)]
-pub struct ResumeSubUseCase {
-    lane: Arc<dyn LaneAdmin>,
-    notifier: Arc<dyn LaneNotifierBridge>,
-}
-
-impl ResumeSubUseCase {
-    /// Build the use case.
-    #[must_use]
-    pub const fn new(lane: Arc<dyn LaneAdmin>, notifier: Arc<dyn LaneNotifierBridge>) -> Self {
-        Self { lane, notifier }
-    }
-
-    /// Resume the lane.
-    ///
-    /// # Errors
-    ///
-    /// [`DomainError::SubNotFound`] for unknown lanes.
-    pub async fn execute(&self, req: SubToggleRequest) -> Result<SubToggleOutcome, DomainError> {
-        if self.lane.resume(&req.sub_id).await? {
-            self.notifier.notify_lane(&req.sub_id).await;
-        }
-        Ok(SubToggleOutcome {
-            sub_id: req.sub_id,
-            paused: false,
-        })
-    }
-}
-
 #[cfg(test)]
 #[allow(
     clippy::unwrap_used,
     reason = "tests use unwrap for brevity per AGENTS.md test policy"
 )]
 mod tests {
-    use super::{PauseSubUseCase, ResumeSubUseCase, SubToggleRequest};
+    use super::PauseSubUseCase;
     use crate::application::subscription_admin::query::tests::{lane_admin, lane_admin_concrete};
+    use crate::application::subscription_admin::resume_sub_use_case::ResumeSubUseCase;
+    use crate::application::subscription_admin::toggle::SubToggleRequest;
     use crate::domain::error::DomainError;
     use crate::domain::subscription::SubId;
+    use crate::ports::lane_admin::LaneAdmin;
+    use crate::ports::lane_policy::LanePolicy;
+    use crate::ports::local_subscriber_lane_async::SubscriberLaneAsync;
     use crate::ports::notifier::LaneNotifierBridge;
-    use crate::ports::subscriber_lane::{LaneAdmin, LanePolicy, SubscriberLaneAsync};
-    use crate::ports::subscriber_registry::ResourceKind;
+    use crate::ports::resource_kind::ResourceKind;
     use std::future::Future;
     use std::pin::Pin;
     use std::sync::{Arc, Mutex};

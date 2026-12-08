@@ -2,7 +2,7 @@
 //!
 //! - [`system::SystemClock`] — production adapter backed by
 //!   `chrono::Utc::now()` and `std::time::Instant::now()`.
-//! - [`fake::FakeClock`] — deterministic, manually advanced clock for
+//! - [`crate::adapters::clock::fake::FakeClock`] — deterministic, manually advanced clock for
 //!   tests. Compiled only under `#[cfg(test)]` or with the
 //!   `test-fixtures` feature so it never reaches a release binary.
 

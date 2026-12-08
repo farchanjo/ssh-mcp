@@ -28,16 +28,16 @@
 //!   stale buckets never linger.
 //! - No `await` is performed while a `DashMap` shard guard is alive.
 
-use std::collections::HashSet;
-use std::sync::Arc;
-
+use crate::domain::error::DomainError;
+use crate::domain::ids::SessionId;
+use crate::domain::transfer::TransferEntity;
+use crate::domain::transfer_id::TransferId;
+use crate::domain::transfer_status::TransferStatus;
+use crate::ports::transfer_repo::TransferRepository;
 use dashmap::DashMap;
 use dashmap::mapref::entry::Entry;
-
-use crate::domain::error::DomainError;
-use crate::domain::ids::{SessionId, TransferId};
-use crate::domain::transfer::{TransferEntity, TransferStatus};
-use crate::ports::transfer_repo::TransferRepository;
+use std::collections::HashSet;
+use std::sync::Arc;
 
 /// In-process [`TransferRepository`] backed by [`DashMap`].
 #[derive(Debug, Default, Clone)]
@@ -241,13 +241,15 @@ impl TransferRepository for DashMapTransferRepo {
 
 #[cfg(test)]
 mod tests {
-    use chrono::{TimeZone, Utc};
-
     use super::DashMapTransferRepo;
     use crate::domain::error::DomainError;
-    use crate::domain::ids::{SessionId, TransferId};
-    use crate::domain::transfer::{TransferDirection, TransferEntity, TransferStatus};
+    use crate::domain::ids::SessionId;
+    use crate::domain::transfer::TransferEntity;
+    use crate::domain::transfer_direction::TransferDirection;
+    use crate::domain::transfer_id::TransferId;
+    use crate::domain::transfer_status::TransferStatus;
     use crate::ports::transfer_repo::TransferRepository;
+    use chrono::{TimeZone, Utc};
 
     fn entity(id: &str, session: &str, direction: TransferDirection) -> TransferEntity {
         TransferEntity::new(

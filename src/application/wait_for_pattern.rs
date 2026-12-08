@@ -25,7 +25,7 @@
 //!      pattern + buffer window.
 //!    - When the snapshot reports the shell is closed (the rolling buffer
 //!      stops growing and the underlying repository flips the status to
-//!      [`crate::domain::shell::ShellStatus::Closed`]): return
+//!      [`crate::domain::shell_status::ShellStatus::Closed`]): return
 //!      [`WaitForPatternStatus::Closed`] with the current buffer.
 //!    - When the deadline elapses: return
 //!      [`WaitForPatternStatus::Timeout`] with the current buffer.
@@ -41,19 +41,21 @@
 //!   a healthy shell does not spin: each iteration costs at most one
 //!   port call plus the 50 ms sleep.
 
-use std::sync::Arc;
-use std::time::{Duration, Instant};
-
-use bytes::Bytes;
-use tokio::time::sleep;
-
+use crate::application::wait_for_pattern_outcome::WaitForPatternOutcome;
+use crate::application::wait_for_pattern_request::WaitForPatternRequest;
+use crate::application::wait_for_pattern_status::WaitForPatternStatus;
 use crate::domain::error::DomainError;
-use crate::domain::ids::ShellId;
-use crate::domain::shell::ShellStatus;
+use crate::domain::shell_id::ShellId;
+use crate::domain::shell_status::ShellStatus;
 use crate::ports::clock::ClockPort;
 use crate::ports::config::ConfigPort;
 use crate::ports::output_stream::OutputStreamPort;
 use crate::ports::shell_repo::ShellRepository;
+use bytes::Bytes;
+use std::sync::Arc;
+use std::time::Duration;
+use std::time::Instant;
+use tokio::time::sleep;
 
 /// Maximum number of patterns accepted in a single request.
 const MAX_PATTERNS: usize = 16;
@@ -70,70 +72,6 @@ const MAX_TIMEOUT: Duration = Duration::from_mins(5);
 /// Cooperative polling cadence between snapshot scans. Small enough to keep
 /// matched-prompt latency under one human tick while avoiding a tight spin.
 const POLL_INTERVAL: Duration = Duration::from_millis(50);
-
-/// Inbound DTO. Built by the rmcp tool wrapper (etapa H16).
-#[derive(Debug, Clone)]
-pub struct WaitForPatternRequest {
-    /// `SHELL_ID` returned from `ssh_shell_open`.
-    pub shell_id: ShellId,
-    /// 1..=16 substring patterns. The first match wins (earliest position
-    /// in the buffer; ties broken by the order of this slice). Each pattern
-    /// must be ≤1024 bytes.
-    pub patterns: Vec<String>,
-    /// Maximum time to block. `None` defers to [`DEFAULT_TIMEOUT`]; capped
-    /// at [`MAX_TIMEOUT`].
-    pub timeout: Option<Duration>,
-    /// Optional cap on bytes returned in [`WaitForPatternOutcome::data`].
-    /// `None` returns the full snapshot (the inbound adapter is
-    /// responsible for clamping in the v3 schema, but the use case honours
-    /// the field when supplied so callers can shave allocation cost).
-    /// Truncation preserves the *tail* (most recent bytes), matching v3
-    /// `render_output_block` semantics.
-    pub max_output_bytes: Option<usize>,
-    /// Whether the matched prefix should be drained from the rolling
-    /// buffer after returning. The use case does not perform the drain
-    /// itself — the rolling buffer lives in the shell aggregate, not in
-    /// this use case's port surface — but the field is preserved on the
-    /// DTO so the inbound adapter can pass it through to a future
-    /// `drain_shell` port (recorded here for forward compatibility).
-    pub clear: bool,
-}
-
-/// Outbound DTO surfacing every observable result the rmcp tool wrapper
-/// must render.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct WaitForPatternOutcome {
-    /// Echoed back so the caller can correlate without recreating the request.
-    pub shell_id: ShellId,
-    /// Final status reached by the wait loop.
-    pub status: WaitForPatternStatus,
-    /// The pattern that matched, when [`Self::status`] is
-    /// [`WaitForPatternStatus::Matched`]. `None` for `Timeout`/`Closed`.
-    pub matched_pattern: Option<String>,
-    /// Buffer window observed at return time. Truncated according to
-    /// [`WaitForPatternRequest::max_output_bytes`] (tail-preserving).
-    pub data: Bytes,
-    /// Latest sequence number from the output stream snapshot. Lets clients
-    /// correlate this snapshot with subsequent `resources/read` cursor pages.
-    pub last_seq: u64,
-    /// Echo of [`WaitForPatternRequest::max_output_bytes`]. The render layer
-    /// caps its output block at this value (falling back to a 16 KiB default
-    /// only when the caller omitted the argument) so it never re-truncates
-    /// below the budget the caller explicitly asked for.
-    pub max_output_bytes: Option<usize>,
-}
-
-/// Final status reached by [`WaitForPatternUseCase::execute`].
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum WaitForPatternStatus {
-    /// One of the patterns matched.
-    Matched,
-    /// The deadline expired before any pattern matched.
-    Timeout,
-    /// The shell transitioned to [`ShellStatus::Closed`] before any
-    /// pattern matched.
-    Closed,
-}
 
 /// Wait-for-pattern use case generic over every adapter dependency.
 #[derive(Debug)]
@@ -323,13 +261,6 @@ where
     }
 }
 
-/// Resolved match within the buffer.
-struct PatternHit {
-    /// Pattern (owned) that matched. Owned because the request DTO may go
-    /// out of scope before the inbound adapter renders the response.
-    pattern: String,
-}
-
 /// Scan `buffer[scan_start..]` for the earliest occurrence of any pattern.
 /// Ties broken by the order of the `patterns` slice (first wins).
 fn find_first_match(buffer: &[u8], patterns: &[String], scan_start: usize) -> Option<PatternHit> {
@@ -443,23 +374,37 @@ fn head_truncate(buf: Bytes, max: Option<usize>) -> Bytes {
     buf.slice(drop_head..)
 }
 
+/// Resolved match within the buffer.
+struct PatternHit {
+    /// Pattern (owned) that matched. Owned because the request DTO may go
+    /// out of scope before the inbound adapter renders the response.
+    pattern: String,
+}
+
 #[cfg(test)]
 mod tests {
     use super::{
-        MAX_PATTERN_BYTES, WaitForPatternOutcome, WaitForPatternRequest, WaitForPatternStatus,
-        WaitForPatternUseCase, find_first_match, find_subslice, head_truncate, validate_patterns,
+        MAX_PATTERN_BYTES, WaitForPatternUseCase, find_first_match, find_subslice, head_truncate,
+        validate_patterns,
     };
     use crate::adapters::clock::fake::FakeClock;
     use crate::adapters::config::memory::MapConfig;
     use crate::adapters::repo::dashmap::shell::DashMapShellRepo;
+    use crate::application::wait_for_pattern_outcome::WaitForPatternOutcome;
+    use crate::application::wait_for_pattern_request::WaitForPatternRequest;
+    use crate::application::wait_for_pattern_status::WaitForPatternStatus;
     use crate::domain::error::DomainError;
-    use crate::domain::ids::{SessionId, ShellId};
-    use crate::domain::shell::{ShellEntity, ShellTerminal};
-    use crate::ports::output_stream::{OutputSnapshot, OutputStreamPort};
+    use crate::domain::ids::SessionId;
+    use crate::domain::shell::ShellEntity;
+    use crate::domain::shell_id::ShellId;
+    use crate::domain::shell_terminal::ShellTerminal;
+    use crate::ports::output_stream::OutputSnapshot;
+    use crate::ports::output_stream::OutputStreamPort;
     use crate::ports::shell_repo::ShellRepository;
     use bytes::Bytes;
     use chrono::Utc;
-    use std::sync::{Arc, Mutex};
+    use std::sync::Arc;
+    use std::sync::Mutex;
     use std::time::Duration;
 
     /// In-memory [`OutputStreamPort`] fake. Stores per-shell snapshots in a
@@ -484,7 +429,7 @@ mod tests {
     impl OutputStreamPort for FakeOutputStream {
         async fn snapshot_command(
             &self,
-            id: &crate::domain::ids::CommandId,
+            id: &crate::domain::command_id::CommandId,
         ) -> Result<OutputSnapshot, DomainError> {
             Err(DomainError::CommandNotFound(id.clone()))
         }

@@ -37,39 +37,11 @@
 //! ## What the adapter does **not** do (yet)
 //!
 //! - It does not feed `execute_async` output into an
-//!   [`OutputStreamPort`]. The v3 [`RunningCommand`] machinery is wired
+//!   [`crate::ports::output_stream::OutputStreamPort`]. The v3 [`RunningCommand`] machinery is wired
 //!   up so cancellation works, but the broadcast frames are dropped on
 //!   the floor pending the H10-H15 use-case rewrite.
 //! - It does not persist the adapter-side maps across restarts; a fresh
 //!   binary boots with no sessions, identical to the v3 server.
-
-use std::fmt;
-use std::mem;
-use std::sync::Arc;
-use std::sync::atomic::{AtomicU64, Ordering};
-use std::time::Duration;
-
-use arc_swap::ArcSwap;
-use bytes::Bytes;
-use chrono::{DateTime, Utc};
-use dashmap::DashMap;
-use dashmap::mapref::entry::Entry;
-use russh::Disconnect;
-use russh::client::{self, Msg};
-use russh::{Channel, ChannelMsg};
-use std::io::Error as IoError;
-use std::io::ErrorKind as IoErrorKind;
-use std::io::Result as IoResult;
-use std::net::SocketAddr;
-use tokio::sync::{Notify, broadcast, mpsc};
-
-use tokio::io::AsyncWriteExt as _;
-use tokio::io::copy_bidirectional;
-use tokio::net::{TcpListener, TcpStream};
-use tokio::task::JoinHandle;
-use tokio::time;
-use tokio_util::sync::CancellationToken;
-use tracing::{debug, warn};
 
 use crate::adapters::sftp::russh_sftp_adapter::SshHandleRegistry;
 use crate::adapters::ssh::internal::async_command::RunningCommand;
@@ -79,9 +51,8 @@ use crate::adapters::ssh::internal::command_async::{
     exec_command_async, exec_pty_async, open_pty_shell,
 };
 use crate::adapters::ssh::internal::session::SshClientHandler;
-use crate::adapters::ssh::internal::shell::{
-    ChannelWriter, RingBuffer, RunningShell, WriteRequest, now_ms,
-};
+use crate::adapters::ssh::internal::shell::RingBuffer;
+use crate::adapters::ssh::internal::shell::{ChannelWriter, RunningShell, WriteRequest, now_ms};
 use crate::adapters::ssh::internal::status_sink::{
     NoopCommandRegistrationSink, NoopCommandStatusSink, NoopShellRegistrationSink,
     NoopShellStatusSink, SharedCommandRegistrationSink, SharedCommandStatusSink,
@@ -90,15 +61,53 @@ use crate::adapters::ssh::internal::status_sink::{
 use crate::adapters::ssh::internal::types::{
     AsyncCommandInfo, AsyncCommandStatus, SshCommandResponse,
 };
-use crate::adapters::subscription::legacy::{ResourceKind, SUBSCRIPTION_REGISTRY};
-use crate::domain::auth::AuthError;
-use crate::domain::command::{CommandEntity, CommandRequest};
+use crate::adapters::subscription::legacy::ResourceKind;
+use crate::adapters::subscription::legacy::SUBSCRIPTION_REGISTRY;
+use crate::domain::address::Address;
+use crate::domain::auth_error::AuthError;
+use crate::domain::command::CommandEntity;
+use crate::domain::command_id::CommandId;
+use crate::domain::command_request::CommandRequest;
+use crate::domain::credentials::Credentials;
 use crate::domain::error::DomainError;
-use crate::domain::identity::{Address, Credentials};
-use crate::domain::ids::{CommandId, SessionId, ShellId};
+use crate::domain::ids::SessionId;
 use crate::domain::session::SessionEntity;
-use crate::domain::shell::{ShellEntity, ShellTerminal};
-use crate::ports::ssh_client::{CommandHandle, CommandOutcome, ForwardHandle, SshClientPort};
+use crate::domain::shell::ShellEntity;
+use crate::domain::shell_id::ShellId;
+use crate::domain::shell_terminal::ShellTerminal;
+use crate::ports::command_handle::CommandHandle;
+use crate::ports::command_outcome::CommandOutcome;
+use crate::ports::forward_handle::ForwardHandle;
+use crate::ports::ssh_client::SshClientPort;
+use arc_swap::ArcSwap;
+use bytes::Bytes;
+use chrono::DateTime;
+use chrono::Utc;
+use dashmap::DashMap;
+use dashmap::mapref::entry::Entry;
+use russh::Disconnect;
+use russh::client::{self, Msg};
+use russh::{Channel, ChannelMsg};
+use std::fmt;
+use std::io::Error as IoError;
+use std::io::ErrorKind as IoErrorKind;
+use std::io::Result as IoResult;
+use std::mem;
+use std::net::SocketAddr;
+use std::sync::Arc;
+use std::sync::atomic::AtomicU64;
+use std::sync::atomic::Ordering;
+use std::time::Duration;
+use tokio::io::AsyncWriteExt as _;
+use tokio::io::copy_bidirectional;
+use tokio::net::{TcpListener, TcpStream};
+use tokio::sync::Notify;
+use tokio::sync::broadcast;
+use tokio::sync::mpsc;
+use tokio::task::JoinHandle;
+use tokio::time;
+use tokio_util::sync::CancellationToken;
+use tracing::{debug, warn};
 
 /// Type alias for the v3 SSH handle the adapter wraps.
 type SshHandle = Arc<client::Handle<SshClientHandler>>;
@@ -957,7 +966,6 @@ struct ForwardRoute {
 /// idiom (ADR 0012 phase 9) so the accept-loop pipeline drives the same
 /// debounce + inline-push path as every other resource kind.
 fn notify_forward_resource(forward_id: &str, event: &str) {
-    use crate::adapters::subscription::legacy::{ResourceKind, SUBSCRIPTION_REGISTRY};
     let mut line = event.to_string();
     line.push('\n');
     // Mirror the shell/command/serial producers: bump `current_seq`
@@ -1580,7 +1588,6 @@ async fn finish_shell_reader(handles: &ShellReaderHandles) {
 }
 
 fn notify_shell_resource(shell_id: &str, bytes_added: &[u8]) {
-    use crate::adapters::subscription::legacy::{ResourceKind, SUBSCRIPTION_REGISTRY};
     SUBSCRIPTION_REGISTRY.poke(ResourceKind::Shell, shell_id);
     // ADR 0012 phase 9 — raw tail feeds inline-push lanes; the
     // production registry falls through to `record_bytes(.., len)`
@@ -1654,7 +1661,6 @@ fn flush_shell_buffer(
     // valid start offset — mirrors the async-command path in
     // `internal::client::publish_stdout`.
     if dropped > 0 {
-        use crate::adapters::subscription::legacy::SUBSCRIPTION_REGISTRY;
         let uri = format!("shell://{shell_id}/output");
         SUBSCRIPTION_REGISTRY
             .compensate_truncation(&uri, u64::try_from(dropped).unwrap_or(u64::MAX));
@@ -1754,15 +1760,30 @@ async fn drain_channel(channel: &mut Channel<Msg>) {
 
 #[cfg(test)]
 mod tests {
-    use super::{
-        Address, ArcSwap, AtomicU64, Bytes, CommandId, CommandOutcome, Credentials, DomainError,
-        Notify, Ordering, RingBuffer, RusshAdapter, RusshAdapterConfig, SessionId, ShellId,
-        broadcast, drop_handle_quietly, flush_shell_buffer, map_connect_error, split_credentials,
-    };
-    use crate::domain::auth::AuthError;
+    use crate::adapters::ssh::russh_adapter::RusshAdapter;
+    use crate::adapters::ssh::russh_adapter::RusshAdapterConfig;
+    use crate::adapters::ssh::russh_adapter::drop_handle_quietly;
+    use crate::adapters::ssh::russh_adapter::flush_shell_buffer;
+    use crate::adapters::ssh::russh_adapter::map_connect_error;
+    use crate::adapters::ssh::russh_adapter::split_credentials;
+    use crate::domain::address::Address;
+    use crate::domain::auth_error::AuthError;
+    use crate::domain::command_id::CommandId;
+    use crate::domain::credentials::Credentials;
+    use crate::domain::error::DomainError;
+    use crate::domain::ids::SessionId;
+    use crate::domain::ringbuffer::RingBuffer;
+    use crate::domain::shell_id::ShellId;
+    use crate::ports::command_outcome::CommandOutcome;
     use crate::ports::ssh_client::SshClientPort;
+    use arc_swap::ArcSwap;
+    use bytes::Bytes;
     use std::sync::Arc;
+    use std::sync::atomic::AtomicU64;
+    use std::sync::atomic::Ordering;
     use std::time::Duration;
+    use tokio::sync::Notify;
+    use tokio::sync::broadcast;
 
     fn _assert_port<T: SshClientPort>() {}
 
@@ -1889,7 +1910,7 @@ mod tests {
     #[tokio::test]
     async fn execute_rejects_pty_request_with_invalid_argument() {
         let adapter = RusshAdapter::new();
-        let request = crate::domain::command::CommandRequest::new(
+        let request = crate::domain::command_request::CommandRequest::new(
             SessionId::new("missing".to_string()),
             "ls".to_string(),
         )
@@ -1924,7 +1945,7 @@ mod tests {
     async fn execute_unknown_session_returns_session_not_found() {
         let adapter = RusshAdapter::new();
         let id = SessionId::new("absent".to_string());
-        let req = crate::domain::command::CommandRequest::new(id.clone(), "ls".to_string());
+        let req = crate::domain::command_request::CommandRequest::new(id.clone(), "ls".to_string());
         let err = adapter
             .execute(req)
             .await
@@ -1947,7 +1968,8 @@ mod tests {
     async fn open_shell_unknown_session_returns_session_not_found() {
         let adapter = RusshAdapter::new();
         let id = SessionId::new("absent".to_string());
-        let terminal = crate::domain::shell::ShellTerminal::new("xterm".to_string(), 80, 24);
+        let terminal =
+            crate::domain::shell_terminal::ShellTerminal::new("xterm".to_string(), 80, 24);
         let err = adapter
             .open_shell(&id, terminal, None)
             .await
@@ -2125,7 +2147,8 @@ mod tests {
     async fn open_shell_accepts_max_buffer_size_override_argument() {
         let adapter = RusshAdapter::new();
         let id = SessionId::new("absent".to_string());
-        let terminal = crate::domain::shell::ShellTerminal::new("xterm".to_string(), 80, 24);
+        let terminal =
+            crate::domain::shell_terminal::ShellTerminal::new("xterm".to_string(), 80, 24);
         let err = adapter
             .open_shell(&id, terminal, Some(4 * 1024))
             .await
@@ -2190,27 +2213,47 @@ mod tests {
     /// Shell terminal paths: `close_shell` and a remote EOF both deliver
     /// the pending bytes once, close the lane and remove the state.
     mod terminal {
+        use crate::adapters::id_generator::uuid::UuidIds;
+        use crate::adapters::repo::dashmap::shell::DashMapShellRepo;
+        use crate::adapters::ssh::internal::status_sink::ShellStatusSink;
+        use crate::adapters::ssh::russh_adapter::ForwardRecord;
+        use crate::adapters::ssh::russh_adapter::RunningShell;
+        use crate::adapters::ssh::russh_adapter::ShellReaderHandles;
+        use crate::adapters::ssh::russh_adapter::ShellRecord;
+        use crate::adapters::ssh::russh_adapter::WriteRequest;
+        use crate::adapters::ssh::russh_adapter::finish_shell_reader;
+        use crate::adapters::subscription::GLOBAL_FORWARDER_TEST_LOCK;
+        use crate::adapters::subscription::lane_bridge::LaneFanoutBridge;
+        use crate::adapters::subscription::lane_bridge::install_lane_lifetime;
+        use crate::adapters::subscription::legacy::ResourceKind;
+        use crate::adapters::subscription::legacy::SUBSCRIPTION_REGISTRY;
+        use crate::adapters::subscription::memory_registry::MemoryRegistry;
+        use crate::adapters::subscription::subscriber_lane::SubscriberLaneAdapter;
+        use crate::composition::status_sinks::RepoShellStatusSink;
+        use crate::domain::error::DomainError;
+        use crate::domain::filter_rule::FilterRule;
+        use crate::domain::ids::SessionId;
+        use crate::domain::inline_payload::InlinePayload;
+        use crate::domain::lag_policy::LagPolicy;
+        use crate::domain::peer_id::PeerId;
+        use crate::domain::shell::ShellEntity;
+        use crate::domain::shell_id::ShellId;
+        use crate::domain::shell_status::ShellStatus;
+        use crate::domain::shell_terminal::ShellTerminal;
+        use crate::domain::subscription::SubId;
+        use crate::domain::subscription_lifetime::SubscriptionLifetime;
+        use crate::ports::lane_policy::LanePolicy;
+        use crate::ports::local_subscriber_lane_async::SubscriberLaneAsync;
+        use crate::ports::notifier::NotifierPort;
+        use crate::ports::notifier::PeerHandle;
+        use crate::ports::notifier::ProducerForwarder;
+        use crate::ports::resource_kind::ResourceKind as PortKind;
+        use crate::ports::shell_repo::ShellRepository;
+        use crate::ports::ssh_client::SshClientPort;
+        use chrono::Utc;
         use std::sync::atomic::AtomicBool;
         use std::sync::{Arc, Mutex};
         use std::time::Duration;
-
-        use super::super::{ForwardRecord, ShellReaderHandles, ShellRecord, finish_shell_reader};
-        use crate::adapters::id_generator::uuid::UuidIds;
-        use crate::adapters::ssh::internal::shell::{RunningShell, WriteRequest};
-        use crate::adapters::ssh::internal::status_sink::ShellStatusSink;
-        use crate::adapters::subscription::GLOBAL_FORWARDER_TEST_LOCK;
-        use crate::adapters::subscription::lane_bridge::{LaneFanoutBridge, install_lane_lifetime};
-        use crate::adapters::subscription::legacy::{ResourceKind, SUBSCRIPTION_REGISTRY};
-        use crate::adapters::subscription::memory_registry::MemoryRegistry;
-        use crate::adapters::subscription::subscriber_lane::SubscriberLaneAdapter;
-        use crate::domain::error::DomainError;
-        use crate::domain::ids::{PeerId, SessionId, ShellId};
-        use crate::domain::inline_payload::InlinePayload;
-        use crate::domain::subscription::{FilterRule, LagPolicy, SubId, SubscriptionLifetime};
-        use crate::ports::notifier::{NotifierPort, PeerHandle, ProducerForwarder};
-        use crate::ports::ssh_client::SshClientPort;
-        use crate::ports::subscriber_lane::{LanePolicy, SubscriberLaneAsync};
-        use crate::ports::subscriber_registry::ResourceKind as PortKind;
 
         #[derive(Debug, Default)]
         pub(super) struct RecordingNotifier {
@@ -2370,13 +2413,6 @@ mod tests {
 
         #[tokio::test(flavor = "multi_thread")]
         async fn remote_shell_eof_closes_the_lane_and_marks_the_shell_closed() {
-            use chrono::Utc;
-
-            use crate::adapters::repo::dashmap::shell::DashMapShellRepo;
-            use crate::composition::status_sinks::RepoShellStatusSink;
-            use crate::domain::shell::{ShellEntity, ShellStatus, ShellTerminal};
-            use crate::ports::shell_repo::ShellRepository;
-
             let fixture = install().await;
             let id = "sh-terminal-eof";
             let shell_id = ShellId::new(id.to_string());

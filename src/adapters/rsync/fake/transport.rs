@@ -16,16 +16,15 @@
     dead_code,
     reason = "scripted helpers may be exercised selectively per test scenario"
 )]
-
-use std::sync::Arc;
-use std::sync::atomic::{AtomicU64, Ordering};
-
-use dashmap::DashMap;
-
 use crate::adapters::rsync::types::RsyncProgressEvent;
 use crate::domain::error::DomainError;
 use crate::domain::rsync_ids::RsyncId;
-use crate::ports::rsync_transport::{RsyncStartOutcome, RsyncStartRequest, RsyncTransportPort};
+use crate::ports::rsync_start_outcome::RsyncStartOutcome;
+use crate::ports::rsync_start_request::RsyncStartRequest;
+use crate::ports::rsync_transport::RsyncTransportPort;
+use dashmap::DashMap;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
 
 /// Single recorded interaction for assertion purposes.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -266,7 +265,9 @@ mod tests {
     use crate::domain::error::DomainError;
     use crate::domain::ids::SessionId;
     use crate::domain::rsync_ids::RsyncId;
-    use crate::ports::rsync_transport::{RsyncDirection, RsyncStartRequest, RsyncTransportPort};
+    use crate::ports::rsync_direction::RsyncDirection;
+    use crate::ports::rsync_start_request::RsyncStartRequest;
+    use crate::ports::rsync_transport::RsyncTransportPort;
 
     fn start_request() -> RsyncStartRequest {
         RsyncStartRequest {

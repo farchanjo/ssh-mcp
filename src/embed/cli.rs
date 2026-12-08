@@ -20,11 +20,10 @@
 //! avoiding clap is one ~150 LOC module that keeps the lint gate
 //! happy.
 
+use crate::composition::embed::{run_daemon, run_one_shot, run_shell};
 use std::env::args as env_args;
 use std::error::Error;
 use std::path::PathBuf;
-
-use crate::composition::embed::{run_daemon, run_one_shot, run_shell};
 
 /// Top-level CLI surface for `ssh-mcp-tail`.
 #[derive(Debug, Clone, PartialEq, Eq)]

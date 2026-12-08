@@ -6,17 +6,21 @@
 //! OS write half. Subscribers attach to `serial://<id>/output` via the
 //! shared subscription pipeline and never contend with the reader.
 
+use crate::adapters::ssh::internal::shell::RingBuffer;
+use crate::adapters::subscription::legacy::ResourceKind;
+use crate::adapters::subscription::legacy::SUBSCRIPTION_REGISTRY;
+use crate::domain::peer_id::PeerId;
+use crate::domain::serial_id::SerialId;
+use arc_swap::ArcSwap;
+use bytes::Bytes;
+use chrono::Utc;
+use dashmap::DashMap;
 use std::mem;
 use std::str::FromStr;
 use std::sync::Arc;
 use std::sync::LazyLock;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::time::Duration;
-
-use arc_swap::ArcSwap;
-use bytes::Bytes;
-use chrono::Utc;
-use dashmap::DashMap;
 use thiserror::Error;
 use tokio::io::{AsyncReadExt, AsyncWriteExt, ReadHalf, WriteHalf, split};
 use tokio::sync::Notify;
@@ -29,10 +33,6 @@ use tokio_serial::{
 };
 use tokio_util::sync::CancellationToken;
 use tracing::{debug, error};
-
-use crate::adapters::ssh::internal::shell::RingBuffer;
-use crate::adapters::subscription::legacy::{ResourceKind, SUBSCRIPTION_REGISTRY};
-use crate::domain::ids::{PeerId, SerialId};
 use uuid::Uuid;
 
 /// Per-port write-queue capacity. Drives the bounded `mpsc::channel`
@@ -822,6 +822,7 @@ impl FromStr for SerialFlowControl {
 )]
 mod tests {
     use super::*;
+    use std::str::FromStr;
 
     #[test]
     fn config_new_sets_8n1_defaults() {
@@ -929,6 +930,7 @@ mod tests {
 
     #[tokio::test(flavor = "multi_thread")]
     async fn serial_flush_shares_chunks() {
+        use super::append_history_for_test;
         let (state, _write_rx) = build_port_state(&SerialConfig::new("/dev/null", 9_600));
         append_history_for_test(&state, &[b'a'; 64 * 1024]);
         let first = state.history.load_full();
@@ -963,18 +965,21 @@ mod tests {
 
     /// Terminal serial paths emit one final event and then close.
     mod terminal {
-        use std::sync::Arc;
-        use std::sync::atomic::{AtomicUsize, Ordering};
-
-        use super::super::{
-            SERIAL_REGISTRY, SerialConfig, advance_peer_cursor, build_port_state,
-            clear_peer_cursors, close_port, deregister_reader, peer_cursor,
-        };
+        use crate::adapters::serial::state::SERIAL_REGISTRY;
+        use crate::adapters::serial::state::SerialConfig;
+        use crate::adapters::serial::state::advance_peer_cursor;
+        use crate::adapters::serial::state::build_port_state;
+        use crate::adapters::serial::state::clear_peer_cursors;
+        use crate::adapters::serial::state::close_port;
+        use crate::adapters::serial::state::deregister_reader;
+        use crate::adapters::serial::state::peer_cursor;
         use crate::adapters::subscription::GLOBAL_FORWARDER_TEST_LOCK;
         use crate::adapters::subscription::legacy::SUBSCRIPTION_REGISTRY;
-        use crate::domain::ids::PeerId;
+        use crate::domain::peer_id::PeerId;
         use crate::ports::notifier::ProducerForwarder;
-        use crate::ports::subscriber_registry::ResourceKind as PortKind;
+        use crate::ports::resource_kind::ResourceKind as PortKind;
+        use std::sync::Arc;
+        use std::sync::atomic::{AtomicUsize, Ordering};
 
         #[derive(Debug, Default)]
         struct RecordingForwarder {

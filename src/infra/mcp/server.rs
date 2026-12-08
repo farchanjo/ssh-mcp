@@ -29,16 +29,14 @@
 //! The `ServerHandler` impl + `tool_router` impl live in
 //! [`super::tool_router`] alongside the per-tool stub args.
 
-use core::fmt;
-use std::sync::Arc;
-
 use crate::adapters::capability::registry::CapabilityRegistry;
 use crate::adapters::lifecycle::leak_risk::LeakWatcherProbe;
 use crate::adapters::lifecycle::leak_watcher::LeakWatcher;
-
 use crate::infra::mcp::idempotency::IdempotencyCache;
 use crate::infra::mcp::peer_handle::PeerTable;
 use crate::infra::mcp::tool_router::{IdLister, noop_id_lister};
+use std::fmt;
+use std::sync::Arc;
 
 /// v4 MCP server handler. Generic over the concrete [`crate::composition::UseCases`]
 /// container. The production binary instantiates one wiring; tests (H18) pick
@@ -83,7 +81,7 @@ where
     /// `initialize` handshake time. `None` when the transport does
     /// not wire the registry (e.g. unit tests that build the server
     /// without composition root). When present, the
-    /// [`ServerHandler::initialize`] override consults
+    /// [`rmcp::ServerHandler::initialize`] override consults
     /// `request.capabilities.experimental` and writes through
     /// [`CapabilityRegistry::record_capability`] for the resolved
     /// peer id.
@@ -158,7 +156,7 @@ where
     }
 
     /// ADR 0012 Phase 6 — plug the shared
-    /// [`CapabilityRegistry`] so the [`ServerHandler::initialize`]
+    /// [`CapabilityRegistry`] so the [`rmcp::ServerHandler::initialize`]
     /// override can record `experimental.ssh_inline_push` opt-in
     /// per peer. The same registry handle is shared with the
     /// `SubscribeUseCase` (Phase 5) which consults it on

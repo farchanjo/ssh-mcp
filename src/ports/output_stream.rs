@@ -5,12 +5,11 @@
 //! current cumulative cursor plus the latest sequence number so callers can
 //! detect gaps and reconcile head-truncation.
 
-use std::future::Future;
-
-use bytes::Bytes;
-
+use crate::domain::command_id::CommandId;
 use crate::domain::error::DomainError;
-use crate::domain::ids::{CommandId, ShellId};
+use crate::domain::shell_id::ShellId;
+use bytes::Bytes;
+use std::future::Future;
 
 /// Snapshot of a single output stream at a point in time.
 #[derive(Debug, Clone, PartialEq, Eq)]

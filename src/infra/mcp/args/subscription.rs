@@ -7,12 +7,11 @@
 //! `#[schemars(default = "...")]` so smaller LLMs can read the schema
 //! and pick reasonable values.
 
+// ---- defaults ---------------------------------------------------------
+
+use crate::domain::lag_policy::LagPolicy;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
-
-use crate::domain::subscription::LagPolicy;
-
-// ---- defaults ---------------------------------------------------------
 
 #[expect(
     clippy::unnecessary_wraps,
@@ -49,7 +48,7 @@ const fn default_replay_cursor() -> Option<u64> {
 // ---- shared enums -----------------------------------------------------
 
 /// Lifetime selector exposed on the wire surface. Translates into a
-/// [`crate::domain::subscription::SubscriptionLifetime`] inside the use
+/// [`crate::domain::subscription_lifetime::SubscriptionLifetime`] inside the use
 /// case once the optional `grace_ms` / `ttl_secs` is folded in.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
@@ -192,7 +191,8 @@ mod tests {
         SubReplayArgs, SubResumeArgs, SubStatsAllArgs, SubStatsArgs,
     };
     use schemars::schema_for;
-    use serde_json::{Value, json};
+    use serde_json::Value;
+    use serde_json::json;
 
     fn property_default<'a>(schema_json: &'a Value, field: &str) -> Option<&'a Value> {
         schema_json.get("properties")?.get(field)?.get("default")

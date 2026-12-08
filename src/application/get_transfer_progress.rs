@@ -1,4 +1,5 @@
 //! Use case: snapshot the progress of a single SFTP transfer.
+
 //!
 //! Translates the v3 `ssh_get_transfer_progress_impl` (from
 //! `src/mcp/tools/sftp.rs`) into a hexagonal use case driven by a single
@@ -34,15 +35,17 @@
 //! executor stays responsive even when the transfer never produces new
 //! state.
 
+use crate::application::get_transfer_progress_request::GetTransferProgressRequest;
+use crate::application::get_transfer_progress_result::GetTransferProgressResult;
+use crate::domain::error::DomainError;
+use crate::domain::transfer::TransferEntity;
+use crate::domain::transfer_id::TransferId;
+use crate::domain::transfer_status::TransferStatus;
+use crate::ports::transfer_repo::TransferRepository;
 use std::sync::Arc;
 use std::time::Duration;
-
-use tokio::time::{Instant, sleep};
-
-use crate::domain::error::DomainError;
-use crate::domain::ids::TransferId;
-use crate::domain::transfer::{TransferDirection, TransferEntity, TransferStatus};
-use crate::ports::transfer_repo::TransferRepository;
+use tokio::time::Instant;
+use tokio::time::sleep;
 
 /// Cooperative polling cadence used by the long-poll loop. Matches the v3
 /// notify wake-up rhythm without leaking the v3 `Notify` type into the
@@ -55,47 +58,6 @@ const DEFAULT_WAIT_TIMEOUT: Duration = Duration::from_secs(30);
 
 /// Hard cap on the wait budget. Mirrors the v3 `min(300)` clamp.
 const MAX_WAIT_TIMEOUT: Duration = Duration::from_mins(5);
-
-/// Inbound DTO. Built by the rmcp tool wrapper (etapa H16).
-#[derive(Debug, Clone)]
-pub struct GetTransferProgressRequest {
-    /// Transfer to snapshot.
-    pub transfer_id: TransferId,
-    /// `true` to block until the transfer reaches a terminal state or the
-    /// wait deadline expires.
-    pub wait: bool,
-    /// Optional wait deadline. `None` falls back to
-    /// [`DEFAULT_WAIT_TIMEOUT`]; values above [`MAX_WAIT_TIMEOUT`] are
-    /// clamped down transparently.
-    pub wait_timeout: Option<Duration>,
-}
-
-/// Outbound DTO surfacing every observable result the rmcp tool wrapper
-/// must render.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct GetTransferProgressResult {
-    /// Echoed back so the caller can correlate without recreating the
-    /// request.
-    pub transfer_id: TransferId,
-    /// Direction of the transfer (`upload` / `download`).
-    pub direction: TransferDirection,
-    /// Lifecycle state observed at snapshot time.
-    pub status: TransferStatus,
-    /// Bytes transferred so far.
-    pub bytes_transferred: u64,
-    /// Total bytes the transfer will move (snapshot at start time).
-    pub total_bytes: u64,
-    /// Optional terminal failure description (set when `status` is `Failed`).
-    pub error: Option<String>,
-    /// Latest sequence number the use case observed. The current
-    /// [`TransferRepository`] surface does not expose a per-transfer event
-    /// counter so this field is always `0` in the v4 hexagonal layout —
-    /// the field is preserved for forward compatibility with the v3 wire
-    /// shape and will start carrying a real value once the
-    /// `transfer://<id>/progress` event stream is plumbed through the
-    /// subscription registry's `current_seq` accessor.
-    pub last_seq: u64,
-}
 
 /// Get-transfer-progress use case generic over a single port.
 #[derive(Debug)]
@@ -223,13 +185,16 @@ fn snapshot_to_result(entity: TransferEntity) -> GetTransferProgressResult {
 #[cfg(test)]
 mod tests {
     use super::{
-        GetTransferProgressRequest, GetTransferProgressUseCase, MAX_WAIT_TIMEOUT, compute_deadline,
-        snapshot_to_result,
+        GetTransferProgressUseCase, MAX_WAIT_TIMEOUT, compute_deadline, snapshot_to_result,
     };
     use crate::adapters::repo::dashmap::transfer::DashMapTransferRepo;
+    use crate::application::get_transfer_progress::TransferStatus;
+    use crate::application::get_transfer_progress_request::GetTransferProgressRequest;
     use crate::domain::error::DomainError;
-    use crate::domain::ids::{SessionId, TransferId};
-    use crate::domain::transfer::{TransferDirection, TransferEntity, TransferStatus};
+    use crate::domain::ids::SessionId;
+    use crate::domain::transfer::TransferEntity;
+    use crate::domain::transfer_direction::TransferDirection;
+    use crate::domain::transfer_id::TransferId;
     use crate::ports::transfer_repo::TransferRepository;
     use chrono::Utc;
     use std::sync::Arc;

@@ -1,4 +1,5 @@
 //! Use case: spawn an SFTP upload and return the initial transfer snapshot.
+
 //!
 //! Translates the v3 `ssh_upload_impl` (from `src/mcp/tools/sftp.rs`) into a
 //! hexagonal use case orchestrating ports. No rmcp / russh / russh-sftp /
@@ -20,7 +21,7 @@
 //! 4. Hand the work to [`SftpClientPort::upload`] — the adapter spawns the
 //!    streaming task internally, performs the local-file stat, and returns a
 //!    [`TransferEntity`] in
-//!    [`crate::domain::transfer::TransferStatus::Running`] populated with the
+//!    [`crate::domain::transfer_status::TransferStatus::Running`] populated with the
 //!    resolved local path and total byte count.
 //! 5. Persist the entity through [`TransferRepository::insert`]. On insert
 //!    failure the SFTP-side cancellation token is fired via
@@ -28,7 +29,7 @@
 //!    task; failures are swallowed because the actionable signal is the
 //!    storage error.
 //! 6. Poke the subscription registry on the
-//!    [`crate::ports::subscriber_registry::ResourceKind::Transfer`] kind so
+//!    [`crate::ports::resource_kind::ResourceKind::Transfer`] kind so
 //!    any subscriber on `transfer://<id>/progress` wakes up immediately.
 //!
 //! # Concurrency contract
@@ -39,72 +40,25 @@
 //! borrows escape. `subscribers.poke` is a sync call (`Notify::notify_one`)
 //! and stays outside any guard.
 
-use std::sync::Arc;
-
-use tokio::fs;
-
+use crate::application::upload_outcome::UploadOutcome;
+use crate::application::upload_request::UploadRequest;
 use crate::domain::error::DomainError;
-use crate::domain::ids::{AgentId, SessionId, TransferId};
-use crate::domain::lifecycle::LifecyclePolicy;
+use crate::domain::ids::SessionId;
 use crate::domain::session::SessionEntity;
 use crate::domain::transfer::TransferEntity;
+use crate::domain::transfer_id::TransferId;
 use crate::ports::clock::ClockPort;
 use crate::ports::config::ConfigPort;
 use crate::ports::id_generator::IdGeneratorPort;
 use crate::ports::lifecycle_policy::{LifecyclePolicyPort, NoopLifecycle};
+use crate::ports::resource_kind::ResourceKind;
 use crate::ports::session_repo::SessionRepository;
-use crate::ports::sftp_client::{SftpClientPort, UploadRequest as PortUploadRequest};
-use crate::ports::subscriber_registry::{ResourceKind, SubscriberRegistryPort};
+use crate::ports::sftp_client::SftpClientPort;
+use crate::ports::subscriber_registry::SubscriberRegistryPort;
 use crate::ports::transfer_repo::TransferRepository;
-
-/// Inbound DTO. Built by the rmcp tool wrapper (etapa H16).
-#[derive(Debug, Clone)]
-pub struct UploadRequest {
-    /// Owning session.
-    pub session_id: SessionId,
-    /// Local source path. Tilde expansion / relative-to-home resolution is
-    /// the responsibility of the production [`SftpClientPort`] adapter so
-    /// the use case stays free of filesystem assumptions.
-    pub local_path: String,
-    /// Remote destination path.
-    pub remote_path: String,
-    /// v5 Phase 3 — optional lifecycle policy override.
-    pub lifecycle_policy: Option<LifecyclePolicy>,
-    /// ADR 0010 — opt-in resume from the remote tail. Default `false`
-    /// preserves v6.0 semantics: every upload truncates the destination.
-    pub resume: bool,
-    /// ADR 0010 — when `resume == true`, hash the resume prefix on both
-    /// sides and abort with `RESUME_MISMATCH` on divergence. Default
-    /// `false` trusts the prefix verbatim.
-    pub verify: bool,
-}
-
-/// Outbound DTO surfacing every observable result the rmcp tool wrapper
-/// must render.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct UploadOutcome {
-    /// Freshly minted transfer id.
-    pub transfer_id: TransferId,
-    /// Echoed back so the caller can correlate.
-    pub session_id: SessionId,
-    /// Optional agent the session was bound to at the time of the upload.
-    pub agent_id: Option<AgentId>,
-    /// Resolved local path returned by the SFTP adapter (after tilde / home
-    /// expansion).
-    pub local_path: String,
-    /// Remote destination path (echoed unchanged).
-    pub remote_path: String,
-    /// Total bytes the local file holds at start time. Snapshot value;
-    /// progress events deliver the moving counter via the `transfer://`
-    /// MCP resource.
-    pub total_bytes: u64,
-    /// ADR 0010 — byte offset the transfer resumed from. `0` for fresh
-    /// uploads. Equal to `total_bytes` when the resume preflight
-    /// short-circuited via the Skip plan (destination already matched).
-    pub resumed_from: u64,
-    /// RFC 3339 timestamp of when the use case spawned the streaming task.
-    pub started_at: String,
-}
+use crate::ports::upload_request::UploadRequest as PortUploadRequest;
+use std::sync::Arc;
+use tokio::fs;
 
 /// Upload-file use case generic over every adapter dependency. The
 /// composition root pins concrete adapter types per binary; tests inject
@@ -351,22 +305,27 @@ where
 
 #[cfg(test)]
 mod tests {
-    use super::{UploadFileUseCase, UploadRequest};
+    use super::UploadFileUseCase;
     use crate::adapters::clock::fake::FakeClock;
     use crate::adapters::config::memory::MapConfig;
     use crate::adapters::id_generator::deterministic::SequentialIds;
     use crate::adapters::repo::dashmap::session::DashMapSessionRepo;
     use crate::adapters::repo::dashmap::transfer::DashMapTransferRepo;
     use crate::adapters::sftp::fake::{FakeSftpCall, FakeSftpClient};
+    use crate::application::upload_request::UploadRequest;
+    use crate::domain::address::Address;
+    use crate::domain::agent_id::AgentId;
     use crate::domain::error::DomainError;
-    use crate::domain::identity::Address;
-    use crate::domain::ids::{AgentId, SessionId, TransferId};
+    use crate::domain::ids::SessionId;
     use crate::domain::session::SessionEntity;
-    use crate::domain::transfer::{TransferDirection, TransferEntity, TransferStatus};
+    use crate::domain::transfer::TransferEntity;
+    use crate::domain::transfer_direction::TransferDirection;
+    use crate::domain::transfer_id::TransferId;
+    use crate::domain::transfer_status::TransferStatus;
+    use crate::ports::resource_kind::ResourceKind;
     use crate::ports::session_repo::SessionRepository;
-    use crate::ports::subscriber_registry::{
-        ResourceKind, SubscriberRegistryPort, SubscriberSnapshot,
-    };
+    use crate::ports::subscriber_registry::SubscriberRegistryPort;
+    use crate::ports::subscriber_snapshot::SubscriberSnapshot;
     use crate::ports::transfer_repo::TransferRepository;
     use chrono::Utc;
     use std::sync::Arc;
@@ -415,13 +374,13 @@ mod tests {
             Vec::new()
         }
 
-        fn peer_byte_cursor(&self, _peer_id: &crate::domain::ids::PeerId, _uri: &str) -> u64 {
+        fn peer_byte_cursor(&self, _peer_id: &crate::domain::peer_id::PeerId, _uri: &str) -> u64 {
             0
         }
 
         fn advance_peer_cursor(
             &self,
-            _peer_id: &crate::domain::ids::PeerId,
+            _peer_id: &crate::domain::peer_id::PeerId,
             _uri: &str,
             target: u64,
         ) -> u64 {

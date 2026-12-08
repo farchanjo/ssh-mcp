@@ -12,7 +12,7 @@
 //! ## Module map
 //!
 //! - [`refcount`] — per-resource state machine, the
-//!   [`RefcountedLifecycleAdapter`] that bundles the
+//!   [`crate::adapters::lifecycle::refcount::RefcountedLifecycleAdapter`] that bundles the
 //!   `DashMap<ResourceKey, Arc<ResourceLifecycle>>` storage, and the
 //!   detached grace timer task that fires `Releasing -> Closed` once the
 //!   deadline elapses.
@@ -21,7 +21,7 @@
 //!   [`crate::domain::lifecycle::LifecycleState::Closed`].
 //!
 //! Wire the adapter at the composition root via
-//! [`RefcountedLifecycleAdapter::new`] and inject it as
+//! [`crate::adapters::lifecycle::refcount::RefcountedLifecycleAdapter::new`] and inject it as
 //! `Arc<dyn LifecyclePolicyPort>` into the use case container.
 
 pub mod cascade;

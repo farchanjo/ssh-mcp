@@ -1,28 +1,12 @@
 //! `sub_list`, `sub_stats` and `sub_stats_all` read-only use cases.
 
-use std::sync::Arc;
-
+use crate::application::subscription_admin::list_subs_outcome::ListSubsOutcome;
+use crate::application::subscription_admin::list_subs_request::ListSubsRequest;
 use crate::domain::error::DomainError;
-use crate::domain::subscription::{SubId, SubscriberStats};
-use crate::ports::subscriber_lane::{InlineLaneCounters, LaneAdmin, SubSummary};
-use crate::ports::subscriber_registry::ResourceKind;
-
-/// Inbound DTO for `sub_list`.
-#[derive(Debug, Clone, Default)]
-pub struct ListSubsRequest {
-    /// Optional URI prefix filter (e.g. `shell://`).
-    pub uri_prefix: Option<String>,
-    /// Optional peer-id filter (currently a no-op — Phase 3 lanes are
-    /// not peer-keyed; reserved for future wiring).
-    pub peer_id: Option<String>,
-}
-
-/// Outbound DTO for `sub_list`.
-#[derive(Debug, Clone)]
-pub struct ListSubsOutcome {
-    /// Filtered lane summaries.
-    pub subs: Vec<SubSummary>,
-}
+use crate::ports::lane_admin::LaneAdmin;
+use crate::ports::resource_kind::ResourceKind;
+use crate::ports::sub_summary::SubSummary;
+use std::sync::Arc;
 
 /// `sub_list` use case.
 #[derive(Debug, Clone)]
@@ -57,123 +41,6 @@ impl ListSubsUseCase {
     }
 }
 
-/// Inbound DTO for `sub_stats`.
-#[derive(Debug, Clone)]
-pub struct SubStatsRequest {
-    /// Lane id to inspect.
-    pub sub_id: SubId,
-}
-
-/// Outbound DTO for `sub_stats`.
-#[derive(Debug, Clone)]
-pub struct SubStatsOutcome {
-    /// Affected lane id.
-    pub sub_id: SubId,
-    /// Stats snapshot.
-    pub stats: SubscriberStats,
-    /// ADR 0012 phase 5 -- inline-push counters bundle. `None` when
-    /// the lane was already gone by the time we sampled the inline
-    /// atomics; the primary stats path already returned `Ok`, so we
-    /// surface what we have and skip the inline lines on render.
-    pub inline: Option<InlineLaneCounters>,
-}
-
-/// `sub_stats` use case.
-#[derive(Debug, Clone)]
-pub struct SubStatsUseCase {
-    lane: Arc<dyn LaneAdmin>,
-}
-
-impl SubStatsUseCase {
-    /// Build the use case.
-    #[must_use]
-    pub const fn new(lane: Arc<dyn LaneAdmin>) -> Self {
-        Self { lane }
-    }
-
-    /// Snapshot the stats.
-    ///
-    /// # Errors
-    ///
-    /// [`DomainError::SubNotFound`] for unknown lanes.
-    pub fn execute(&self, req: &SubStatsRequest) -> Result<SubStatsOutcome, DomainError> {
-        self.lane.stats(&req.sub_id).map_or_else(
-            || Err(DomainError::SubNotFound(req.sub_id.clone())),
-            |stats| {
-                let inline = self.lane.inline_stats(&req.sub_id);
-                Ok(SubStatsOutcome {
-                    sub_id: req.sub_id.clone(),
-                    stats,
-                    inline,
-                })
-            },
-        )
-    }
-}
-
-/// Outbound DTO for `sub_stats_all`.
-#[derive(Debug, Clone, Default)]
-pub struct DaemonStatsOutcome {
-    /// Total lanes currently open.
-    pub lanes_total: usize,
-    /// Sum of `events_sent` across every lane.
-    pub events_sent_total: u64,
-    /// Sum of `bytes_sent` across every lane.
-    pub bytes_sent_total: u64,
-    /// Sum of `lagged_drops` across every lane.
-    pub lagged_drops_total: u64,
-    /// Sum of `lagged_recoveries` across every lane.
-    pub lagged_recoveries_total: u64,
-    /// Highest queue high-watermark observed across every lane.
-    pub queue_high_watermark_max: usize,
-}
-
-/// `sub_stats_all` use case.
-#[derive(Debug, Clone)]
-pub struct DaemonStatsUseCase {
-    lane: Arc<dyn LaneAdmin>,
-}
-
-impl DaemonStatsUseCase {
-    /// Build the use case.
-    #[must_use]
-    pub const fn new(lane: Arc<dyn LaneAdmin>) -> Self {
-        Self { lane }
-    }
-
-    /// Aggregate per-lane stats.
-    ///
-    /// # Errors
-    ///
-    /// Currently never fails.
-    pub fn execute(&self) -> Result<DaemonStatsOutcome, DomainError> {
-        let summaries = self.lane.list();
-        let lanes_total = summaries.len();
-        let mut out = DaemonStatsOutcome {
-            lanes_total,
-            ..DaemonStatsOutcome::default()
-        };
-        for summary in summaries {
-            out.events_sent_total = out
-                .events_sent_total
-                .saturating_add(summary.stats.events_sent);
-            out.bytes_sent_total = out
-                .bytes_sent_total
-                .saturating_add(summary.stats.bytes_sent);
-            out.lagged_drops_total = out
-                .lagged_drops_total
-                .saturating_add(summary.stats.lagged_drops);
-            out.lagged_recoveries_total = out
-                .lagged_recoveries_total
-                .saturating_add(summary.stats.lagged_recoveries);
-            out.queue_high_watermark_max = out
-                .queue_high_watermark_max
-                .max(summary.stats.queue_high_watermark);
-        }
-        Ok(out)
-    }
-}
-
 /// Resource-aware view useful when rendering markdown — exposes the
 /// `kind` portion of a [`SubSummary`] without leaking the full struct.
 #[must_use]
@@ -195,20 +62,26 @@ pub const fn summary_kind_str(summary: &SubSummary) -> &'static str {
     reason = "tests use unwrap for brevity per AGENTS.md test policy"
 )]
 pub(crate) mod tests {
-    use super::{
-        DaemonStatsUseCase, ListSubsRequest, ListSubsUseCase, SubStatsRequest, SubStatsUseCase,
-        summary_kind_str,
-    };
     use crate::adapters::id_generator::uuid::UuidIds;
     use crate::adapters::repo::dashmap::command::DashMapCommandRepo;
     use crate::adapters::repo::dashmap::session::DashMapSessionRepo;
     use crate::adapters::repo::dashmap::shell::DashMapShellRepo;
     use crate::adapters::repo::dashmap::transfer::DashMapTransferRepo;
     use crate::adapters::subscription::subscriber_lane::SubscriberLaneAdapter;
+    use crate::application::subscription_admin::daemon_stats_use_case::DaemonStatsUseCase;
+    use crate::application::subscription_admin::query::ListSubsRequest;
+    use crate::application::subscription_admin::query::ListSubsUseCase;
+    use crate::application::subscription_admin::query::ResourceKind;
+    use crate::application::subscription_admin::query::summary_kind_str;
+    use crate::application::subscription_admin::sub_stats_request::SubStatsRequest;
+    use crate::application::subscription_admin::sub_stats_use_case::SubStatsUseCase;
     use crate::domain::error::DomainError;
-    use crate::domain::subscription::{LagPolicy, SubId, SubscriptionLifetime};
-    use crate::ports::subscriber_lane::{LaneAdmin, LanePolicy, SubscriberLaneAsync};
-    use crate::ports::subscriber_registry::ResourceKind;
+    use crate::domain::lag_policy::LagPolicy;
+    use crate::domain::subscription::SubId;
+    use crate::domain::subscription_lifetime::SubscriptionLifetime;
+    use crate::ports::lane_admin::LaneAdmin;
+    use crate::ports::lane_policy::LanePolicy;
+    use crate::ports::local_subscriber_lane_async::SubscriberLaneAsync;
     use std::sync::Arc;
 
     pub(crate) fn lane_admin() -> Arc<dyn LaneAdmin> {
@@ -388,7 +261,7 @@ pub(crate) mod tests {
 
     #[test]
     fn summary_kind_str_returns_lowercase_label() {
-        let s = crate::ports::subscriber_lane::SubSummary {
+        let s = crate::ports::sub_summary::SubSummary {
             sub_id: SubId::new("x".to_string()),
             kind: ResourceKind::Shell,
             resource_id: "r".to_string(),
@@ -396,7 +269,7 @@ pub(crate) mod tests {
             lag_policy: LagPolicy::Snapshot,
             lifetime: SubscriptionLifetime::Manual,
             paused: false,
-            stats: crate::domain::subscription::SubscriberStats::default(),
+            stats: crate::domain::subscriber_stats::SubscriberStats::default(),
         };
         assert_eq!(summary_kind_str(&s), "shell");
     }
@@ -410,7 +283,7 @@ pub(crate) mod tests {
             (ResourceKind::Session, "session"),
             (ResourceKind::Forward, "forward"),
         ] {
-            let s = crate::ports::subscriber_lane::SubSummary {
+            let s = crate::ports::sub_summary::SubSummary {
                 sub_id: SubId::new("x".to_string()),
                 kind,
                 resource_id: "r".to_string(),
@@ -418,7 +291,7 @@ pub(crate) mod tests {
                 lag_policy: LagPolicy::Snapshot,
                 lifetime: SubscriptionLifetime::Manual,
                 paused: false,
-                stats: crate::domain::subscription::SubscriberStats::default(),
+                stats: crate::domain::subscriber_stats::SubscriberStats::default(),
             };
             assert_eq!(summary_kind_str(&s), expected);
         }

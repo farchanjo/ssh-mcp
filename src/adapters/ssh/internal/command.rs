@@ -5,17 +5,15 @@
 //! live in [`crate::adapters::ssh::internal::client`]; the asynchronous
 //! path lives in [`crate::adapters::ssh::internal::command_async`].
 
-use std::future::Future;
-use std::sync::Arc;
-use std::time::Duration;
-
-use russh::{Channel, ChannelMsg, client};
-use tokio::time;
-use tracing::warn;
-
 use crate::adapters::ssh::internal::command_async::is_transient_open;
 use crate::adapters::ssh::internal::session::SshClientHandler;
 use crate::adapters::ssh::internal::types::SshCommandResponse;
+use russh::{Channel, ChannelMsg, client};
+use std::future::Future;
+use std::sync::Arc;
+use std::time::Duration;
+use tokio::time;
+use tracing::warn;
 
 /// Execute a command on an SSH session with timeout support.
 ///
@@ -284,14 +282,16 @@ mod tests {
     }
 
     mod transient_open_errors {
-        use super::*;
+        use crate::adapters::ssh::internal::command::open_backoff_ms;
+        use crate::adapters::ssh::internal::command_async::is_transient_open;
+        use russh::ChannelOpenFailure;
+        use russh::Error;
 
         #[test]
         fn exhaustion_reasons_are_transient() {
             // The three reasons OpenSSH / russh report when the per-connection
             // channel budget is exhausted. Transfers share this retry path
             // through `open_sftp_session`.
-            use russh::{ChannelOpenFailure, Error};
 
             for reason in [
                 ChannelOpenFailure::ConnectFailed,
@@ -308,8 +308,6 @@ mod tests {
 
         #[test]
         fn other_reasons_and_errors_are_not_transient() {
-            use russh::{ChannelOpenFailure, Error};
-
             let peer_reason = Error::ChannelOpenFailure(ChannelOpenFailure::Other {
                 code: 1,
                 reason: "resource_shortage".to_string(),

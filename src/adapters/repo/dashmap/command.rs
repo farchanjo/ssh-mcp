@@ -30,17 +30,16 @@
 //!   so list endpoints are stable across calls.
 //! - No `await` is performed while a `DashMap` shard guard is alive.
 
-use std::collections::HashSet;
-use std::sync::Arc;
-
+use crate::domain::command::CommandEntity;
+use crate::domain::command_id::CommandId;
+use crate::domain::command_status_filter::CommandStatusFilter;
+use crate::domain::error::DomainError;
+use crate::domain::ids::SessionId;
+use crate::ports::command_repo::CommandRepository;
 use dashmap::DashMap;
 use dashmap::mapref::entry::Entry;
-
-use crate::domain::command::CommandEntity;
-use crate::domain::error::DomainError;
-use crate::domain::ids::{CommandId, SessionId};
-use crate::domain::policy::CommandStatusFilter;
-use crate::ports::command_repo::CommandRepository;
+use std::collections::HashSet;
+use std::sync::Arc;
 
 /// In-process [`CommandRepository`] backed by [`DashMap`].
 #[derive(Debug, Default, Clone)]
@@ -209,14 +208,15 @@ impl DashMapCommandRepo {
 
 #[cfg(test)]
 mod tests {
-    use chrono::{DateTime, Duration, TimeZone, Utc};
-
     use super::DashMapCommandRepo;
-    use crate::domain::command::{CommandEntity, CommandStatus};
+    use crate::domain::command::CommandEntity;
+    use crate::domain::command_id::CommandId;
+    use crate::domain::command_status::CommandStatus;
+    use crate::domain::command_status_filter::CommandStatusFilter;
     use crate::domain::error::DomainError;
-    use crate::domain::ids::{CommandId, SessionId};
-    use crate::domain::policy::CommandStatusFilter;
+    use crate::domain::ids::SessionId;
     use crate::ports::command_repo::CommandRepository;
+    use chrono::{DateTime, Duration, TimeZone, Utc};
 
     fn base_time() -> DateTime<Utc> {
         Utc.with_ymd_and_hms(2026, 1, 1, 0, 0, 0).unwrap()

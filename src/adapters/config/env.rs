@@ -11,8 +11,6 @@
 //! shared across threads via `Arc<EnvConfig>` (or simply by value) without
 //! heap allocation.
 
-use std::time::Duration;
-
 #[cfg(feature = "port_forward")]
 use crate::adapters::config::internal::forward_broadcast_cap;
 use crate::adapters::config::internal::{
@@ -26,6 +24,7 @@ use crate::adapters::config::internal::{
 use crate::adapters::sftp::internal::transfer::MAX_TRANSFERS_PER_SESSION;
 use crate::adapters::ssh::internal::shell::MAX_SHELLS_PER_SESSION;
 use crate::ports::config::ConfigPort;
+use std::time::Duration;
 
 /// Production environment-variable backed configuration adapter.
 ///
@@ -182,11 +181,10 @@ impl ConfigPort for EnvConfig {
 
 #[cfg(test)]
 mod tests {
-    use std::time::Duration;
-
     use super::EnvConfig;
     use crate::adapters::config::internal::ENV_TEST_MUTEX;
     use crate::ports::config::ConfigPort;
+    use std::time::Duration;
 
     #[test]
     fn env_config_returns_v3_defaults_with_unset_env() {

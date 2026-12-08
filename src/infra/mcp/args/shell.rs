@@ -2,14 +2,14 @@
 //!
 //! Mirrors v3 `src/mcp/tools/shell.rs::Ssh*Args` exactly.
 
-use schemars::JsonSchema;
-use serde::{Deserialize, Serialize};
-
-use crate::domain::keys::ShellKey;
-
 // Schemars 1.2 default-fn helpers — see `connection.rs` for rationale.
 // String-returning helpers cannot be `const` because `String::from` is
 // not a const fn; numeric/bool helpers are.
+
+use crate::domain::keys::ShellKey;
+use schemars::JsonSchema;
+use serde::{Deserialize, Serialize};
+
 #[expect(
     clippy::unnecessary_wraps,
     reason = "serde requires the fn return type to match the field type Option<String>"

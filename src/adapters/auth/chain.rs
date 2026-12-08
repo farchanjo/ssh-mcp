@@ -18,19 +18,19 @@
 //!   surfaces [`AuthError::Exhausted`].
 //! - An empty chain immediately returns [`AuthError::Exhausted`].
 
-use std::path::Path;
-
+use crate::adapters::auth::key::KeyAuth;
+use crate::adapters::auth::password::PasswordAuth;
+use crate::domain::agent_socket_path::AgentSocketPath;
+use crate::domain::auth::AuthOutcome;
+use crate::domain::auth_error::AuthError;
+use crate::domain::credentials::Credentials;
+use crate::ports::auth_strategy::AuthStrategyPort;
 use russh::keys;
+use std::path::Path;
 #[cfg(unix)]
 use tokio::net::UnixStream;
 #[cfg(windows)]
 use tokio::net::windows::named_pipe::NamedPipeClient;
-
-use crate::adapters::auth::key::KeyAuth;
-use crate::adapters::auth::password::PasswordAuth;
-use crate::domain::auth::{AuthError, AuthOutcome};
-use crate::domain::identity::{AgentSocketPath, Credentials};
-use crate::ports::auth_strategy::AuthStrategyPort;
 
 /// Statically dispatched [`AuthStrategyPort`] variant — every adapter in the
 /// crate fits into one branch, keeping the chain free of `Box<dyn Future>`.
@@ -245,8 +245,10 @@ mod tests {
     use super::{AgentAuth, AuthChainAdapter, StrategyKind};
     use crate::adapters::auth::key::KeyAuth;
     use crate::adapters::auth::password::PasswordAuth;
-    use crate::domain::auth::{AuthError, AuthOutcome};
-    use crate::domain::identity::{AgentSocketPath, Credentials};
+    use crate::domain::agent_socket_path::AgentSocketPath;
+    use crate::domain::auth::AuthOutcome;
+    use crate::domain::auth_error::AuthError;
+    use crate::domain::credentials::Credentials;
     use crate::ports::auth_strategy::AuthStrategyPort;
     use std::path::PathBuf;
 

@@ -28,41 +28,12 @@
 //! `.await` is performed outside any repository / fake guard. The repository
 //! port returns owned values so no shard-spanning borrows escape.
 
-use std::sync::Arc;
-
-use crate::domain::command::CommandEntity;
+use crate::application::list_commands_outcome::ListCommandsOutcome;
+use crate::application::list_commands_request::ListCommandsRequest;
 use crate::domain::error::DomainError;
-use crate::domain::ids::SessionId;
-use crate::domain::policy::CommandStatusFilter;
 use crate::ports::command_repo::CommandRepository;
 use crate::ports::config::ConfigPort;
-
-/// Inbound DTO. Built by the rmcp tool wrapper (etapa H16).
-#[derive(Debug, Clone, Default)]
-pub struct ListCommandsRequest {
-    /// Optional session filter narrowing the universe to commands owned by
-    /// the given session id. `None` returns commands across every session.
-    pub filter_session_id: Option<SessionId>,
-    /// Optional lifecycle filter. `None` returns every status.
-    pub filter_status: Option<CommandStatusFilter>,
-    /// Optional caller-supplied truncation cap. `None` defers to
-    /// [`ConfigPort::list_items_default`]; supplied values are clamped
-    /// to `1..=ConfigPort::list_items_cap`.
-    pub max_items: Option<usize>,
-}
-
-/// Outbound DTO surfacing every observable result the rmcp tool wrapper
-/// must render.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct ListCommandsOutcome {
-    /// Commands matching the filters, sorted by `started_at` ascending and
-    /// truncated to the resolved `max_items` cap.
-    pub commands: Vec<CommandEntity>,
-    /// Total matches **before** the `max_items` truncation. Allows the
-    /// caller to render a "showing N of M" hint without losing the
-    /// unbounded figure.
-    pub total: usize,
-}
+use std::sync::Arc;
 
 /// List-commands use case generic over every adapter dependency. The
 /// composition root pins concrete adapter types per binary; tests inject
@@ -126,12 +97,15 @@ where
 
 #[cfg(test)]
 mod tests {
-    use super::{ListCommandsRequest, ListCommandsUseCase};
+    use super::ListCommandsUseCase;
     use crate::adapters::config::memory::MapConfig;
     use crate::adapters::repo::dashmap::command::DashMapCommandRepo;
-    use crate::domain::command::{CommandEntity, CommandStatus};
-    use crate::domain::ids::{CommandId, SessionId};
-    use crate::domain::policy::CommandStatusFilter;
+    use crate::application::list_commands_request::ListCommandsRequest;
+    use crate::domain::command::CommandEntity;
+    use crate::domain::command_id::CommandId;
+    use crate::domain::command_status::CommandStatus;
+    use crate::domain::command_status_filter::CommandStatusFilter;
+    use crate::domain::ids::SessionId;
     use crate::ports::command_repo::CommandRepository;
     use chrono::{DateTime, TimeZone, Utc};
     use std::sync::Arc;

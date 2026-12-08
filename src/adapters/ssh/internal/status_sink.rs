@@ -33,18 +33,19 @@
 //!   use case already removed the row), and any other failure is logged
 //!   so operators can spot it without taking the runtime down.
 
-use std::future::Future;
-use std::pin::Pin;
-use std::sync::Arc;
-
 use crate::domain::command::CommandEntity;
+use crate::domain::command_id::CommandId;
 #[cfg(feature = "port_forward")]
 use crate::domain::forward::ForwardEntity;
 #[cfg(feature = "port_forward")]
-use crate::domain::ids::ForwardId;
-use crate::domain::ids::{CommandId, ShellId, TransferId};
+use crate::domain::forward_id::ForwardId;
 use crate::domain::shell::ShellEntity;
+use crate::domain::shell_id::ShellId;
 use crate::domain::transfer::TransferEntity;
+use crate::domain::transfer_id::TransferId;
+use std::future::Future;
+use std::pin::Pin;
+use std::sync::Arc;
 
 /// Future returned by every sink method. Boxed so the trait stays
 /// object-safe.
@@ -86,7 +87,7 @@ pub trait CommandStatusSink: Send + Sync {
 /// The current production runtime never sends to
 /// `RunningShell.status_tx`, so the sink only sees the explicit
 /// `closed()` notification fired from
-/// [`super::super::russh_adapter::RusshAdapter::close_shell`] — keeping
+/// [`crate::adapters::ssh::russh_adapter::RusshAdapter::close_shell`] — keeping
 /// the pump symmetric with the command/transfer story.
 pub trait ShellStatusSink: Send + Sync {
     /// Persist `Closed`.
@@ -367,10 +368,21 @@ mod tests {
         NoopTransferRegistrationSink, NoopTransferStatusSink, ShellRegistrationSink,
         ShellStatusSink, TransferRegistrationSink, TransferStatusSink,
     };
+    #[cfg(feature = "port_forward")]
+    use super::{ForwardRegistrationSink, NoopForwardRegistrationSink};
     use crate::domain::command::CommandEntity;
-    use crate::domain::ids::{CommandId, SessionId, ShellId, TransferId};
-    use crate::domain::shell::{ShellEntity, ShellTerminal};
-    use crate::domain::transfer::{TransferDirection, TransferEntity};
+    use crate::domain::command_id::CommandId;
+    #[cfg(feature = "port_forward")]
+    use crate::domain::forward::ForwardEntity;
+    #[cfg(feature = "port_forward")]
+    use crate::domain::forward_id::ForwardId;
+    use crate::domain::ids::SessionId;
+    use crate::domain::shell::ShellEntity;
+    use crate::domain::shell_id::ShellId;
+    use crate::domain::shell_terminal::ShellTerminal;
+    use crate::domain::transfer::TransferEntity;
+    use crate::domain::transfer_direction::TransferDirection;
+    use crate::domain::transfer_id::TransferId;
     use chrono::Utc;
     use std::time::Duration;
 
@@ -497,9 +509,6 @@ mod tests {
     #[cfg(feature = "port_forward")]
     #[tokio::test]
     async fn noop_forward_registration_sink_returns_immediately() {
-        use super::{ForwardRegistrationSink, NoopForwardRegistrationSink};
-        use crate::domain::forward::ForwardEntity;
-        use crate::domain::ids::ForwardId;
         let sink = NoopForwardRegistrationSink;
         let entity = ForwardEntity::new(
             ForwardId::new("fwd-1".to_string()),

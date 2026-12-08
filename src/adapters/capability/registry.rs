@@ -34,12 +34,10 @@
 //!   between the byte-payload inline push and the legacy
 //!   `notifications/resources/updated` fan-out.
 
+use crate::domain::peer_id::PeerId;
+use dashmap::DashMap;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
-
-use dashmap::DashMap;
-
-use crate::domain::ids::PeerId;
 
 /// Experimental client capability flag tracked per peer.
 ///
@@ -147,7 +145,7 @@ impl CapabilityRegistry {
 )]
 mod tests {
     use super::{CapabilityFlag, CapabilityRegistry};
-    use crate::domain::ids::PeerId;
+    use crate::domain::peer_id::PeerId;
     use std::sync::Arc;
     use tokio::task::JoinSet;
 

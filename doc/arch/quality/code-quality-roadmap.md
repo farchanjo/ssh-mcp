@@ -42,9 +42,9 @@ to accept that or to inline a contract.
 | `switch.type-code` | 0 | 0 | 0 | 0 |
 | `module.special-general-mix` | 0 | 0 | 0 | 0 |
 | `module.pass-through` | 13 | 13 | 0 | 9 |
-| `module.shallow` | 55 | 55 | 0 | 55 |
+| `module.shallow` | 61 | 61 | 0 | 61 |
 | `name.hard-to-describe` | 878 | 11 | 867 | 186 |
-| `calisthenics-code.one-type-per-file` | 110 | 110 | 0 | 110 |
+| `calisthenics-code.one-type-per-file` | 63 | 63 | 0 | 63 |
 | `calisthenics-code.getter-setter` | 36 | 23 | 13 | 16 |
 | `calisthenics-code.nesting-depth` | 26 | 23 | 3 | 9 |
 | `calisthenics-code.no-else` | 161 | 157 | 4 | 62 |
@@ -147,7 +147,7 @@ ADR number 0020 was retired unused with 015; F-05 uses 0021.
 
 | ID | Rule | Scope | Wire | Port | Risk | Proof |
 | --- | --- | --- | --- | --- | --- | --- |
-| F-06 | `one-type-per-file` | 110 | no | no | medium | move with `crate::` imports; 110 -> 0 |
+| F-06 | `one-type-per-file` | slice 1 closed: 50 -> 4 residuals (109 -> 63); slice 2 in 021 | no | no | medium | moves trade against `module.shallow` (56 -> 61, 7 residuals); report the trade |
 | F-07 | `getter-setter` + `nesting-depth` + `no-else` | 36 + 26 + 161 | no | port renames first | high | rename with references; flatten; 223 -> 0 |
 | F-08 | `small-entities` + `two-instance-variables` | 174 + 65 | no | no | high | extract value objects; 239 -> 0 |
 | F-09 | `wrap-primitives` + `first-class-collection` | 545 + 36; split wire then rest | yes | port fields | high | ADR 0011; `tools-export-check` unchanged |

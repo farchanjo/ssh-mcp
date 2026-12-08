@@ -1,61 +1,24 @@
 //! `sub_open` use case: open a subscription lane.
 
-use std::sync::Arc;
-
 use crate::adapters::capability::registry::{CapabilityFlag, CapabilityRegistry};
-use crate::application::read_resource::{canonical_uri, parse_uri};
+use crate::application::read_resource::canonical_uri;
+use crate::application::read_resource::parse_uri;
 use crate::application::resource_guard::ResourceGuard;
+#[cfg(test)]
+use crate::application::subscription_admin::query::tests::{
+    lane_admin, lane_admin_concrete, repos,
+};
+use crate::application::subscription_admin::subscribe_outcome::SubscribeOutcome;
+use crate::application::subscription_admin::subscribe_request::SubscribeRequest;
 use crate::domain::error::DomainError;
-use crate::domain::ids::PeerId;
-use crate::domain::subscription::{FilterRule, LagPolicy, SubId, SubscriptionLifetime};
-use crate::ports::notifier::{DebouncerActivator, PeerHandle};
-use crate::ports::subscriber_lane::{LaneAdmin, LanePolicy};
-use crate::ports::subscriber_registry::ResourceKind;
-
-/// Inbound DTO for `sub_open`.
-#[derive(Debug, Clone)]
-pub struct SubscribeRequest {
-    /// Caller-supplied resource URI.
-    pub uri: String,
-    /// Lifetime descriptor.
-    pub lifetime: SubscriptionLifetime,
-    /// Backpressure strategy.
-    pub lag_policy: LagPolicy,
-    /// Filter rule (regex / level / none).
-    pub filter: FilterRule,
-    /// Optional rmcp peer to receive `notifications/resources/updated`
-    /// events. `None` for transports without a peer concept (NDJSON
-    /// daemon).
-    pub peer: Option<Arc<dyn PeerHandle>>,
-    /// ADR 0012 phase 5 -- client requested inline-push delivery.
-    /// Honoured only when the peer advertised the
-    /// `experimental.ssh_inline_push` capability at `initialize`;
-    /// silently downgrades otherwise.
-    pub inline_push: bool,
-}
-
-/// Outbound DTO for `sub_open`.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct SubscribeOutcome {
-    /// Newly minted lane id.
-    pub sub_id: SubId,
-    /// Canonical URI keyed against the lane.
-    pub uri: String,
-    /// Lifetime descriptor (echoed back to the caller for confirmation).
-    pub lifetime: SubscriptionLifetime,
-    /// Active lag policy.
-    pub lag_policy: LagPolicy,
-    /// Resolved grace window in ms (0 when not applicable).
-    pub grace_ms: u32,
-    /// ADR 0012 phase 5 -- whether the caller requested inline-push
-    /// delivery. Echoes the wire flag verbatim regardless of the
-    /// capability-handshake outcome.
-    pub inline_push_requested: bool,
-    /// ADR 0012 phase 5 -- whether the server honoured the request
-    /// after the capability check. `false` when the request was
-    /// silently downgraded.
-    pub inline_push_honored: bool,
-}
+use crate::domain::peer_id::PeerId;
+use crate::domain::subscription::SubId;
+use crate::domain::subscription_lifetime::SubscriptionLifetime;
+use crate::ports::lane_admin::LaneAdmin;
+use crate::ports::lane_policy::LanePolicy;
+use crate::ports::notifier::DebouncerActivator;
+use crate::ports::resource_kind::ResourceKind;
+use std::sync::Arc;
 
 /// `sub_open` use case.
 #[derive(Debug, Clone)]
@@ -209,8 +172,7 @@ fn lane_policy_from(req: &SubscribeRequest) -> LanePolicy {
     reason = "tests use unwrap for brevity per AGENTS.md test policy"
 )]
 mod tests {
-    use super::{SubscribeRequest, SubscribeUseCase};
-    use crate::adapters::capability::registry::{CapabilityFlag, CapabilityRegistry};
+    use super::SubscribeUseCase;
     use crate::adapters::id_generator::uuid::UuidIds;
     use crate::adapters::repo::dashmap::command::DashMapCommandRepo;
     use crate::adapters::repo::dashmap::session::DashMapSessionRepo;
@@ -218,26 +180,44 @@ mod tests {
     use crate::adapters::repo::dashmap::transfer::DashMapTransferRepo;
     use crate::adapters::subscription::subscriber_lane::SubscriberLaneAdapter;
     use crate::application::resource_guard::{RepositoryGuard, ResourceGuard};
-    use crate::application::subscription_admin::query::tests::{
-        lane_admin, lane_admin_concrete, repos,
-    };
-    use crate::application::subscription_admin::unsubscribe::{
-        UnsubscribeRequest, UnsubscribeUseCase,
-    };
-    use crate::domain::command::{CommandEntity, CommandStatus};
+    use crate::application::subscription_admin::subscribe::CapabilityFlag;
+    use crate::application::subscription_admin::subscribe::CapabilityRegistry;
+    use crate::application::subscription_admin::subscribe::lane_admin;
+    use crate::application::subscription_admin::subscribe::lane_admin_concrete;
+    use crate::application::subscription_admin::subscribe::repos;
+    use crate::application::subscription_admin::subscribe_request::SubscribeRequest;
+    use crate::application::subscription_admin::unsubscribe::UnsubscribeUseCase;
+    use crate::application::subscription_admin::unsubscribe_request::UnsubscribeRequest;
+    use crate::domain::command::CommandEntity;
+    use crate::domain::command_id::CommandId;
+    use crate::domain::command_status::CommandStatus;
     use crate::domain::error::DomainError;
-    use crate::domain::ids::{CommandId, PeerId, SessionId, ShellId, TransferId};
-    use crate::domain::shell::{ShellEntity, ShellTerminal};
-    use crate::domain::subscription::{FilterRule, LagPolicy, SubId, SubscriptionLifetime};
-    use crate::domain::transfer::{TransferDirection, TransferEntity, TransferStatus};
+    use crate::domain::filter_rule::FilterRule;
+    use crate::domain::ids::SessionId;
+    use crate::domain::lag_policy::LagPolicy;
+    use crate::domain::peer_id::PeerId;
+    use crate::domain::shell::ShellEntity;
+    use crate::domain::shell_id::ShellId;
+    use crate::domain::shell_terminal::ShellTerminal;
+    use crate::domain::subscription::SubId;
+    use crate::domain::subscription_lifetime::SubscriptionLifetime;
+    use crate::domain::transfer::TransferEntity;
+    use crate::domain::transfer_direction::TransferDirection;
+    use crate::domain::transfer_id::TransferId;
+    use crate::domain::transfer_status::TransferStatus;
     use crate::ports::command_repo::CommandRepository;
-    use crate::ports::notifier::{DebouncerActivator, PeerHandle};
+    use crate::ports::lane_admin::LaneAdmin;
+    use crate::ports::notifier::DebouncerActivator;
+    use crate::ports::notifier::PeerHandle;
     use crate::ports::shell_repo::ShellRepository;
-    use crate::ports::subscriber_lane::{LaneAdmin, SubscriberLanePort};
+    use crate::ports::subscriber_lane::SubscriberLanePort;
     use crate::ports::transfer_repo::TransferRepository;
-    use chrono::{TimeZone, Utc};
-    use std::sync::atomic::{AtomicBool, Ordering};
-    use std::sync::{Arc, Mutex};
+    use chrono::TimeZone;
+    use chrono::Utc;
+    use std::sync::Arc;
+    use std::sync::Mutex;
+    use std::sync::atomic::AtomicBool;
+    use std::sync::atomic::Ordering;
 
     #[test]
     fn subscribe_returns_sub_id_and_canonical_uri() {

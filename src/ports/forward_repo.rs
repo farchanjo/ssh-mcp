@@ -11,7 +11,8 @@
 
 use crate::domain::error::DomainError;
 use crate::domain::forward::ForwardEntity;
-use crate::domain::ids::{ForwardId, SessionId};
+use crate::domain::forward_id::ForwardId;
+use crate::domain::ids::SessionId;
 
 /// Forward repository port.
 #[trait_variant::make(ForwardRepository: Send)]

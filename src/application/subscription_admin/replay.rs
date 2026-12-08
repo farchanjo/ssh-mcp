@@ -1,28 +1,10 @@
 //! `sub_replay` use case: replay a lane from a cursor.
 
-use std::sync::Arc;
-
+use crate::application::subscription_admin::replay_outcome::ReplayOutcome;
+use crate::application::subscription_admin::replay_request::ReplayRequest;
 use crate::domain::error::DomainError;
-use crate::domain::subscription::SubId;
-use crate::ports::subscriber_lane::LaneAdmin;
-
-/// Inbound DTO for `sub_replay`.
-#[derive(Debug, Clone)]
-pub struct ReplayRequest {
-    /// Lane id to replay.
-    pub sub_id: SubId,
-    /// Cursor (byte offset) to replay from.
-    pub from_cursor: u64,
-}
-
-/// Outbound DTO for `sub_replay`.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct ReplayOutcome {
-    /// Affected lane id.
-    pub sub_id: SubId,
-    /// Cursor the replay was anchored at.
-    pub from_cursor: u64,
-}
+use crate::ports::lane_admin::LaneAdmin;
+use std::sync::Arc;
 
 /// `sub_replay` use case.
 #[derive(Debug, Clone)]
@@ -57,14 +39,16 @@ impl ReplaySubUseCase {
     reason = "tests use unwrap for brevity per AGENTS.md test policy"
 )]
 mod tests {
-    use super::{ReplayRequest, ReplaySubUseCase};
+    use super::ReplaySubUseCase;
     use crate::application::subscription_admin::query::tests::{lane_admin, lane_admin_concrete};
+    use crate::application::subscription_admin::replay_request::ReplayRequest;
     use crate::domain::error::DomainError;
     use crate::domain::subscription::SubId;
-    use crate::ports::subscriber_lane::{
-        LaneAdmin, LanePolicy, SubscriberLaneAsync, SubscriberLanePort,
-    };
-    use crate::ports::subscriber_registry::ResourceKind;
+    use crate::ports::lane_admin::LaneAdmin;
+    use crate::ports::lane_policy::LanePolicy;
+    use crate::ports::local_subscriber_lane_async::SubscriberLaneAsync;
+    use crate::ports::resource_kind::ResourceKind;
+    use crate::ports::subscriber_lane::SubscriberLanePort;
     use std::sync::Arc;
 
     #[tokio::test(flavor = "multi_thread")]

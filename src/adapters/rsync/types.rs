@@ -26,13 +26,12 @@
 //! plain SFTP — both reach the wire through driver-specific codecs
 //! that have no use for a generic op-code enum.
 
-use serde::{Deserialize, Serialize};
-
-use crate::domain::rsync::RsyncStats;
-
 // ---------------------------------------------------------------------------
 // File-list value objects
 // ---------------------------------------------------------------------------
+
+use crate::domain::rsync_stats::RsyncStats;
+use serde::{Deserialize, Serialize};
 
 /// Kind of filesystem entry surfaced by the file-list phase.
 ///
@@ -307,10 +306,10 @@ mod tests {
     use super::{
         ErrorCode, FileKind, PreserveFlags, RsyncProgressEvent, RsyncTransportKind, SkipReason,
     };
+    use crate::domain::rsync_stats::RsyncStats;
     // `RsyncStats` lives in `domain::rsync` (the module-level `use`
     // above brings it into scope for the type signatures); the tests
     // import it directly so the rename never silently desynchronises.
-    use crate::domain::rsync::RsyncStats;
 
     #[test]
     fn file_kind_variants_are_distinct() {

@@ -25,32 +25,14 @@
 //! points. The repository port returns owned values so no shard-spanning
 //! borrows escape.
 
-use std::sync::Arc;
-
+use crate::application::close_shell_outcome::CloseShellOutcome;
+use crate::application::close_shell_request::CloseShellRequest;
 use crate::domain::error::DomainError;
-use crate::domain::ids::ShellId;
 use crate::ports::lifecycle_policy::LifecyclePolicyPort;
+use crate::ports::resource_kind::ResourceKind;
 use crate::ports::shell_repo::ShellRepository;
 use crate::ports::ssh_client::SshClientPort;
-use crate::ports::subscriber_registry::ResourceKind;
-
-/// Inbound DTO. Built by the rmcp tool wrapper (etapa H16).
-#[derive(Debug, Clone)]
-pub struct CloseShellRequest {
-    /// Shell to tear down.
-    pub shell_id: ShellId,
-}
-
-/// Outcome surfaced to the inbound adapter on a successful tear-down.
-///
-/// The id echoes the request so the rmcp tool wrapper can render
-/// `SHELL_ID: <id>` without threading the request through the response
-/// builder.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct CloseShellOutcome {
-    /// Shell that was torn down.
-    pub shell_id: ShellId,
-}
+use std::sync::Arc;
 
 /// Close-shell use case generic over its two adapter dependencies. The
 /// composition root pins concrete adapter types per binary; tests inject
@@ -116,15 +98,18 @@ where
 
 #[cfg(test)]
 mod tests {
-    use super::{CloseShellRequest, CloseShellUseCase};
+    use super::CloseShellUseCase;
     use crate::adapters::clock::system::SystemClock;
     use crate::adapters::lifecycle::cascade::CascadeCoordinator;
     use crate::adapters::lifecycle::refcount::RefcountedLifecycleAdapter;
     use crate::adapters::repo::dashmap::shell::DashMapShellRepo;
     use crate::adapters::ssh::fake::{FakeSshCall, FakeSshClient};
+    use crate::application::close_shell_request::CloseShellRequest;
     use crate::domain::error::DomainError;
-    use crate::domain::ids::{SessionId, ShellId};
-    use crate::domain::shell::{ShellEntity, ShellTerminal};
+    use crate::domain::ids::SessionId;
+    use crate::domain::shell::ShellEntity;
+    use crate::domain::shell_id::ShellId;
+    use crate::domain::shell_terminal::ShellTerminal;
     use crate::ports::lifecycle_policy::LifecyclePolicyPort;
     use crate::ports::shell_repo::ShellRepository;
     use chrono::Utc;

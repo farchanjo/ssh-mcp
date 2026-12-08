@@ -15,10 +15,9 @@
 //! JSON twin lives alongside per ADR 0007 § "Error taxonomy" and
 //! v4.7's `tool / status / ...` convention.
 
-use serde_json::{Value, json};
-
-use crate::domain::rsync::RsyncStats;
+use crate::domain::rsync_stats::RsyncStats;
 use crate::infra::mcp::helpers::output::{format_bytes_human, sanitize_value};
+use serde_json::{Value, json};
 
 /// Transport tier label used on the `TRANSPORT:` line + the structured
 /// `transport` field. Matches the wire shape of the future
@@ -202,7 +201,7 @@ mod tests {
         RsyncTransportLabel, StartedRender, cancel_render, cancel_structured, started_render,
         started_structured, stats_render, stats_structured,
     };
-    use crate::domain::rsync::RsyncStats;
+    use crate::infra::mcp::render::rsync::RsyncStats;
 
     fn fixture<'a>() -> StartedRender<'a> {
         StartedRender {

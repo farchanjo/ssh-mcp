@@ -12,7 +12,7 @@
 //!    unknown id surfaces [`DomainError::SessionNotFound`].
 //! 2. Mint a fresh forward id via [`IdGeneratorPort::new_forward_id`].
 //! 3. Stamp the start timestamp via [`ClockPort::utc_now`].
-//! 4. Build a [`ForwardEntity`] in [`crate::domain::forward::ForwardStatus::Running`]
+//! 4. Build a [`ForwardEntity`] in [`crate::domain::forward_status::ForwardStatus::Running`]
 //!    and persist it via [`ForwardRepository::insert`].
 //! 5. Return a [`ForwardPortOutcome`] DTO carrying the freshly minted id and
 //!    the echoed routing tuple so the rmcp tool wrapper (etapa H16) can
@@ -44,47 +44,17 @@
 
 #![cfg(feature = "port_forward")]
 
-use std::sync::Arc;
-
+use crate::application::forward_port_outcome::ForwardPortOutcome;
+use crate::application::forward_port_request::ForwardPortRequest;
 use crate::domain::error::DomainError;
 use crate::domain::forward::ForwardEntity;
-use crate::domain::ids::{ForwardId, SessionId};
 use crate::ports::clock::ClockPort;
 use crate::ports::config::ConfigPort;
 use crate::ports::forward_repo::ForwardRepository;
 use crate::ports::id_generator::IdGeneratorPort;
 use crate::ports::session_repo::SessionRepository;
 use crate::ports::ssh_client::SshClientPort;
-
-/// Inbound DTO. Built by the rmcp tool wrapper (etapa H16).
-#[derive(Debug, Clone)]
-pub struct ForwardPortRequest {
-    /// Parent session (must already be connected).
-    pub session_id: SessionId,
-    /// Local TCP port the listener will bind to.
-    pub local_port: u16,
-    /// Remote host (server-side) the forwarder dials into.
-    pub remote_address: String,
-    /// Remote TCP port.
-    pub remote_port: u16,
-}
-
-/// Outbound DTO surfacing the freshly minted forwarder.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct ForwardPortOutcome {
-    /// Stable identifier minted at start time.
-    pub forward_id: ForwardId,
-    /// Echo of the requesting session.
-    pub session_id: SessionId,
-    /// Echo of the local port.
-    pub local_port: u16,
-    /// Echo of the remote host.
-    pub remote_address: String,
-    /// Echo of the remote port.
-    pub remote_port: u16,
-    /// RFC 3339 timestamp the forwarder was started.
-    pub started_at: String,
-}
+use std::sync::Arc;
 
 /// Forward-port use case generic over every adapter dependency. The
 /// composition root pins concrete adapter types per binary; tests inject
@@ -214,17 +184,19 @@ where
 
 #[cfg(test)]
 mod tests {
-    use super::{ForwardPortRequest, ForwardPortUseCase};
+    use super::ForwardPortUseCase;
     use crate::adapters::clock::fake::FakeClock;
     use crate::adapters::config::memory::MapConfig;
     use crate::adapters::id_generator::deterministic::SequentialIds;
     use crate::adapters::repo::dashmap::forward::DashMapForwardRepo;
     use crate::adapters::repo::dashmap::session::DashMapSessionRepo;
     use crate::adapters::ssh::fake::FakeSshClient;
+    use crate::application::forward_port_request::ForwardPortRequest;
+    use crate::domain::address::Address;
     use crate::domain::error::DomainError;
-    use crate::domain::forward::ForwardStatus;
-    use crate::domain::identity::Address;
-    use crate::domain::ids::{ForwardId, SessionId};
+    use crate::domain::forward_id::ForwardId;
+    use crate::domain::forward_status::ForwardStatus;
+    use crate::domain::ids::SessionId;
     use crate::domain::session::SessionEntity;
     use crate::ports::forward_repo::ForwardRepository;
     use crate::ports::session_repo::SessionRepository;

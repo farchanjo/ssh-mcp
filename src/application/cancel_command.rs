@@ -52,20 +52,21 @@
 //! use case clones small handles ([`Arc`]) into local bindings before
 //! entering await points, exactly like the H10 canary.
 
-use std::sync::Arc;
-use std::time::Duration;
-
-use bytes::Bytes;
-use tokio::time::{Instant, sleep};
-
-use crate::domain::command::CommandStatus;
+use crate::application::cancel_command_outcome::CancelCommandOutcome;
+use crate::application::cancel_command_request::CancelCommandRequest;
+use crate::domain::command_id::CommandId;
+use crate::domain::command_status::CommandStatus;
 use crate::domain::error::DomainError;
-use crate::domain::ids::CommandId;
 use crate::ports::command_repo::CommandRepository;
 use crate::ports::lifecycle_policy::LifecyclePolicyPort;
-use crate::ports::output_stream::{OutputSnapshot, OutputStreamPort};
+use crate::ports::output_stream::OutputSnapshot;
+use crate::ports::output_stream::OutputStreamPort;
+use crate::ports::resource_kind::ResourceKind;
 use crate::ports::ssh_client::SshClientPort;
-use crate::ports::subscriber_registry::ResourceKind;
+use bytes::Bytes;
+use std::sync::Arc;
+use std::time::Duration;
+use tokio::time::{Instant, sleep};
 
 /// Maximum amount of time the use case waits for the SSH cancellation to
 /// flip the repository entry out of [`CommandStatus::Running`]. Mirrors the
@@ -83,46 +84,6 @@ const STATUS_POLL_INTERVAL: Duration = Duration::from_millis(50);
 /// read. Mirrors the v3 `time::sleep(Duration::from_millis(100))` call
 /// documented as the OpenSSH `MaxSessions` pacing buffer.
 const POST_DRAIN_SLEEP: Duration = Duration::from_millis(100);
-
-/// Inbound DTO. Built by the rmcp tool wrapper (etapa H16).
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct CancelCommandRequest {
-    /// Identifier of the command targeted by the cancellation.
-    pub command_id: CommandId,
-    /// Optional caller-supplied byte budget. When `Some(n)` each output
-    /// stream is head-truncated to its trailing `n` bytes before being
-    /// returned in [`CancelCommandOutcome::Cancelled`]. `None` returns
-    /// the full snapshot.
-    pub max_output_bytes: Option<usize>,
-}
-
-/// Outbound DTO surfacing every observable result the rmcp tool wrapper
-/// must render.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum CancelCommandOutcome {
-    /// The command was running when the use case picked it up and was
-    /// cancelled successfully.
-    Cancelled {
-        /// Echo of the targeted command id so the inbound adapter can
-        /// render the response without the original DTO.
-        command_id: CommandId,
-        /// Stdout snapshot at the moment of the cancellation (head-truncated
-        /// when [`CancelCommandRequest::max_output_bytes`] is set).
-        stdout: Bytes,
-        /// Stderr snapshot at the moment of the cancellation (head-truncated
-        /// when [`CancelCommandRequest::max_output_bytes`] is set).
-        stderr: Bytes,
-    },
-    /// The command was found but had already left the `Running` state.
-    /// The use case treats this as a benign no-op (matches v3
-    /// `render_cancel_command_noop`).
-    NotRunning {
-        /// Echo of the targeted command id.
-        command_id: CommandId,
-        /// Lifecycle state observed by the use case.
-        status: CommandStatus,
-    },
-}
 
 /// Cancel-command use case generic over every adapter dependency. The
 /// composition root pins concrete adapter types per binary; tests inject
@@ -290,17 +251,22 @@ const fn empty_snapshot() -> OutputSnapshot {
 
 #[cfg(test)]
 mod tests {
-    use super::{
-        CANCEL_WAIT_BUDGET, CancelCommandOutcome, CancelCommandRequest, CancelCommandUseCase,
-        POST_DRAIN_SLEEP, STATUS_POLL_INTERVAL,
-    };
+    use super::{CANCEL_WAIT_BUDGET, CancelCommandUseCase, POST_DRAIN_SLEEP, STATUS_POLL_INTERVAL};
     use crate::adapters::repo::dashmap::command::DashMapCommandRepo;
-    use crate::domain::command::{CommandEntity, CommandStatus};
+    use crate::application::cancel_command_outcome::CancelCommandOutcome;
+    use crate::application::cancel_command_request::CancelCommandRequest;
+    use crate::domain::command::CommandEntity;
+    use crate::domain::command_id::CommandId;
+    use crate::domain::command_status::CommandStatus;
     use crate::domain::error::DomainError;
-    use crate::domain::ids::{CommandId, SessionId, ShellId};
+    use crate::domain::ids::SessionId;
+    use crate::domain::shell_id::ShellId;
+    use crate::ports::command_handle::CommandHandle;
+    use crate::ports::command_outcome::CommandOutcome;
     use crate::ports::command_repo::CommandRepository;
-    use crate::ports::output_stream::{OutputSnapshot, OutputStreamPort};
-    use crate::ports::ssh_client::{CommandHandle, CommandOutcome, SshClientPort};
+    use crate::ports::output_stream::OutputSnapshot;
+    use crate::ports::output_stream::OutputStreamPort;
+    use crate::ports::ssh_client::SshClientPort;
     use bytes::Bytes;
     use chrono::{TimeZone, Utc};
     use std::sync::Arc;
@@ -366,8 +332,8 @@ mod tests {
         async fn connect(
             &self,
             _session_id: SessionId,
-            _address: crate::domain::identity::Address,
-            _credentials: crate::domain::identity::Credentials,
+            _address: crate::domain::address::Address,
+            _credentials: crate::domain::credentials::Credentials,
             _connect_timeout: Duration,
         ) -> Result<crate::domain::session::SessionEntity, DomainError> {
             Err(DomainError::Internal(
@@ -383,7 +349,7 @@ mod tests {
 
         async fn execute(
             &self,
-            _request: crate::domain::command::CommandRequest,
+            _request: crate::domain::command_request::CommandRequest,
         ) -> Result<CommandOutcome, DomainError> {
             Err(DomainError::Internal(
                 "CancellingSsh::execute unused".to_string(),
@@ -393,7 +359,7 @@ mod tests {
         async fn execute_async(
             &self,
             _command_id: CommandId,
-            _request: crate::domain::command::CommandRequest,
+            _request: crate::domain::command_request::CommandRequest,
         ) -> Result<CommandHandle, DomainError> {
             Err(DomainError::Internal(
                 "CancellingSsh::execute_async unused".to_string(),
@@ -417,7 +383,7 @@ mod tests {
         async fn open_shell(
             &self,
             _session_id: &SessionId,
-            _terminal: crate::domain::shell::ShellTerminal,
+            _terminal: crate::domain::shell_terminal::ShellTerminal,
             _max_buffer_size: Option<u64>,
         ) -> Result<crate::domain::shell::ShellEntity, DomainError> {
             Err(DomainError::Internal(
@@ -427,7 +393,7 @@ mod tests {
 
         async fn write_shell(
             &self,
-            _shell_id: &crate::domain::ids::ShellId,
+            _shell_id: &crate::domain::shell_id::ShellId,
             _bytes: bytes::Bytes,
         ) -> Result<usize, DomainError> {
             Err(DomainError::Internal(
@@ -437,7 +403,7 @@ mod tests {
 
         async fn close_shell(
             &self,
-            _shell_id: &crate::domain::ids::ShellId,
+            _shell_id: &crate::domain::shell_id::ShellId,
         ) -> Result<(), DomainError> {
             Err(DomainError::Internal(
                 "CancellingSsh::close_shell unused".to_string(),
@@ -457,7 +423,7 @@ mod tests {
             _remote_address: String,
             _remote_port: u16,
             _forward_id: String,
-        ) -> Result<crate::ports::ssh_client::ForwardHandle, DomainError> {
+        ) -> Result<crate::ports::forward_handle::ForwardHandle, DomainError> {
             Err(DomainError::Internal(
                 "CancellingSsh::open_forward unused".to_string(),
             ))

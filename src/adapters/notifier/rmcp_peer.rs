@@ -30,8 +30,13 @@
 //!   `notifications/resources/updated`.
 //! - The peer-GC pump removes closed peers via [`PeerTable::drop_by_id`].
 
-use std::sync::Arc;
-
+use crate::adapters::config::internal::inline_notify_cap;
+use crate::adapters::notifier::rmcp_peer_handle;
+use crate::domain::error::DomainError;
+use crate::domain::inline_payload::InlinePayload;
+use crate::domain::peer_id::PeerId;
+use crate::ports::notifier::NotifierPort;
+use crate::ports::notifier::PeerHandle;
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD as BASE64_STANDARD;
 use dashmap::DashMap;
@@ -39,14 +44,8 @@ use rmcp::Peer;
 use rmcp::RoleServer;
 use rmcp::model::{CustomNotification, ResourceUpdatedNotificationParam, ServerNotification};
 use serde_json::json;
+use std::sync::Arc;
 use uuid::Uuid;
-
-use crate::adapters::config::internal::inline_notify_cap;
-use crate::adapters::notifier::rmcp_peer_handle;
-use crate::domain::error::DomainError;
-use crate::domain::ids::PeerId;
-use crate::domain::inline_payload::InlinePayload;
-use crate::ports::notifier::{NotifierPort, PeerHandle};
 
 /// Shared transport-keyed lookup serving both directions:
 ///
@@ -184,7 +183,7 @@ const NOTIFICATIONS_SSH_OUTPUT: &str = "notifications/ssh/output";
 /// [`PeerTable`] and cloned freely (the inner [`Arc`] is cheap to clone).
 #[derive(Debug, Clone)]
 pub struct RmcpNotifier {
-    /// Shared lookup [`crate::domain::ids::PeerId`] -> live rmcp peer.
+    /// Shared lookup [`crate::domain::peer_id::PeerId`] -> live rmcp peer.
     /// Written by [`rmcp_peer_handle::RmcpPeerHandle::resolve`].
     peers: Arc<PeerTable>,
 }
@@ -282,18 +281,18 @@ fn inline_payload_params(payload: &InlinePayload) -> serde_json::Value {
     reason = "tests use unwrap for brevity per AGENTS.md test policy"
 )]
 mod tests {
+    use super::{PeerKey, PeerTable, RmcpNotifier, inline_payload_params, new_peer_table};
+    use crate::adapters::config::internal::INLINE_PUSH_MAX_BYTES_PER_NOTIFY_ENV_VAR;
+    use crate::adapters::notifier::rmcp_peer::inline_notify_cap;
+    use crate::domain::error::DomainError;
+    use crate::domain::inline_payload::InlinePayload;
+    use crate::domain::peer_id::PeerId;
+    use crate::domain::subscription::SubId;
+    use crate::ports::notifier::NotifierPort;
+    use crate::ports::notifier::PeerHandle;
+    use std::collections::HashSet;
     use std::sync::Arc;
     use std::sync::atomic::{AtomicBool, Ordering};
-
-    use super::{PeerKey, PeerTable, RmcpNotifier, inline_payload_params, new_peer_table};
-    use crate::adapters::config::internal::{
-        INLINE_PUSH_MAX_BYTES_PER_NOTIFY_ENV_VAR, inline_notify_cap,
-    };
-    use crate::domain::error::DomainError;
-    use crate::domain::ids::PeerId;
-    use crate::domain::inline_payload::InlinePayload;
-    use crate::domain::subscription::SubId;
-    use crate::ports::notifier::{NotifierPort, PeerHandle};
 
     #[derive(Debug)]
     struct StubPeer {
@@ -334,7 +333,6 @@ mod tests {
     // `tests/v4_smoke.rs`).
     #[test]
     fn peer_key_eq_and_hash_distinguishes_variants() {
-        use std::collections::HashSet;
         let mut set: HashSet<PeerKey> = HashSet::new();
         set.insert(PeerKey::Http("a".to_string()));
         set.insert(PeerKey::Http("b".to_string()));

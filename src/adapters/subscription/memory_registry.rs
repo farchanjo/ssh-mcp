@@ -30,39 +30,40 @@
 //!   subscribers, asks each [`PeerHandle::is_closed`], and drops the
 //!   ones whose transport has gone away.
 
-use std::array;
-use std::collections::HashSet;
-use std::fmt;
-use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Arc, Weak};
-use std::time::Duration;
-
-use arc_swap::ArcSwap;
-use bytes::Bytes;
-use dashmap::DashMap;
-use dashmap::mapref::entry::{Entry, OccupiedEntry};
-use tokio::runtime::Handle;
-use tokio::sync::Notify;
-use tokio::task::JoinHandle;
-use tokio::time::{self, Instant, Interval, MissedTickBehavior, interval};
-use tracing::debug;
-use uuid::Uuid;
-
 use crate::adapters::config::internal::{
     flush_now_ms, force_flush_ms, notify_debounce_ms, notify_flush_bytes, notify_keepalive_secs,
     subs_total_cap, subs_uri_cap,
 };
 use crate::adapters::subscription::flush_state::FlushState;
 use crate::domain::error::DomainError;
-use crate::domain::ids::PeerId;
+use crate::domain::peer_id::PeerId;
 use crate::domain::subscription::SubId;
-use crate::ports::notifier::{
-    DebouncerActivator, LaneNotifierBridge, NotifierPort, PeerHandle, ProducerForwarder,
-};
-use crate::ports::subscriber_registry::{
-    ResourceKind, SubscribeDisposition, SubscriberRegistryAsync, SubscriberRegistryPort,
-    SubscriberSnapshot,
-};
+use crate::ports::local_subscriber_registry_async::SubscriberRegistryAsync;
+use crate::ports::notifier::DebouncerActivator;
+use crate::ports::notifier::LaneNotifierBridge;
+use crate::ports::notifier::NotifierPort;
+use crate::ports::notifier::PeerHandle;
+use crate::ports::notifier::ProducerForwarder;
+use crate::ports::resource_kind::ResourceKind;
+use crate::ports::subscribe_disposition::SubscribeDisposition;
+use crate::ports::subscriber_registry::SubscriberRegistryPort;
+use crate::ports::subscriber_snapshot::SubscriberSnapshot;
+use arc_swap::ArcSwap;
+use bytes::Bytes;
+use dashmap::DashMap;
+use dashmap::mapref::entry::{Entry, OccupiedEntry};
+use std::array;
+use std::collections::HashSet;
+use std::fmt;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Weak};
+use std::time::Duration;
+use tokio::runtime::Handle;
+use tokio::sync::Notify;
+use tokio::task::JoinHandle;
+use tokio::time::{self, Instant, Interval, MissedTickBehavior, interval};
+use tracing::debug;
+use uuid::Uuid;
 
 /// Per-`(peer, uri)` cursor state shared with `resources/read`.
 #[derive(Debug, Default)]
@@ -1388,7 +1389,6 @@ where
     }
 }
 
-#[cfg(test)]
 #[allow(
     clippy::unwrap_used,
     reason = "tests use unwrap for brevity per AGENTS.md test policy"
@@ -1397,25 +1397,34 @@ where
     unsafe_code,
     reason = "Rust 2024 requires unsafe for env::set_var; tests serialize via ENV_TEST_MUTEX"
 )]
+#[cfg(test)]
 mod tests {
+    use super::format_uri;
+    use super::*;
+    use crate::adapters::id_generator::uuid::UuidIds;
+    use crate::adapters::subscription::lane_bridge::LaneFanoutBridge;
+    use crate::adapters::subscription::lane_bridge::install_lane_lifetime;
+    use crate::adapters::subscription::memory_registry::MemoryRegistry;
+    use crate::adapters::subscription::memory_registry::ResourceKind;
+    use crate::domain::inline_payload::InlinePayload;
+    use crate::ports::lane_admin::LaneAdmin;
+
+    use crate::adapters::subscription::subscriber_lane::SubscriberLaneAdapter;
+    use crate::domain::error::DomainError;
+    use crate::domain::filter_rule::FilterRule;
+    use crate::domain::lag_policy::LagPolicy;
+    use crate::domain::peer_id::PeerId;
+    use crate::domain::subscription_lifetime::SubscriptionLifetime;
+    use crate::ports::lane_policy::LanePolicy;
+    use crate::ports::local_subscriber_lane_async::SubscriberLaneAsync;
+    use crate::ports::notifier::DebouncerActivator;
+    use crate::ports::notifier::NotifierPort;
+    use crate::ports::notifier::PeerHandle;
+    use crate::ports::subscriber_registry::SubscriberRegistryPort;
     use std::sync::Arc;
     use std::sync::Mutex;
     use std::sync::atomic::Ordering;
     use std::time::Duration;
-
-    use super::{MemoryRegistry, format_uri, parse_uri};
-    use crate::adapters::id_generator::uuid::UuidIds;
-    use crate::adapters::subscription::lane_bridge::LaneFanoutBridge;
-    use crate::adapters::subscription::lane_bridge::install_lane_lifetime;
-    use crate::adapters::subscription::subscriber_lane::SubscriberLaneAdapter;
-    use crate::domain::error::DomainError;
-    use crate::domain::ids::PeerId;
-    use crate::domain::subscription::{FilterRule, LagPolicy, SubId, SubscriptionLifetime};
-    use crate::ports::notifier::{DebouncerActivator, NotifierPort, PeerHandle};
-    use crate::ports::subscriber_lane::{LaneAdmin, LanePolicy, SubscriberLaneAsync};
-    use crate::ports::subscriber_registry::{
-        ResourceKind, SubscriberRegistryAsync, SubscriberRegistryPort,
-    };
 
     /// Test notifier that records every `(peer_id, uri)` pair it sees.
     /// ADR 0012 phase 2 extends the fake with a parallel inline-output
@@ -1500,8 +1509,6 @@ mod tests {
         // Phase 2 (ADR 0012) regression: the fake notifier must record
         // every inline-push payload it receives so later phases can
         // assert on the inline-push lane against this very fixture.
-        use crate::domain::inline_payload::InlinePayload;
-        use crate::domain::subscription::SubId;
 
         let notifier = Arc::new(RecordingNotifier::default());
         let peer: Arc<dyn PeerHandle> = StubPeer::new("peer-inline");
@@ -1871,7 +1878,6 @@ mod tests {
 
     #[tokio::test(flavor = "current_thread")]
     async fn subscribe_known_id_uses_caller_supplied_id() {
-        use crate::domain::subscription::SubId;
         let reg = registry();
         let peer: Arc<dyn PeerHandle> = StubPeer::new("peer-A");
         let supplied = SubId::new("019028a3-1111".to_string());
@@ -1889,7 +1895,6 @@ mod tests {
 
     #[tokio::test(flavor = "current_thread")]
     async fn sub_byte_cursor_is_zero_before_advance() {
-        use crate::domain::subscription::SubId;
         let reg = registry();
         let cursor = reg.sub_byte_cursor(&SubId::new("ghost".to_string()), "shell://x/output");
         assert_eq!(cursor, 0);
@@ -1897,7 +1902,6 @@ mod tests {
 
     #[tokio::test(flavor = "current_thread")]
     async fn advance_sub_cursor_is_atomic_max() {
-        use crate::domain::subscription::SubId;
         let reg = registry();
         let sub_id = SubId::new("s1".to_string());
         let v = reg.advance_sub_cursor(&sub_id, "shell://x/output", 100);
@@ -1910,7 +1914,6 @@ mod tests {
 
     #[tokio::test(flavor = "current_thread")]
     async fn compensate_truncation_decrements_sub_progress_index() {
-        use crate::domain::subscription::SubId;
         let reg = registry();
         let sub_id = SubId::new("s1".to_string());
         let _ = reg.advance_sub_cursor(&sub_id, "shell://x/output", 100);
@@ -1920,7 +1923,6 @@ mod tests {
 
     #[tokio::test(flavor = "current_thread")]
     async fn compensate_truncation_saturates_sub_cursor_at_zero() {
-        use crate::domain::subscription::SubId;
         let reg = registry();
         let sub_id = SubId::new("s1".to_string());
         let _ = reg.advance_sub_cursor(&sub_id, "shell://x/output", 10);
@@ -2909,21 +2911,24 @@ mod tests {
 
     /// Dirty-gate, cooldown and keepalive acceptance tests.
     mod pacing {
+        use super::RecordingNotifier;
+        use super::*;
+        use crate::adapters::subscription::memory_registry::DebouncerChannels;
+        use crate::adapters::subscription::memory_registry::DebouncerConfig;
+        use crate::adapters::subscription::memory_registry::FlushState;
+        use crate::adapters::subscription::memory_registry::MemoryRegistry;
+        use crate::adapters::subscription::memory_registry::ResourceKind;
+        use crate::adapters::subscription::memory_registry::debouncer_task;
+        use crate::adapters::subscription::memory_registry::format_uri;
+        use std::sync::Mutex;
+
+        use crate::adapters::subscription::memory_registry::tests::registry;
+        use crate::ports::notifier::LaneNotifierBridge;
         use std::future::Future;
         use std::pin::Pin;
         use std::sync::Arc;
-        use std::sync::Mutex;
         use std::time::Duration;
-
         use tokio::sync::Notify;
-
-        use super::{MemoryRegistry, RecordingNotifier, format_uri, registry};
-        use crate::adapters::subscription::flush_state::FlushState;
-        use crate::adapters::subscription::memory_registry::{
-            DebouncerChannels, DebouncerConfig, debouncer_task,
-        };
-        use crate::ports::notifier::LaneNotifierBridge;
-        use crate::ports::subscriber_registry::{ResourceKind, SubscriberRegistryPort};
 
         #[derive(Debug, Default)]
         struct RecordingBridge {
@@ -3310,21 +3315,24 @@ mod tests {
 
     /// Resource-end operation: idempotence, races, map cleanup and release.
     mod resource_end {
-        use std::sync::Arc;
-        use std::time::Duration;
-
-        use super::super::{MemoryRegistry, format_uri};
-        use super::{RecordingNotifier, StubPeer, all_empty};
+        use super::RecordingNotifier;
+        use super::*;
         use crate::adapters::id_generator::uuid::UuidIds;
         use crate::adapters::subscription::lane_bridge::LaneFanoutBridge;
         use crate::adapters::subscription::lane_bridge::install_lane_lifetime;
+        use crate::adapters::subscription::memory_registry::MemoryRegistry;
+        use crate::adapters::subscription::memory_registry::tests::StubPeer;
+        use crate::ports::subscriber_lane::SubscriberLanePort;
+
+        use crate::adapters::subscription::memory_registry::tests::all_empty;
         use crate::adapters::subscription::subscriber_lane::SubscriberLaneAdapter;
-        use crate::domain::subscription::{FilterRule, LagPolicy, SubId, SubscriptionLifetime};
+        use crate::domain::filter_rule::FilterRule;
+        use crate::domain::lag_policy::LagPolicy;
+        use crate::domain::subscription_lifetime::SubscriptionLifetime;
+        use crate::ports::lane_policy::LanePolicy;
         use crate::ports::notifier::PeerHandle;
-        use crate::ports::subscriber_lane::{LanePolicy, SubscriberLaneAsync, SubscriberLanePort};
-        use crate::ports::subscriber_registry::{
-            ResourceKind, SubscriberRegistryAsync, SubscriberRegistryPort,
-        };
+        use std::sync::Arc;
+        use std::time::Duration;
 
         fn lanes() -> Arc<SubscriberLaneAdapter<UuidIds>> {
             SubscriberLaneAdapter::new(Arc::new(UuidIds), 16, 16, 64)

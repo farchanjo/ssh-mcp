@@ -28,10 +28,11 @@
 //! Arrows, navigation keys (`Home`, `End`, `PageUp`, `PageDown`, `Insert`,
 //! `Delete`), and `F1..=F12` accept any combination of Shift / Alt / Ctrl.
 
-use std::borrow::Cow;
-
+use crate::domain::encode_error::EncodeError;
+use crate::domain::key_modifiers::KeyModifiers;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
+use std::borrow::Cow;
 
 /// Named keystroke that can be sent to an interactive PTY shell.
 ///
@@ -113,61 +114,6 @@ pub enum ShellKey {
     F11,
     /// F12 — CSI `\x1b[24~`.
     F12,
-}
-
-/// Modifier flags applied on top of a [`ShellKey`].
-///
-/// All flags default to `false`. Use [`KeyModifiers::is_empty`] to detect
-/// the no-modifier case.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
-pub struct KeyModifiers {
-    /// Shift modifier.
-    pub shift: bool,
-    /// Alt / Meta modifier.
-    pub alt: bool,
-    /// Ctrl modifier.
-    pub ctrl: bool,
-}
-
-impl KeyModifiers {
-    /// `true` when no modifier is set.
-    #[must_use]
-    pub const fn is_empty(self) -> bool {
-        !self.shift && !self.alt && !self.ctrl
-    }
-
-    /// xterm modifier code: `1 + shift + 2*alt + 4*ctrl`. Returns `1` when
-    /// no modifier is active (which xterm omits in the encoded sequence).
-    #[must_use]
-    pub const fn xterm_code(self) -> u8 {
-        let mut code: u8 = 1;
-        if self.shift {
-            code += 1;
-        }
-        if self.alt {
-            code += 2;
-        }
-        if self.ctrl {
-            code += 4;
-        }
-        code
-    }
-}
-
-/// Errors returned by [`ShellKey::encode`].
-#[derive(Debug, PartialEq, Eq)]
-pub enum EncodeError {
-    /// The key cannot accept the requested modifier combination.
-    ///
-    /// `key_label` carries the `snake_case` identifier (matches the serde
-    /// rename, e.g. `"ctrl_c"`). `requested` carries the modifier set the
-    /// caller asked for so the error message can echo it verbatim.
-    ModifierNotAllowed {
-        /// Stable key identifier in `snake_case` form.
-        key_label: &'static str,
-        /// Modifier combination that was rejected.
-        requested: KeyModifiers,
-    },
 }
 
 impl ShellKey {
@@ -500,6 +446,9 @@ mod tests {
 
     mod plain_encoding {
         use super::*;
+        use crate::domain::keys::ShellKey;
+        use crate::domain::keys::tests::encoded;
+        use crate::domain::keys::tests::no_mods;
 
         #[test]
         fn ctrl_a_through_z_have_correct_c0_codes() {
@@ -574,6 +523,14 @@ mod tests {
 
     mod modifier_codes {
         use super::*;
+        use crate::domain::keys::tests::alt;
+        use crate::domain::keys::tests::alt_ctrl;
+        use crate::domain::keys::tests::ctrl;
+        use crate::domain::keys::tests::no_mods;
+        use crate::domain::keys::tests::shift;
+        use crate::domain::keys::tests::shift_alt;
+        use crate::domain::keys::tests::shift_alt_ctrl;
+        use crate::domain::keys::tests::shift_ctrl;
 
         #[test]
         fn xterm_code_no_mod_is_one() {
@@ -623,6 +580,13 @@ mod tests {
 
     mod arrow_modifiers {
         use super::*;
+        use crate::domain::keys::ShellKey;
+        use crate::domain::keys::tests::alt;
+        use crate::domain::keys::tests::ctrl;
+        use crate::domain::keys::tests::encoded;
+        use crate::domain::keys::tests::shift;
+        use crate::domain::keys::tests::shift_alt_ctrl;
+        use crate::domain::keys::tests::shift_ctrl;
 
         #[test]
         fn arrow_up_with_shift() {
@@ -660,7 +624,14 @@ mod tests {
     }
 
     mod nav_modifiers {
-        use super::*;
+        use crate::domain::keys::ShellKey;
+        use crate::domain::keys::tests::alt_ctrl;
+        use crate::domain::keys::tests::ctrl;
+        use crate::domain::keys::tests::encoded;
+        use crate::domain::keys::tests::shift;
+        use crate::domain::keys::tests::shift_alt;
+        use crate::domain::keys::tests::shift_alt_ctrl;
+        use crate::domain::keys::tests::shift_ctrl;
 
         #[test]
         fn home_with_shift() {
@@ -699,7 +670,13 @@ mod tests {
     }
 
     mod function_modifiers {
-        use super::*;
+        use crate::domain::keys::ShellKey;
+        use crate::domain::keys::tests::alt;
+        use crate::domain::keys::tests::ctrl;
+        use crate::domain::keys::tests::encoded;
+        use crate::domain::keys::tests::shift;
+        use crate::domain::keys::tests::shift_alt_ctrl;
+        use crate::domain::keys::tests::shift_ctrl;
 
         #[test]
         fn f1_with_shift_uses_csi() {
@@ -729,6 +706,10 @@ mod tests {
 
     mod tab_modifiers {
         use super::*;
+        use crate::domain::keys::ShellKey;
+        use crate::domain::keys::tests::alt;
+        use crate::domain::keys::tests::ctrl;
+        use crate::domain::keys::tests::shift_alt;
 
         #[test]
         fn tab_with_shift_is_back_tab() {
@@ -758,6 +739,11 @@ mod tests {
 
     mod modifier_rejection {
         use super::*;
+        use crate::domain::keys::ShellKey;
+        use crate::domain::keys::tests::alt;
+        use crate::domain::keys::tests::ctrl;
+        use crate::domain::keys::tests::shift;
+        use crate::domain::keys::tests::shift_alt_ctrl;
 
         #[test]
         fn ctrl_a_rejects_any_modifier() {
@@ -831,7 +817,7 @@ mod tests {
     }
 
     mod serde_round_trip {
-        use super::*;
+        use crate::domain::keys::ShellKey;
 
         #[test]
         fn snake_case_deserialize_ctrl_c() {
@@ -881,7 +867,7 @@ mod tests {
     }
 
     mod label_helper {
-        use super::*;
+        use crate::domain::keys::ShellKey;
 
         #[test]
         fn ctrl_labels() {

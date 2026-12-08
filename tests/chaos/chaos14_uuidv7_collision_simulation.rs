@@ -10,11 +10,19 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use ssh_mcp::adapters::subscription::subscriber_lane::SubscriberLaneAdapter;
-use ssh_mcp::domain::ids::{CommandId, ForwardId, SessionId, ShellId, TransferId};
-use ssh_mcp::domain::subscription::{FilterRule, LagPolicy, SubscriptionLifetime};
+use ssh_mcp::domain::command_id::CommandId;
+use ssh_mcp::domain::filter_rule::FilterRule;
+use ssh_mcp::domain::forward_id::ForwardId;
+use ssh_mcp::domain::ids::SessionId;
+use ssh_mcp::domain::lag_policy::LagPolicy;
+use ssh_mcp::domain::shell_id::ShellId;
+use ssh_mcp::domain::subscription_lifetime::SubscriptionLifetime;
+use ssh_mcp::domain::transfer_id::TransferId;
 use ssh_mcp::ports::id_generator::IdGeneratorPort;
-use ssh_mcp::ports::subscriber_lane::{LanePolicy, SubscriberLaneAsync, SubscriberLanePort};
-use ssh_mcp::ports::subscriber_registry::ResourceKind;
+use ssh_mcp::ports::lane_policy::LanePolicy;
+use ssh_mcp::ports::local_subscriber_lane_async::SubscriberLaneAsync;
+use ssh_mcp::ports::resource_kind::ResourceKind;
+use ssh_mcp::ports::subscriber_lane::SubscriberLanePort;
 
 /// Fake generator that returns the SAME id for the first two
 /// `new_session_id` calls (used by the lane adapter to mint `SubId`),

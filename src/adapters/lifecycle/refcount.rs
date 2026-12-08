@@ -34,24 +34,24 @@
 //! - Zero `Mutex` — every field is either an `Atomic*`, an
 //!   `ArcSwap`, or an `Arc<Notify>`.
 
+use crate::adapters::lifecycle::cascade::CascadeCoordinator;
+use crate::domain::error::DomainError;
+use crate::domain::ids::SessionId;
+use crate::domain::lifecycle::LifecycleState;
+use crate::domain::lifecycle_policy::LifecyclePolicy;
+use crate::domain::lifecycle_snapshot::LifecycleSnapshot;
+use crate::ports::clock::ClockPort;
+use crate::ports::lifecycle_policy::{LifecyclePolicyAsync, LifecyclePolicyPort};
+use crate::ports::resource_kind::ResourceKind;
+use arc_swap::ArcSwap;
+use dashmap::DashMap;
 use std::fmt;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU8, AtomicU64, AtomicUsize, Ordering};
 use std::time::Duration;
-
-use arc_swap::ArcSwap;
-use dashmap::DashMap;
 use tokio::sync::Notify;
 use tokio::time;
 use tracing::trace;
-
-use crate::adapters::lifecycle::cascade::CascadeCoordinator;
-use crate::domain::error::DomainError;
-use crate::domain::ids::SessionId;
-use crate::domain::lifecycle::{LifecyclePolicy, LifecycleSnapshot, LifecycleState};
-use crate::ports::clock::ClockPort;
-use crate::ports::lifecycle_policy::{LifecyclePolicyAsync, LifecyclePolicyPort};
-use crate::ports::subscriber_registry::ResourceKind;
 
 /// Composite key used by the lifecycle store.
 type ResourceKey = (ResourceKind, String);
@@ -778,18 +778,20 @@ fn commit_close(
 
 #[cfg(test)]
 mod tests {
-    use std::sync::Arc;
-    use std::sync::atomic::Ordering;
-    use std::time::Duration;
-
     use crate::adapters::clock::fake::FakeClock;
     use crate::adapters::lifecycle::cascade::CascadeCoordinator;
     use crate::adapters::lifecycle::refcount::RefcountedLifecycleAdapter;
     use crate::domain::error::DomainError;
     use crate::domain::ids::SessionId;
-    use crate::domain::lifecycle::{LifecyclePolicy, LifecycleState};
-    use crate::ports::lifecycle_policy::{LifecyclePolicyAsync, LifecyclePolicyPort};
-    use crate::ports::subscriber_registry::ResourceKind;
+    use crate::domain::lifecycle::LifecycleState;
+    use crate::domain::lifecycle_policy::LifecyclePolicy;
+    use crate::ports::lifecycle_policy::LifecyclePolicyAsync;
+    use crate::ports::lifecycle_policy::LifecyclePolicyPort;
+    use crate::ports::resource_kind::ResourceKind;
+    use std::sync::Arc;
+    use std::sync::atomic::AtomicUsize;
+    use std::sync::atomic::Ordering;
+    use std::time::Duration;
 
     fn build() -> (
         Arc<RefcountedLifecycleAdapter<FakeClock>>,
@@ -844,7 +846,6 @@ mod tests {
         // `promote_to_observed` and the `fetch_add`, the compensate must
         // undo the increment and report ResourceGone rather than leaving a
         // phantom subscriber counted on a dead resource.
-        use std::sync::atomic::Ordering;
 
         let (a, _c, _) = build();
         a.track_resource(
@@ -1556,7 +1557,6 @@ mod tests {
         // BUG #2: cascade_session=false (the default) must keep the
         // resource out of the session's active-ref accounting so a close
         // never triggers the auto-disconnect hook.
-        use std::sync::atomic::{AtomicUsize, Ordering};
         let (a, _c, cascade) = build();
         let calls = Arc::new(AtomicUsize::new(0));
         let captured = Arc::clone(&calls);
@@ -1579,7 +1579,6 @@ mod tests {
     fn cascade_policy_close_fires_disconnect_once() {
         // Complement: cascade_session=true inc's the session and its close
         // drives the auto-disconnect hook exactly once.
-        use std::sync::atomic::{AtomicUsize, Ordering};
         let (a, _c, cascade) = build();
         let calls = Arc::new(AtomicUsize::new(0));
         let captured = Arc::clone(&calls);

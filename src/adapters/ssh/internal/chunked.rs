@@ -35,10 +35,9 @@
 //! The type is a plain value: one writer owns it and publishes snapshots
 //! through an `ArcSwap`. No `Mutex` or `RwLock` is involved.
 
+use bytes::{Bytes, BytesMut};
 use std::mem;
 use std::sync::Arc;
-
-use bytes::{Bytes, BytesMut};
 
 /// Size at which the active tail freezes into a block.
 pub const CHUNK_BLOCK_TARGET: usize = 32 * 1024;

@@ -22,12 +22,11 @@
 //!   reference-counted `Peer<RoleServer>` plus a small enum tag; no
 //!   `Mutex` on the hot path.
 
-use std::time::{Duration, Instant};
-
 use rmcp::Peer;
 use rmcp::RoleServer;
 use rmcp::model::{ProgressNotificationParam, ProgressToken};
 use rmcp::service::RequestContext;
+use std::time::{Duration, Instant};
 
 /// Bounded best-effort progress notifier.
 ///

@@ -7,9 +7,8 @@
 //! through every import. Phase 5+ adds related newtypes (`AgentSha256`,
 //! `RsyncFileIdx`); they will live alongside this one.
 
-use std::fmt;
-
 use serde::{Deserialize, Serialize};
+use std::fmt;
 
 /// Identifier for an rsync sync session aggregate. Wraps a `String` so
 /// the wire format stays human-readable (the host mints a `UUIDv7`

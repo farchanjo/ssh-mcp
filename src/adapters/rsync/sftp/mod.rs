@@ -29,6 +29,35 @@
 //! `RsyncProtocolError` "being implemented" stub so the public MCP
 //! surface stays honest until the russh-sftp adapter is wired.
 
+use crate::adapters::rsync::sftp::bwlimit::TokenBucket;
+use crate::adapters::rsync::sftp::comparator::SyncAction;
+use crate::adapters::rsync::sftp::comparator::{CompareOpts, Direction, compare_trees};
+use crate::adapters::rsync::sftp::walker::{RsyncEntry, SftpWalker};
+use crate::adapters::rsync::types::SkipReason;
+use crate::adapters::rsync::types::{
+    FileKind, PreserveFlags, RsyncProgressEvent, RsyncTransportKind,
+};
+use crate::domain::error::DomainError;
+use crate::domain::ids::SessionId;
+use crate::domain::rsync_ids::RsyncId;
+use crate::domain::rsync_stats::RsyncStats;
+use crate::ports::remote_dir_entry::RemoteDirEntry;
+use crate::ports::remote_metadata::RemoteMetadata;
+use crate::ports::rsync_sftp_fs::RsyncSftpFsPort;
+use crate::ports::rsync_start_outcome::RsyncStartOutcome;
+use crate::ports::rsync_start_request::RsyncStartRequest;
+use crate::ports::rsync_transport::RsyncTransportPort;
+use bytes::Bytes;
+use dashmap::DashMap;
+use globset::GlobSet;
+use std::fmt;
+use std::sync::Arc;
+use tokio::sync::Mutex as AsyncMutex;
+use tokio::sync::mpsc;
+use tokio::sync::mpsc::{Receiver, Sender};
+use tokio::task::JoinHandle;
+use tokio_util::sync::CancellationToken;
+
 #[cfg(any(test, feature = "test-fixtures"))]
 pub mod fake;
 
@@ -36,30 +65,6 @@ pub mod bwlimit;
 pub mod comparator;
 pub mod probe;
 pub mod walker;
-
-use std::fmt;
-use std::sync::Arc;
-
-use bytes::Bytes;
-use dashmap::DashMap;
-use globset::GlobSet;
-use tokio::sync::Mutex as AsyncMutex;
-use tokio::sync::mpsc::{self, Receiver, Sender};
-use tokio::task::JoinHandle;
-use tokio_util::sync::CancellationToken;
-
-use crate::adapters::rsync::sftp::bwlimit::TokenBucket;
-use crate::adapters::rsync::sftp::comparator::{CompareOpts, Direction, SyncAction, compare_trees};
-use crate::adapters::rsync::sftp::walker::{RsyncEntry, SftpWalker};
-use crate::adapters::rsync::types::{
-    FileKind, PreserveFlags, RsyncProgressEvent, RsyncTransportKind, SkipReason,
-};
-use crate::domain::error::DomainError;
-use crate::domain::ids::SessionId;
-use crate::domain::rsync::RsyncStats;
-use crate::domain::rsync_ids::RsyncId;
-use crate::ports::rsync_sftp_fs::{RemoteDirEntry, RemoteMetadata, RsyncSftpFsPort};
-use crate::ports::rsync_transport::{RsyncStartOutcome, RsyncStartRequest, RsyncTransportPort};
 
 const STUB_DETAIL: &str = "SFTP transport is being implemented; install rsync >= 3.2.0 on the remote and pass transport=Wire, or wait for the next slice";
 
@@ -146,7 +151,7 @@ struct LaneState {
 ///
 /// Generic over the `F: RsyncSftpFsPort` so the production wiring
 /// injects a russh-sftp adapter while tests inject
-/// [`fake::FakeRsyncSftpFs`]. When the adapter is built via
+/// [`crate::adapters::rsync::sftp::fake::FakeRsyncSftpFs`]. When the adapter is built via
 /// [`Self::without_fs`] every transport method falls back to the
 /// honest "being implemented" stub.
 pub struct SftpRsyncTransport<F = NoopFs>
@@ -1259,16 +1264,24 @@ mod tests {
     use super::{
         DEFAULT_LANE_CAPACITY, NoopFs, PatternList, STUB_DETAIL, SftpRsyncOpts, SftpRsyncTransport,
     };
-    use crate::adapters::rsync::sftp::comparator::Direction;
+    use super::{SftpExecutor, SyncAction};
+    use crate::adapters::rsync::sftp::Direction;
     use crate::adapters::rsync::sftp::fake::FakeRsyncSftpFs;
-    use crate::adapters::rsync::types::{PreserveFlags, RsyncProgressEvent, RsyncTransportKind};
+    use crate::adapters::rsync::types::PreserveFlags;
+    use crate::adapters::rsync::types::RsyncProgressEvent;
+    use crate::adapters::rsync::types::RsyncTransportKind;
+    use crate::adapters::rsync::types::SkipReason;
     use crate::domain::error::DomainError;
     use crate::domain::ids::SessionId;
     use crate::domain::rsync_ids::RsyncId;
-    use crate::ports::rsync_transport::{RsyncDirection, RsyncStartRequest, RsyncTransportPort};
+    use crate::ports::rsync_direction::RsyncDirection;
+    use crate::ports::rsync_start_request::RsyncStartRequest;
+    use crate::ports::rsync_transport::RsyncTransportPort;
     use std::sync::Arc;
     use std::time::Duration;
+    use tokio::sync::mpsc;
     use tokio::time::timeout;
+    use tokio_util::sync::CancellationToken;
 
     fn start_request() -> RsyncStartRequest {
         RsyncStartRequest {
@@ -1390,11 +1403,6 @@ mod tests {
         assert!(fs.get_file("/dst/a.txt").is_none());
         t.close(&outcome.rsync_id).await.expect("close");
     }
-
-    use super::{SftpExecutor, SyncAction};
-    use crate::adapters::rsync::types::SkipReason;
-    use tokio::sync::mpsc;
-    use tokio_util::sync::CancellationToken;
 
     fn s() -> SessionId {
         SessionId::new("sess-x".to_string())

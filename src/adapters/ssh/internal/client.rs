@@ -40,23 +40,21 @@
 //!
 //! Authentication failures are never retried to avoid account lockouts.
 
+use crate::adapters::config::internal::MAX_RETRY_DELAY;
+use crate::adapters::ssh::internal::auth::chain::AuthChain;
+use crate::adapters::ssh::internal::auth::traits::AuthStrategy;
+use crate::adapters::ssh::internal::error::is_retryable_error;
+use crate::adapters::ssh::internal::session::SshClientHandler;
+use backon::{ExponentialBuilder, Retryable};
+use russh::{Preferred, client, compression};
 use std::borrow::Cow;
 use std::env;
 use std::path::Path;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::time::Duration;
-
-use backon::{ExponentialBuilder, Retryable};
-use russh::{Preferred, client, compression};
 use tokio::time;
 use tracing::{error, info, warn};
-
-use crate::adapters::config::internal::MAX_RETRY_DELAY;
-use crate::adapters::ssh::internal::auth::chain::AuthChain;
-use crate::adapters::ssh::internal::auth::traits::AuthStrategy;
-use crate::adapters::ssh::internal::error::is_retryable_error;
-use crate::adapters::ssh::internal::session::SshClientHandler;
 
 /// Build russh client configuration with the specified settings.
 ///
@@ -413,10 +411,9 @@ fn build_auth_chain(password: Option<&str>, key_path: Option<&str>) -> AuthChain
 
 #[cfg(test)]
 mod tests {
-    use super::*;
 
     mod address_parsing {
-        use super::*;
+        use crate::adapters::ssh::internal::client::parse_address;
 
         #[test]
         fn test_host_with_port() {
@@ -521,7 +518,8 @@ mod tests {
     }
 
     mod client_config {
-        use super::*;
+        use crate::adapters::ssh::internal::client::build_client_config;
+        use std::time::Duration;
 
         #[test]
         fn test_builds_config_with_inactivity_timeout() {
@@ -583,7 +581,8 @@ mod tests {
     }
 
     mod retry_delay_constant {
-        use super::*;
+        use crate::adapters::ssh::internal::client::MAX_RETRY_DELAY;
+        use std::time::Duration;
 
         #[test]
         fn test_max_retry_delay_value() {
@@ -605,7 +604,7 @@ mod tests {
     }
 
     mod default_key_discovery {
-        use super::*;
+        use crate::adapters::ssh::internal::client::DEFAULT_KEY_NAMES;
 
         #[test]
         fn test_default_key_names_order() {
@@ -638,7 +637,7 @@ mod tests {
     }
 
     mod auth_chain_building {
-        use super::*;
+        use crate::adapters::ssh::internal::client::build_auth_chain;
 
         #[test]
         fn test_with_explicit_key_skips_discovery() {

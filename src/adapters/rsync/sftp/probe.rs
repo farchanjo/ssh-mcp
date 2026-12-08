@@ -5,7 +5,7 @@
 //! `symlink`, or POSIX rename. The Wire transport surfaces these as
 //! protocol errors, but the SFTP transport needs to know upfront so it
 //! can either route the affected operation through the Wire path or
-//! return a stable [`DomainError::SftpFeatureMissing`] before the
+//! return a stable [`crate::domain::error::DomainError::SftpFeatureMissing`] before the
 //! recursive walk burns any RTT.
 //!
 //! The probe runs three tiny round-trips against a freshly-created
@@ -20,7 +20,8 @@
 //! sync fails — it can only ever route the sync.
 
 use crate::domain::ids::SessionId;
-use crate::ports::rsync_sftp_fs::{RemoteMetadata, RsyncSftpFsPort};
+use crate::ports::remote_metadata::RemoteMetadata;
+use crate::ports::rsync_sftp_fs::RsyncSftpFsPort;
 
 /// Snapshot of SFTP server capabilities the rsync transport cares
 /// about.

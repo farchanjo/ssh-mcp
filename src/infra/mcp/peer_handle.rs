@@ -12,7 +12,7 @@
 //!
 //! The wrapper performs three side-effects:
 //!
-//! 1. Mints a fresh [`crate::domain::ids::PeerId`] (`UUIDv4`) at
+//! 1. Mints a fresh [`crate::domain::peer_id::PeerId`] (`UUIDv4`) at
 //!    construction.
 //! 2. Registers the live [`rmcp::Peer<rmcp::RoleServer>`] in the
 //!    composition-root [`PeerTable`] so the
@@ -33,9 +33,8 @@
 //! `crate::adapters::...` form and the `crate::infra::mcp::peer_handle`
 //! form without losing trait bounds.
 
-use std::sync::Arc;
-
 use crate::adapters::notifier::rmcp_peer;
+use std::sync::Arc;
 
 /// Alias for the shared peer-id -> rmcp peer lookup table.
 pub type PeerTable = rmcp_peer::PeerTable;

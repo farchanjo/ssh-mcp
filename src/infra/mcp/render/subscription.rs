@@ -11,19 +11,20 @@
 //! Hygiene-tail block on long-running tools (`Cleanup:` / `Cost:` /
 //! `Idempotency:` / `Hygiene:`) — see ADR 0005.
 
-use serde_json::{Value, json};
-
-use crate::application::subscription_admin::filter::SetFilterOutcome;
-use crate::application::subscription_admin::query::{
-    DaemonStatsOutcome, ListSubsOutcome, SubStatsOutcome, summary_kind_str,
-};
-use crate::application::subscription_admin::replay::ReplayOutcome;
-use crate::application::subscription_admin::subscribe::SubscribeOutcome;
-use crate::application::subscription_admin::toggle::SubToggleOutcome;
-use crate::application::subscription_admin::unsubscribe::UnsubscribeOutcome;
-use crate::domain::subscription::{FilterRule, SubscriptionLifetime};
+use crate::application::subscription_admin::daemon_stats_outcome::DaemonStatsOutcome;
+use crate::application::subscription_admin::list_subs_outcome::ListSubsOutcome;
+use crate::application::subscription_admin::query::summary_kind_str;
+use crate::application::subscription_admin::replay_outcome::ReplayOutcome;
+use crate::application::subscription_admin::set_filter_outcome::SetFilterOutcome;
+use crate::application::subscription_admin::sub_stats_outcome::SubStatsOutcome;
+use crate::application::subscription_admin::sub_toggle_outcome::SubToggleOutcome;
+use crate::application::subscription_admin::subscribe_outcome::SubscribeOutcome;
+use crate::application::subscription_admin::unsubscribe_outcome::UnsubscribeOutcome;
+use crate::domain::filter_rule::FilterRule;
+use crate::domain::subscription_lifetime::SubscriptionLifetime;
 use crate::infra::mcp::helpers::output::sanitize_value;
-use crate::ports::subscriber_lane::SubSummary;
+use crate::ports::sub_summary::SubSummary;
+use serde_json::{Value, json};
 
 /// Strength tag baked into the Phase 3 HINT lines.
 ///
@@ -534,19 +535,21 @@ mod tests {
         resume_structured, sub_stats_render, sub_stats_structured, subscribe_render,
         subscribe_structured, unsubscribe_render, unsubscribe_structured,
     };
-    use crate::application::subscription_admin::filter::SetFilterOutcome;
-    use crate::application::subscription_admin::query::{
-        DaemonStatsOutcome, ListSubsOutcome, SubStatsOutcome,
-    };
-    use crate::application::subscription_admin::replay::ReplayOutcome;
-    use crate::application::subscription_admin::subscribe::SubscribeOutcome;
-    use crate::application::subscription_admin::toggle::SubToggleOutcome;
-    use crate::application::subscription_admin::unsubscribe::UnsubscribeOutcome;
-    use crate::domain::subscription::{
-        FilterRule, LagPolicy, SubId, SubscriberStats, SubscriptionLifetime,
-    };
-    use crate::ports::subscriber_lane::SubSummary;
-    use crate::ports::subscriber_registry::ResourceKind;
+    use crate::domain::lag_policy::LagPolicy;
+    use crate::domain::subscriber_stats::SubscriberStats;
+    use crate::domain::subscription::SubId;
+    use crate::infra::mcp::render::subscription::DaemonStatsOutcome;
+    use crate::infra::mcp::render::subscription::FilterRule;
+    use crate::infra::mcp::render::subscription::ListSubsOutcome;
+    use crate::infra::mcp::render::subscription::ReplayOutcome;
+    use crate::infra::mcp::render::subscription::SetFilterOutcome;
+    use crate::infra::mcp::render::subscription::SubStatsOutcome;
+    use crate::infra::mcp::render::subscription::SubToggleOutcome;
+    use crate::infra::mcp::render::subscription::SubscribeOutcome;
+    use crate::infra::mcp::render::subscription::SubscriptionLifetime;
+    use crate::infra::mcp::render::subscription::UnsubscribeOutcome;
+    use crate::ports::resource_kind::ResourceKind;
+    use crate::ports::sub_summary::SubSummary;
 
     fn sub_id(s: &str) -> SubId {
         SubId::new(s.to_string())
@@ -838,9 +841,8 @@ mod tests {
             super::filter_label(&FilterRule::Regex("X".to_string())),
             "regex:X"
         );
-        let label = super::filter_label(&FilterRule::Level(
-            crate::domain::subscription::LogLevel::Warn,
-        ));
+        let label =
+            super::filter_label(&FilterRule::Level(crate::domain::log_level::LogLevel::Warn));
         assert!(label.starts_with("level:"));
     }
 
@@ -940,7 +942,7 @@ mod tests {
         inline_events_sent: u64,
         inline_bytes_sent: u64,
     ) -> SubStatsOutcome {
-        let inline = Some(crate::ports::subscriber_lane::InlineLaneCounters {
+        let inline = Some(crate::ports::inline_lane_counters::InlineLaneCounters {
             inline_push,
             inline_events_sent,
             inline_bytes_sent,

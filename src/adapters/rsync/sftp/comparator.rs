@@ -13,10 +13,10 @@
 //! [`crate::domain::error::DomainError::SftpFeatureMissing`] before the
 //! comparator ever runs.
 
-use std::collections::HashMap;
-
 use crate::adapters::rsync::sftp::walker::RsyncEntry;
-use crate::adapters::rsync::types::{FileKind, PreserveFlags};
+use crate::adapters::rsync::types::FileKind;
+use crate::adapters::rsync::types::PreserveFlags;
+use std::collections::HashMap;
 
 /// Direction of the sync.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -276,8 +276,17 @@ fn symlink_actions(src: &RsyncEntry, dst: Option<&RsyncEntry>) -> Vec<SyncAction
 #[cfg(test)]
 mod tests {
     use super::{CompareOpts, Direction, SyncAction, compare_trees};
-    use crate::adapters::rsync::sftp::walker::RsyncEntry;
-    use crate::adapters::rsync::types::{FileKind, PreserveFlags};
+    use crate::adapters::rsync::sftp::RsyncEntry;
+    use crate::adapters::rsync::sftp::SftpExecutor;
+    use crate::adapters::rsync::sftp::SftpWalker;
+    use crate::adapters::rsync::sftp::fake::FakeRsyncSftpFs;
+    use crate::adapters::rsync::sftp::walker::build_globset;
+    use crate::adapters::rsync::types::FileKind;
+    use crate::adapters::rsync::types::PreserveFlags;
+    use crate::domain::ids::SessionId;
+    use std::sync::Arc;
+    use tokio::sync::mpsc;
+    use tokio_util::sync::CancellationToken;
 
     fn entry_file(rel: &str, size: u64, mtime: i64) -> RsyncEntry {
         RsyncEntry {
@@ -456,13 +465,6 @@ mod tests {
         // run them through the executor. Before the deepest-first sort
         // this failed with `files_failed > 0` and a stray "sub" dir left
         // behind because the walker lists parents before children.
-        use crate::adapters::rsync::sftp::SftpExecutor;
-        use crate::adapters::rsync::sftp::fake::FakeRsyncSftpFs;
-        use crate::adapters::rsync::sftp::walker::{SftpWalker, build_globset};
-        use crate::domain::ids::SessionId;
-        use std::sync::Arc;
-        use tokio::sync::mpsc;
-        use tokio_util::sync::CancellationToken;
 
         let fs = FakeRsyncSftpFs::new();
         fs.put_dir("/dst", 0o755);

@@ -36,15 +36,17 @@ use ssh_mcp::adapters::repo::dashmap::session::DashMapSessionRepo;
 use ssh_mcp::adapters::rsync::fake::transport::{FakeRsyncTransport, FakeRsyncTransportCall};
 use ssh_mcp::adapters::rsync::sftp::fake::FakeRsyncSftpFs;
 use ssh_mcp::adapters::ssh::fake::FakeSshClient;
-use ssh_mcp::application::rsync_sync::{
-    RsyncStartedOutcome, RsyncSyncDeps, RsyncSyncRequest, RsyncSyncUseCase, RsyncTransportPicked,
-    RsyncTransportSelection,
-};
+use ssh_mcp::application::rsync_started_outcome::RsyncStartedOutcome;
+use ssh_mcp::application::rsync_sync::RsyncSyncUseCase;
+use ssh_mcp::application::rsync_sync_deps::RsyncSyncDeps;
+use ssh_mcp::application::rsync_sync_request::RsyncSyncRequest;
+use ssh_mcp::application::rsync_transport_picked::RsyncTransportPicked;
+use ssh_mcp::application::rsync_transport_selection::RsyncTransportSelection;
+use ssh_mcp::domain::address::Address;
 use ssh_mcp::domain::error::DomainError;
-use ssh_mcp::domain::identity::Address;
 use ssh_mcp::domain::ids::SessionId;
-use ssh_mcp::domain::rsync::RsyncStatus;
 use ssh_mcp::domain::rsync_ids::RsyncId;
+use ssh_mcp::domain::rsync_status::RsyncStatus;
 use ssh_mcp::domain::session::SessionEntity;
 use ssh_mcp::ports::session_repo::SessionRepository;
 

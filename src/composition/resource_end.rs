@@ -8,7 +8,7 @@
 
 use crate::adapters::subscription::legacy::{ResourceKind as LegacyKind, SUBSCRIPTION_REGISTRY};
 use crate::ports::resource_end::ResourceEndSink;
-use crate::ports::subscriber_registry::ResourceKind;
+use crate::ports::resource_kind::ResourceKind;
 
 /// Map the port resource kind onto the legacy enum.
 const fn legacy_kind(kind: ResourceKind) -> LegacyKind {

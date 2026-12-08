@@ -30,17 +30,16 @@
 //!   (entity-embedded vs index-tracked) and stick with it.
 //! - No `await` is performed while a `DashMap` shard guard is alive.
 
-use std::collections::HashSet;
-use std::sync::Arc;
-
+use crate::domain::agent_id::AgentId;
+use crate::domain::error::DomainError;
+use crate::domain::ids::SessionId;
+use crate::domain::session::SessionEntity;
+use crate::ports::session_repo::SessionRepository;
 use chrono::{DateTime, Utc};
 use dashmap::DashMap;
 use dashmap::mapref::entry::Entry;
-
-use crate::domain::error::DomainError;
-use crate::domain::ids::{AgentId, SessionId};
-use crate::domain::session::SessionEntity;
-use crate::ports::session_repo::SessionRepository;
+use std::collections::HashSet;
+use std::sync::Arc;
 
 /// In-process [`SessionRepository`] backed by [`DashMap`].
 #[derive(Debug, Default, Clone)]
@@ -156,16 +155,16 @@ impl SessionRepository for DashMapSessionRepo {
 
 #[cfg(test)]
 mod tests {
-    use std::time::Duration;
-
-    use chrono::{TimeZone, Utc};
-
     use super::DashMapSessionRepo;
+    use crate::domain::address::Address;
+    use crate::domain::agent_id::AgentId;
     use crate::domain::error::DomainError;
-    use crate::domain::identity::Address;
-    use crate::domain::ids::{AgentId, SessionId};
+    use crate::domain::ids::SessionId;
     use crate::domain::session::SessionEntity;
     use crate::ports::session_repo::SessionRepository;
+    use chrono::TimeZone;
+    use chrono::Utc;
+    use std::time::Duration;
 
     fn entity(id: &str, username: &str, host: &str, port: u16) -> SessionEntity {
         SessionEntity {

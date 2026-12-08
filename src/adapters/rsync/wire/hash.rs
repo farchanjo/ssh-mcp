@@ -46,10 +46,10 @@
 //! digest context exclusively; the sender state machine threads it
 //! through `&mut FileHasher`. No `Mutex`, no shared counter.
 
-use md4::{Digest as Md4Digest, Md4};
-use md5::{Digest as Md5Digest, Md5};
-
 use crate::adapters::rsync::wire::session::VARINT_FLIST_MIN_PROTOCOL;
+use md4::Digest as Md4Digest;
+use md4::Md4;
+use md5::{Digest as Md5Digest, Md5};
 
 /// Tridgell-style 32-bit rolling hash. Direct port of openrsync's
 /// `hash.c::hash_fast` (lines 32..60).
@@ -326,6 +326,9 @@ impl FileHasher {
 )]
 mod tests {
     use super::{FileHasher, hash_fast, hash_slow_into};
+    use md4::Md4;
+    use md5::Digest as Md5Digest;
+    use md5::Md5;
 
     #[test]
     fn hash_fast_empty_buffer_is_zero() {
@@ -419,7 +422,6 @@ mod tests {
         // Verify the seed is absorbed in little-endian order — for
         // seed = 0x0001_0203, the four trailing bytes are 03 02 01 00.
         // Compute the same digest via the streaming API to confirm.
-        use md4::{Digest, Md4};
         let mut native = [0_u8; 16];
         hash_slow_into(b"x", 0x0001_0203_i32, &mut native);
 
@@ -438,7 +440,6 @@ mod tests {
         let digest = h.finish();
 
         // Compare against a direct MD4 of (seed_le || "hello world").
-        use md4::{Digest, Md4};
         let mut want = Md4::new();
         want.update(42_i32.to_le_bytes());
         want.update(b"hello world");
@@ -450,7 +451,6 @@ mod tests {
         let mut h = FileHasher::start(0);
         h.update(b"");
         let got = h.finish();
-        use md4::{Digest, Md4};
         let mut want = Md4::new();
         want.update([0_u8; 4]); // seed = 0 LE
         let want_d = want.finalize();
@@ -466,7 +466,6 @@ mod tests {
         h.update(b"hello world");
         let got = h.finish();
 
-        use md5::{Digest as Md5Digest, Md5};
         let mut want = Md5::new();
         Md5Digest::update(&mut want, b"hello world");
         let want_d = want.finalize();
@@ -483,7 +482,6 @@ mod tests {
         h.update(b"payload");
         let got = h.finish();
 
-        use md4::{Digest, Md4};
         let mut want = Md4::new();
         want.update(seed.to_le_bytes());
         want.update(b"payload");
@@ -594,7 +592,6 @@ mod tests {
         let mut h = FileHasher::for_protocol(0_i32, 30);
         h.update(b"x");
         let got = h.finish();
-        use md5::{Digest as Md5Digest, Md5};
         let mut want = Md5::new();
         Md5Digest::update(&mut want, b"x");
         assert_eq!(&got[..], want.finalize().as_slice());

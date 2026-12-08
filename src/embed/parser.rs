@@ -12,17 +12,18 @@
 //! correlation `id` field which the dispatcher echoes on the matching
 //! [`crate::embed::formatter::Event`] (`ack`, `err`, `started`, ...).
 
+use crate::domain::command_id::CommandId;
+use crate::domain::ids::SessionId;
+use crate::domain::lag_policy::LagPolicy;
+use crate::domain::shell_id::ShellId;
+use crate::domain::subscription::SubId;
 use schemars::JsonSchema;
+use serde::Deserialize;
 use std::io;
 use std::io::ErrorKind;
 use std::str;
-
-use serde::Deserialize;
 use thiserror::Error;
 use tokio::io::{AsyncBufRead, AsyncBufReadExt as _};
-
-use crate::domain::ids::{CommandId, SessionId, ShellId};
-use crate::domain::subscription::{LagPolicy, SubId};
 
 /// Default cap on a single NDJSON line (1 MB) — mirrors the
 /// `SSH_NDJSON_LINE_MAX` env var documented in ADR 0008.
@@ -465,11 +466,13 @@ where
     reason = "test-only assertions are deliberately direct"
 )]
 mod tests {
-    use std::io::Cursor;
-
-    use tokio::io::BufReader;
-
+    use super::ParseError;
     use super::*;
+    use crate::embed::parser::NdjsonReader;
+    use crate::embed::parser::Op;
+    use crate::embed::parser::ParseOutcome;
+    use std::io::Cursor;
+    use tokio::io::BufReader;
 
     fn reader(payload: &str) -> NdjsonReader<BufReader<Cursor<Vec<u8>>>> {
         NdjsonReader::new(BufReader::new(Cursor::new(payload.as_bytes().to_vec())))

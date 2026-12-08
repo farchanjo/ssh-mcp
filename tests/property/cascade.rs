@@ -8,7 +8,7 @@
 use proptest::prelude::*;
 use ssh_mcp::adapters::lifecycle::cascade::CascadeCoordinator;
 use ssh_mcp::domain::ids::SessionId;
-use ssh_mcp::ports::subscriber_registry::ResourceKind;
+use ssh_mcp::ports::resource_kind::ResourceKind;
 
 proptest! {
     #![proptest_config(ProptestConfig::with_cases(48))]

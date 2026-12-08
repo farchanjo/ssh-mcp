@@ -11,12 +11,10 @@
 #![deny(warnings)]
 #![deny(clippy::unwrap_used)]
 
+use ssh_mcp::embed::cli::{Cli, CliParseError, HELP_TEXT, run_subcommand};
 use std::error::Error;
 use std::io::{Write as _, stderr, stdout};
-
 use tokio::runtime::Builder;
-
-use ssh_mcp::embed::cli::{Cli, CliParseError, HELP_TEXT, run_subcommand};
 
 fn main() -> Result<(), Box<dyn Error + Send + Sync>> {
     let cli = match Cli::parse_env() {

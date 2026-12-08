@@ -11,21 +11,21 @@
 //! (commands, transfers) emit additional events later through the
 //! notification bridge in [`crate::embed::event_mux`].
 
-use std::sync::Arc;
-
+use crate::domain::command_id::CommandId;
+use crate::domain::ids::SessionId;
+use crate::domain::shell_id::ShellId;
+use crate::domain::subscription::SubId;
+use crate::domain::transfer_id::TransferId;
+use crate::embed::event_mux::EventTx;
+use crate::embed::formatter::Event;
+use crate::embed::parser::Op;
 use rmcp::model::{
     CallToolRequestParams, CallToolResult, ClientRequest, ReadResourceRequestParams, Request,
     ServerResult, SubscribeRequestParams, UnsubscribeRequestParams,
 };
 use rmcp::service::{RoleClient, RunningService, Service};
 use serde_json::{Map, Value};
-
-use crate::domain::ids::{CommandId, SessionId, ShellId, TransferId};
-use crate::domain::subscription::SubId;
-
-use crate::embed::event_mux::EventTx;
-use crate::embed::formatter::Event;
-use crate::embed::parser::Op;
+use std::sync::Arc;
 
 /// Standalone helper that returns the canonical MCP tool name for a
 /// given op. Centralised so the integration tests can assert on the
@@ -705,8 +705,6 @@ pub enum DispatchError {
 )]
 mod tests {
     use super::*;
-    use crate::domain::ids::{CommandId, SessionId, ShellId};
-    use crate::domain::subscription::SubId;
     use rmcp::model::{CustomResult, ServerResult};
     use serde_json::json;
 

@@ -14,7 +14,7 @@
 //! `_meta` envelope on the JSON-RPC params. v4.7 reads
 //! `_meta.idempotency_key` (a non-empty string up to 256 bytes); when
 //! present, the inbound layer wraps the per-tool execution with
-//! [`with_idempotency`] (see [`super::tool_router`]). When absent every
+//! [`crate::infra::mcp::tool_router::with_idempotency`] (see [`super::tool_router`]). When absent every
 //! call hits the use case path — the legacy behaviour stays
 //! byte-compatible.
 //!
@@ -49,10 +49,7 @@
 //! never sent on the wire — so the lack of cryptographic strength is
 //! fine; we only need collision-resistance within a 5-minute TTL window.
 
-use std::env;
-use std::sync::Arc;
-use std::time::{Duration, Instant};
-
+use crate::infra::mcp::helpers::structured::ok_text_structured;
 use dashmap::DashMap;
 use dashmap::mapref::entry::Entry;
 use rmcp::RoleServer;
@@ -60,9 +57,10 @@ use rmcp::model::{CallToolResult, MetaObject};
 use rmcp::service::RequestContext;
 use serde::Serialize;
 use serde_json::Value;
+use std::env;
+use std::sync::Arc;
+use std::time::{Duration, Instant};
 use tokio::sync::Notify;
-
-use crate::infra::mcp::helpers::structured::ok_text_structured;
 
 /// Maximum byte length accepted for an `_meta.idempotency_key`.
 ///
@@ -628,14 +626,20 @@ fn fnv1a_64(bytes: &[u8]) -> u64 {
 
 #[cfg(test)]
 mod tests {
+    use super::ClaimOutcome;
     use super::{
         CachedResponse, DEFAULT_IDEMPOTENCY_MAX_ENTRIES, DEFAULT_IDEMPOTENCY_TTL_SECS,
         IDEMPOTENCY_KEY_MAX_BYTES, IdempotencyCache, KeyOutcome, extract_from_meta, replay,
     };
+    use super::{IdempotencyOutcome, canonicalise, fingerprint_args};
+    use crate::infra::mcp::idempotency::Instant;
     use rmcp::model::MetaObject;
-    use serde_json::{Value, json};
+    use serde::Serialize;
+    use serde_json::Value;
+    use serde_json::json;
+    use std::sync::atomic::AtomicUsize;
+    use std::sync::atomic::Ordering;
     use std::time::Duration;
-    use std::time::Instant;
 
     fn cached_body(text: &str) -> CachedResponse {
         CachedResponse {
@@ -748,7 +752,6 @@ mod tests {
     /// counter advances by 2 across two calls.
     #[test]
     fn idempotency_off_when_key_absent() {
-        use std::sync::atomic::{AtomicUsize, Ordering};
         let cache = IdempotencyCache::new(Duration::from_secs(60), 16);
         let counter = AtomicUsize::new(0);
         for _ in 0..2 {
@@ -765,7 +768,6 @@ mod tests {
     /// and the second call returns the cached body verbatim.
     #[test]
     fn idempotency_on_when_key_present() {
-        use std::sync::atomic::{AtomicUsize, Ordering};
         let cache = IdempotencyCache::new(Duration::from_secs(60), 16);
         let counter = AtomicUsize::new(0);
         let key = "retry-1";
@@ -792,9 +794,6 @@ mod tests {
     }
 
     // ---- args fingerprint + IDEMPOTENCY_KEY_MISMATCH (v5) -------------
-
-    use super::{IdempotencyOutcome, canonicalise, fingerprint_args};
-    use serde::Serialize;
 
     #[derive(Debug, Serialize)]
     struct ProbeArgs<'a> {
@@ -976,8 +975,6 @@ mod tests {
     }
 
     // ---- concurrency: claim / publish / abandon (Bug #23) -------------
-
-    use super::ClaimOutcome;
 
     #[test]
     fn concurrent_claims_collapse_to_single_run() {

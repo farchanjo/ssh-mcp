@@ -8,9 +8,9 @@
 #[cfg(test)]
 mod tests {
     use bytes::Bytes;
-    use ssh_mcp::application::get_command_output::GetCommandOutputResult;
-    use ssh_mcp::domain::command::CommandStatus;
-    use ssh_mcp::domain::ids::CommandId;
+    use ssh_mcp::application::get_command_output_result::GetCommandOutputResult;
+    use ssh_mcp::domain::command_id::CommandId;
+    use ssh_mcp::domain::command_status::CommandStatus;
     use ssh_mcp::infra::mcp::render::execute::{run_render, run_structured};
 
     /// Read ADR 0010 from the checkout under test.

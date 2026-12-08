@@ -20,24 +20,23 @@
 //! dispatcher uses `send().await` because losing an `ack`/`err`
 //! breaks the protocol contract.
 
-use std::sync::Arc;
-use std::time::Duration;
-
+use crate::adapters::config::internal::inline_daemon_relay;
+use crate::embed::duplex_transport::{EMBED_PROTOCOL_VERSION, embed_client_info};
+use crate::embed::formatter::Event;
+use crate::embed::formatter::{NdjsonWriter, PROTOCOL_VERSION};
 use rmcp::handler::client::ClientHandler;
 use rmcp::model::{
     CancelledNotificationParam, ClientCapabilities, ClientConfig, CustomNotification,
     Implementation, ProgressNotificationParam, ResourceUpdatedNotificationParam,
 };
 use rmcp::service::{NotificationContext, RoleClient};
+use std::sync::Arc;
+use std::time::Duration;
 use tokio::io::AsyncWrite;
 use tokio::sync::mpsc;
 use tokio::task::JoinHandle;
 use tokio::time::{MissedTickBehavior, interval as tokio_interval};
 use tokio_util::sync::CancellationToken;
-
-use crate::adapters::config::internal::inline_daemon_relay;
-use crate::embed::duplex_transport::{EMBED_PROTOCOL_VERSION, embed_client_info};
-use crate::embed::formatter::{Event, NdjsonWriter, PROTOCOL_VERSION};
 
 /// Default mpsc capacity for the outbound event mux. Mirrors
 /// `SSH_MUX_BUFFER` and is overridable through the matching env
@@ -437,11 +436,11 @@ pub fn shared_client(tx: EventTx) -> Arc<EmbedClient> {
     Arc::new(EmbedClient::new(tx))
 }
 
-#[cfg(test)]
 #[allow(
     clippy::unwrap_used,
     reason = "test-only assertions are deliberately direct"
 )]
+#[cfg(test)]
 mod tests {
     use super::*;
     use crate::domain::ids::SessionId;
@@ -577,6 +576,13 @@ mod tests {
     mod inline_push_translation {
         use super::*;
         use crate::adapters::config::internal::INLINE_PUSH_DAEMON_RELAY_ENV_VAR;
+        use crate::embed::event_mux::EmbedClient;
+        use crate::embed::event_mux::INLINE_PUSH_BAD_PARAMS_CODE;
+        use crate::embed::event_mux::NOTIFICATIONS_SSH_OUTPUT;
+        use crate::embed::event_mux::inline_push_event;
+        use crate::embed::event_mux::tests::make_pair;
+        use crate::embed::event_mux::translate_inline_push;
+        use rmcp::model::CustomNotification;
         use serde_json::json;
         use std::sync::{LazyLock, Mutex as StdMutex};
 
@@ -715,9 +721,8 @@ mod tests {
 
         #[test]
         fn default_client_reports_the_embedded_revision() {
-            use rmcp::handler::client::ClientHandler;
             assert_eq!(
-                EmbedClient::default().get_info().protocol_version,
+                rmcp::Service::get_info(&EmbedClient::default()).protocol_version,
                 EMBED_PROTOCOL_VERSION
             );
         }

@@ -87,8 +87,8 @@ fn sha2_and_md5_move_together_and_the_digest_0_10_chain_is_gone() {
     assert_eq!(LOCK.matches("name = \"md-5\"\n").count(), 1);
     assert_eq!(LOCK.matches("name = \"digest\"\n").count(), 1);
     assert!(locked_version("digest").starts_with("0.11."));
-    let line_500 = WIRE_E2E.lines().nth(499).expect("line 500");
-    assert_eq!(line_500, "    let want_hex: String = hasher");
+    let line_501 = WIRE_E2E.lines().nth(500).expect("line 501");
+    assert_eq!(line_501, "    let want_hex: String = hasher");
 }
 
 #[test]

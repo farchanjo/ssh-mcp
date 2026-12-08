@@ -16,6 +16,8 @@
 //! path (the LLM already paid a round-trip), so we trade compute for
 //! conversational UX.
 
+use std::mem;
+
 /// Levenshtein edit distance between two byte slices.
 ///
 /// Standard dynamic programming table; `O(|a| * |b|)` time and space.
@@ -26,7 +28,6 @@
 /// is faster to compute.
 #[must_use]
 pub fn levenshtein(a: &str, b: &str) -> usize {
-    use std::mem;
     let ab = a.as_bytes();
     let bb = b.as_bytes();
     if ab.is_empty() {

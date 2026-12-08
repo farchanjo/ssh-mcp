@@ -13,7 +13,7 @@
 //! so the lookup and its only consumer share one module.
 //!
 //! Both adapters share the [`rmcp_peer::PeerTable`] so the notifier can
-//! resolve [`crate::domain::ids::PeerId`] -> live rmcp peer in O(1) without
+//! resolve [`crate::domain::peer_id::PeerId`] -> live rmcp peer in O(1) without
 //! requiring [`crate::ports::notifier::PeerHandle`] to extend
 //! [`std::any::Any`].
 //!

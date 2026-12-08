@@ -36,43 +36,18 @@
 //! port returns owned values so no shard-spanning borrows escape, and the SSH
 //! client port consumes / returns owned types only.
 
-use std::cmp::Reverse;
-use std::sync::Arc;
-
+use crate::application::list_sessions_outcome::ListSessionsOutcome;
+use crate::application::list_sessions_request::ListSessionsRequest;
+use crate::domain::agent_id::AgentId;
 use crate::domain::error::DomainError;
-use crate::domain::ids::{AgentId, SessionId};
+use crate::domain::ids::SessionId;
 use crate::domain::session::SessionEntity;
 use crate::ports::clock::ClockPort;
 use crate::ports::config::ConfigPort;
 use crate::ports::session_repo::SessionRepository;
 use crate::ports::ssh_client::SshClientPort;
-
-/// Inbound DTO. Built by the rmcp tool wrapper (etapa H16).
-#[derive(Debug, Clone, Default)]
-pub struct ListSessionsRequest {
-    /// Optional agent id used to narrow the universe to sessions bound to a
-    /// single agent.
-    pub filter_agent_id: Option<AgentId>,
-    /// Optional caller-supplied truncation cap. `None` defers to
-    /// [`ConfigPort::list_items_default`]; values are clamped to
-    /// `1..=ConfigPort::list_items_cap`.
-    pub max_items: Option<usize>,
-}
-
-/// Outbound DTO surfacing every observable result the rmcp tool wrapper must
-/// render.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct ListSessionsOutcome {
-    /// Healthy sessions ordered newest first, truncated to `max_items`.
-    pub healthy: Vec<SessionEntity>,
-    /// Ids of sessions removed during the probe because the SSH layer
-    /// reported them as dead.
-    pub removed_dead: Vec<SessionId>,
-    /// Total healthy count **before** the `max_items` truncation. Allows the
-    /// caller to render a "showing N of M" hint without losing the unbounded
-    /// figure.
-    pub total: usize,
-}
+use std::cmp::Reverse;
+use std::sync::Arc;
 
 /// List-sessions use case generic over every adapter dependency. The
 /// composition root pins concrete adapter types per binary; tests inject
@@ -224,14 +199,17 @@ where
 
 #[cfg(test)]
 mod tests {
-    use super::{ListSessionsOutcome, ListSessionsRequest, ListSessionsUseCase};
+    use super::ListSessionsUseCase;
     use crate::adapters::clock::fake::FakeClock;
     use crate::adapters::config::memory::MapConfig;
     use crate::adapters::repo::dashmap::session::DashMapSessionRepo;
     use crate::adapters::ssh::fake::{FakeSshCall, FakeSshClient};
+    use crate::application::list_sessions_outcome::ListSessionsOutcome;
+    use crate::application::list_sessions_request::ListSessionsRequest;
+    use crate::domain::address::Address;
+    use crate::domain::agent_id::AgentId;
     use crate::domain::error::DomainError;
-    use crate::domain::identity::Address;
-    use crate::domain::ids::{AgentId, SessionId};
+    use crate::domain::ids::SessionId;
     use crate::domain::session::SessionEntity;
     use crate::ports::session_repo::SessionRepository;
     use chrono::{TimeZone, Utc};

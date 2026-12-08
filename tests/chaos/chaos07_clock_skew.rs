@@ -12,9 +12,10 @@ use ssh_mcp::adapters::clock::fake::FakeClock;
 use ssh_mcp::adapters::lifecycle::cascade::CascadeCoordinator;
 use ssh_mcp::adapters::lifecycle::refcount::RefcountedLifecycleAdapter;
 use ssh_mcp::domain::ids::SessionId;
-use ssh_mcp::domain::lifecycle::{LifecyclePolicy, LifecycleState};
+use ssh_mcp::domain::lifecycle::LifecycleState;
+use ssh_mcp::domain::lifecycle_policy::LifecyclePolicy;
 use ssh_mcp::ports::lifecycle_policy::{LifecyclePolicyAsync, LifecyclePolicyPort};
-use ssh_mcp::ports::subscriber_registry::ResourceKind;
+use ssh_mcp::ports::resource_kind::ResourceKind;
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn chaos07_clock_skew_during_grace_does_not_double_close() {

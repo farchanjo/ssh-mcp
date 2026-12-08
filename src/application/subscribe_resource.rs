@@ -1,4 +1,5 @@
 //! Use case: register a peer for `resources/updated` notifications on a
+
 //! ssh-mcp resource URI.
 //!
 //! Translates the legacy v3 `subscribe_impl` into a
@@ -21,39 +22,24 @@
 //!
 //! Every `.await` happens against owned types — no shard guards leak.
 
-use std::sync::Arc;
-
-use crate::application::read_resource::{canonical_uri, parse_uri};
+use crate::application::read_resource::canonical_uri;
+use crate::application::read_resource::parse_uri;
+use crate::application::subscribe_resource_outcome::SubscribeResourceOutcome;
+use crate::application::subscribe_resource_request::SubscribeResourceRequest;
+use crate::domain::command_id::CommandId;
 use crate::domain::error::DomainError;
-use crate::domain::ids::{CommandId, SessionId, ShellId, TransferId};
+use crate::domain::ids::SessionId;
+use crate::domain::shell_id::ShellId;
+use crate::domain::transfer_id::TransferId;
 use crate::ports::command_repo::CommandRepository;
 use crate::ports::lifecycle_policy::LifecyclePolicyPort;
-use crate::ports::notifier::PeerHandle;
+use crate::ports::local_subscriber_registry_async::SubscriberRegistryAsync;
+use crate::ports::resource_kind::ResourceKind;
 use crate::ports::session_repo::SessionRepository;
 use crate::ports::shell_repo::ShellRepository;
-use crate::ports::subscriber_registry::{
-    ResourceKind, SubscribeDisposition, SubscriberRegistryAsync,
-};
+use crate::ports::subscribe_disposition::SubscribeDisposition;
 use crate::ports::transfer_repo::TransferRepository;
-
-/// Inbound DTO. The peer handle is wrapped in [`Arc`] so the registry
-/// can keep its own clone alongside the use-case's.
-#[derive(Debug, Clone)]
-pub struct SubscribeResourceRequest {
-    /// Caller-supplied URI.
-    pub uri: String,
-    /// Live peer handle the registry will use to fan out notifications.
-    pub peer: Arc<dyn PeerHandle>,
-}
-
-/// Outbound DTO surfacing the canonical URI the inbound adapter must
-/// echo back to the client. The subscription is peer-keyed and owns no
-/// lane, so no `SubId` is minted for it.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct SubscribeResourceOutcome {
-    /// Canonical URI (no `?cursor=` — the registry keys against this form).
-    pub uri: String,
-}
+use std::sync::Arc;
 
 /// Subscribe-resource use case.
 ///
@@ -235,7 +221,7 @@ async fn ensure_session<SR: SessionRepository + Send + Sync>(
 
 #[cfg(test)]
 mod tests {
-    use super::{SubscribeResourceRequest, SubscribeResourceUseCase};
+    use super::SubscribeResourceUseCase;
     use crate::adapters::id_generator::uuid::UuidIds;
     use crate::adapters::repo::dashmap::command::DashMapCommandRepo;
     use crate::adapters::repo::dashmap::session::DashMapSessionRepo;
@@ -243,23 +229,31 @@ mod tests {
     use crate::adapters::repo::dashmap::transfer::DashMapTransferRepo;
     use crate::adapters::subscription::memory_registry::MemoryRegistry;
     use crate::adapters::subscription::subscriber_lane::SubscriberLaneAdapter;
+    use crate::application::subscribe_resource_request::SubscribeResourceRequest;
+    use crate::domain::address::Address;
     use crate::domain::command::CommandEntity;
+    use crate::domain::command_id::CommandId;
     use crate::domain::error::DomainError;
-    use crate::domain::identity::Address;
-    use crate::domain::ids::{CommandId, PeerId, SessionId, ShellId, TransferId};
-    use crate::domain::lifecycle::LifecyclePolicy;
+    use crate::domain::ids::SessionId;
+    use crate::domain::lifecycle_policy::LifecyclePolicy;
+    use crate::domain::peer_id::PeerId;
     use crate::domain::session::SessionEntity;
-    use crate::domain::shell::{ShellEntity, ShellTerminal};
-    use crate::domain::transfer::{TransferDirection, TransferEntity};
+    use crate::domain::shell::ShellEntity;
+    use crate::domain::shell_id::ShellId;
+    use crate::domain::shell_terminal::ShellTerminal;
+    use crate::domain::transfer::TransferEntity;
+    use crate::domain::transfer_direction::TransferDirection;
+    use crate::domain::transfer_id::TransferId;
     use crate::ports::command_repo::CommandRepository;
     use crate::ports::lifecycle_policy::LifecyclePolicyPort;
+    use crate::ports::local_subscriber_registry_async::SubscriberRegistryAsync;
     use crate::ports::notifier::{NotifierPort, PeerHandle};
+    use crate::ports::resource_kind::ResourceKind;
     use crate::ports::session_repo::SessionRepository;
     use crate::ports::shell_repo::ShellRepository;
     use crate::ports::subscriber_lane::SubscriberLanePort;
-    use crate::ports::subscriber_registry::{
-        ResourceKind, SubscriberRegistryAsync, SubscriberRegistryPort, SubscriberSnapshot,
-    };
+    use crate::ports::subscriber_registry::SubscriberRegistryPort;
+    use crate::ports::subscriber_snapshot::SubscriberSnapshot;
     use crate::ports::transfer_repo::TransferRepository;
     use chrono::{TimeZone, Utc};
     use std::sync::Arc;
@@ -333,11 +327,12 @@ mod tests {
             resource_id: String,
             uri: String,
             peer: Arc<dyn PeerHandle>,
-        ) -> Result<crate::ports::subscriber_registry::SubscribeDisposition, DomainError> {
+        ) -> Result<crate::ports::subscribe_disposition::SubscribeDisposition, DomainError>
+        {
             if let Ok(mut g) = self.subs.lock() {
                 g.push((kind, resource_id, uri, peer.id()));
             }
-            Ok(crate::ports::subscriber_registry::SubscribeDisposition::Created)
+            Ok(crate::ports::subscribe_disposition::SubscribeDisposition::Created)
         }
         async fn unsubscribe(&self, _peer_id: &PeerId, _uri: &str) -> bool {
             false
@@ -675,8 +670,8 @@ mod tests {
 
     fn resub_unsub(
         peer: &str,
-    ) -> crate::application::unsubscribe_resource::UnsubscribeResourceRequest {
-        crate::application::unsubscribe_resource::UnsubscribeResourceRequest {
+    ) -> crate::application::unsubscribe_resource_request::UnsubscribeResourceRequest {
+        crate::application::unsubscribe_resource_request::UnsubscribeResourceRequest {
             uri: RESUB_URI.to_string(),
             peer_id: PeerId::new(peer.to_string()),
         }

@@ -1,8 +1,9 @@
 //! Transfer repository port.
 
 use crate::domain::error::DomainError;
-use crate::domain::ids::{SessionId, TransferId};
+use crate::domain::ids::SessionId;
 use crate::domain::transfer::TransferEntity;
+use crate::domain::transfer_id::TransferId;
 
 /// Transfer repository port.
 #[trait_variant::make(TransferRepository: Send)]
@@ -72,7 +73,7 @@ pub trait LocalTransferRepository: Sync {
     async fn count_by_session(&self, session_id: &SessionId) -> Result<usize, DomainError>;
 
     /// Count transfers owned by `session_id` that are still
-    /// [`crate::domain::transfer::TransferStatus::Running`].
+    /// [`crate::domain::transfer_status::TransferStatus::Running`].
     ///
     /// Terminal rows deliberately survive in the repository so
     /// `ssh_transfer_progress` and `transfer://<id>/progress` readers can

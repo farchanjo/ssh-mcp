@@ -8,9 +8,8 @@
 //! beyond the inner `String`), serializable for transport at the adapter
 //! edges, and `Display`-friendly for logs.
 
-use std::fmt;
-
 use serde::{Deserialize, Serialize};
+use std::fmt;
 
 /// Identifier for an SSH session aggregate.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize, schemars::JsonSchema)]
@@ -43,227 +42,15 @@ impl fmt::Display for SessionId {
     }
 }
 
-/// Identifier for an async command aggregate.
-#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize, schemars::JsonSchema)]
-#[serde(transparent)]
-pub struct CommandId(String);
-
-impl CommandId {
-    /// Wrap a raw identifier string.
-    #[must_use]
-    pub const fn new(value: String) -> Self {
-        Self(value)
-    }
-
-    /// Borrow the underlying string slice.
-    #[must_use]
-    pub fn as_str(&self) -> &str {
-        &self.0
-    }
-
-    /// Consume the wrapper and return the owned `String`.
-    #[must_use]
-    pub fn into_inner(self) -> String {
-        self.0
-    }
-}
-
-impl fmt::Display for CommandId {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(&self.0)
-    }
-}
-
-/// Identifier for an interactive shell aggregate.
-#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize, schemars::JsonSchema)]
-#[serde(transparent)]
-pub struct ShellId(String);
-
-impl ShellId {
-    /// Wrap a raw identifier string.
-    #[must_use]
-    pub const fn new(value: String) -> Self {
-        Self(value)
-    }
-
-    /// Borrow the underlying string slice.
-    #[must_use]
-    pub fn as_str(&self) -> &str {
-        &self.0
-    }
-
-    /// Consume the wrapper and return the owned `String`.
-    #[must_use]
-    pub fn into_inner(self) -> String {
-        self.0
-    }
-}
-
-impl fmt::Display for ShellId {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(&self.0)
-    }
-}
-
-/// Identifier for an open serial port (v5.2; ADR 0009).
-#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize, schemars::JsonSchema)]
-#[serde(transparent)]
-pub struct SerialId(String);
-
-impl SerialId {
-    /// Wrap a raw identifier string.
-    #[must_use]
-    pub const fn new(value: String) -> Self {
-        Self(value)
-    }
-
-    /// Borrow the underlying string slice.
-    #[must_use]
-    pub fn as_str(&self) -> &str {
-        &self.0
-    }
-
-    /// Consume the wrapper and return the owned `String`.
-    #[must_use]
-    pub fn into_inner(self) -> String {
-        self.0
-    }
-}
-
-impl fmt::Display for SerialId {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(&self.0)
-    }
-}
-
-/// Identifier for an SFTP transfer aggregate.
-#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize, schemars::JsonSchema)]
-#[serde(transparent)]
-pub struct TransferId(String);
-
-impl TransferId {
-    /// Wrap a raw identifier string.
-    #[must_use]
-    pub const fn new(value: String) -> Self {
-        Self(value)
-    }
-
-    /// Borrow the underlying string slice.
-    #[must_use]
-    pub fn as_str(&self) -> &str {
-        &self.0
-    }
-
-    /// Consume the wrapper and return the owned `String`.
-    #[must_use]
-    pub fn into_inner(self) -> String {
-        self.0
-    }
-}
-
-impl fmt::Display for TransferId {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(&self.0)
-    }
-}
-
-/// Identifier for a port-forwarder aggregate.
-#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize, schemars::JsonSchema)]
-#[serde(transparent)]
-pub struct ForwardId(String);
-
-impl ForwardId {
-    /// Wrap a raw identifier string.
-    #[must_use]
-    pub const fn new(value: String) -> Self {
-        Self(value)
-    }
-
-    /// Borrow the underlying string slice.
-    #[must_use]
-    pub fn as_str(&self) -> &str {
-        &self.0
-    }
-
-    /// Consume the wrapper and return the owned `String`.
-    #[must_use]
-    pub fn into_inner(self) -> String {
-        self.0
-    }
-}
-
-impl fmt::Display for ForwardId {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(&self.0)
-    }
-}
-
-/// Identifier of an external agent that owns one or more sessions.
-#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize, schemars::JsonSchema)]
-#[serde(transparent)]
-pub struct AgentId(String);
-
-impl AgentId {
-    /// Wrap a raw identifier string.
-    #[must_use]
-    pub const fn new(value: String) -> Self {
-        Self(value)
-    }
-
-    /// Borrow the underlying string slice.
-    #[must_use]
-    pub fn as_str(&self) -> &str {
-        &self.0
-    }
-
-    /// Consume the wrapper and return the owned `String`.
-    #[must_use]
-    pub fn into_inner(self) -> String {
-        self.0
-    }
-}
-
-impl fmt::Display for AgentId {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(&self.0)
-    }
-}
-
-/// Identifier of a connected MCP peer (subscriber). Stable for the lifetime
-/// of the underlying transport.
-#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize, schemars::JsonSchema)]
-#[serde(transparent)]
-pub struct PeerId(String);
-
-impl PeerId {
-    /// Wrap a raw identifier string.
-    #[must_use]
-    pub const fn new(value: String) -> Self {
-        Self(value)
-    }
-
-    /// Borrow the underlying string slice.
-    #[must_use]
-    pub fn as_str(&self) -> &str {
-        &self.0
-    }
-
-    /// Consume the wrapper and return the owned `String`.
-    #[must_use]
-    pub fn into_inner(self) -> String {
-        self.0
-    }
-}
-
-impl fmt::Display for PeerId {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(&self.0)
-    }
-}
-
 #[cfg(test)]
 mod tests {
-    use super::{AgentId, CommandId, ForwardId, PeerId, SessionId, ShellId, TransferId};
+    use super::SessionId;
+    use crate::domain::agent_id::AgentId;
+    use crate::domain::command_id::CommandId;
+    use crate::domain::forward_id::ForwardId;
+    use crate::domain::peer_id::PeerId;
+    use crate::domain::shell_id::ShellId;
+    use crate::domain::transfer_id::TransferId;
 
     #[test]
     fn session_id_round_trip_preserves_value() {
@@ -271,19 +58,6 @@ mod tests {
         assert_eq!(id.as_str(), "sess-1");
         assert_eq!(id.to_string(), "sess-1");
         assert_eq!(id.clone().into_inner(), "sess-1");
-    }
-
-    #[test]
-    fn ids_implement_eq_and_hash() {
-        let a = CommandId::new("cmd-1".to_string());
-        let b = CommandId::new("cmd-1".to_string());
-        let c = CommandId::new("cmd-2".to_string());
-        assert_eq!(a, b);
-        assert_ne!(a, c);
-        let mut set = std::collections::HashSet::new();
-        set.insert(a.clone());
-        assert!(set.contains(&b));
-        assert!(!set.contains(&c));
     }
 
     #[test]

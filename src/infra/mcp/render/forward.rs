@@ -3,11 +3,10 @@
 //! Mirrors v3 `src/mcp/message/builder.rs::render_forward_ok` but takes
 //! the v4 use case Outcome as input.
 
-use serde_json::{Value, json};
-
-use crate::application::forward_port::ForwardPortOutcome;
+use crate::application::forward_port_outcome::ForwardPortOutcome;
 use crate::infra::mcp::helpers::output::sanitize_value;
 use crate::infra::mcp::render::{append_next_line, append_subscribe_hint};
+use serde_json::{Value, json};
 
 /// Render a [`ForwardPortOutcome`] as the `SSH_FORWARD: OK` block.
 ///
@@ -89,8 +88,9 @@ pub fn forward_structured(outcome: &ForwardPortOutcome) -> Value {
 #[cfg(test)]
 mod tests {
     use super::forward_render;
-    use crate::application::forward_port::ForwardPortOutcome;
-    use crate::domain::ids::{ForwardId, SessionId};
+    use crate::domain::forward_id::ForwardId;
+    use crate::domain::ids::SessionId;
+    use crate::infra::mcp::render::forward::ForwardPortOutcome;
 
     #[test]
     fn forward_block_format() {

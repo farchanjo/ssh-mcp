@@ -11,58 +11,66 @@
 //! [`crate::composition::UseCases`] container — they never reach into the
 //! v3 storage globals.
 
-use std::sync::Arc;
-
-use bytes::Bytes;
-use rmcp::ErrorData as McpError;
-use rmcp::RoleServer;
-use rmcp::model::{
-    ListResourcesResult, MetaObject, ReadResourceRequestParams, ReadResourceResult, Resource,
-    ResourceContents, SubscribeRequestParams, UnsubscribeRequestParams,
-};
-use rmcp::service::RequestContext;
-use serde_json::{Map as JsonMap, Value as JsonValue};
-
+use crate::adapters::lifecycle::leak_risk::alert_canonical_uri;
+use crate::adapters::lifecycle::leak_risk::{LeakRiskAlert, LeakRiskSeverity, LeakWatcherProbe};
+use crate::adapters::serial::state::SERIAL_REGISTRY;
+use crate::adapters::serial::state::SerialPortState;
+use crate::adapters::serial::state::advance_peer_cursor;
+use crate::adapters::serial::state::peer_cursor;
+use crate::adapters::serial::state::read_history_window;
+use crate::application::cursor_mode::CursorMode;
+use crate::application::list_resources::ListResourcesUseCase;
+use crate::application::list_resources_request::ListResourcesRequest;
+use crate::application::read_resource::ReadResourceUseCase;
+use crate::application::read_resource::canonical_uri;
+use crate::application::read_resource::parse_uri;
+use crate::application::read_resource::utf8_safe_end;
+use crate::application::read_resource::window_end;
+use crate::application::read_resource_outcome::ReadResourceOutcome;
+use crate::application::read_resource_request::ReadResourceRequest;
+use crate::application::resource_listing::ResourceListing;
+use crate::application::rsync_stats_snapshot::RsyncStatsSnapshot;
+use crate::application::rsync_sync::RsyncSyncUseCase;
+use crate::application::subscribe_resource::SubscribeResourceUseCase;
+use crate::application::subscribe_resource_request::SubscribeResourceRequest;
+use crate::application::unsubscribe_resource::UnsubscribeResourceUseCase;
+use crate::application::unsubscribe_resource_request::UnsubscribeResourceRequest;
+use crate::domain::error::DomainError;
+use crate::domain::ids::SessionId;
+use crate::domain::peer_id::PeerId;
+use crate::domain::rsync_ids::RsyncId;
+use crate::domain::rsync_status::RsyncStatus;
+use crate::domain::serial_id::SerialId;
 use crate::infra::mcp::helpers::nonce::generate_nonce;
 use crate::infra::mcp::helpers::output::render_output_block;
-
-use crate::adapters::lifecycle::leak_risk::{
-    LeakRiskAlert, LeakRiskSeverity, LeakWatcherProbe, alert_canonical_uri,
-};
-use crate::adapters::serial::state::SerialPortState;
-use crate::application::list_resources::{
-    ListResourcesRequest, ListResourcesUseCase, ResourceListing,
-};
-use crate::application::read_resource::{
-    CursorMode, ReadResourceOutcome, ReadResourceRequest, ReadResourceUseCase, canonical_uri,
-    parse_uri, utf8_safe_end, window_end,
-};
-use crate::application::rsync_sync::{RsyncStatsSnapshot, RsyncSyncUseCase};
-use crate::application::subscribe_resource::{SubscribeResourceRequest, SubscribeResourceUseCase};
-use crate::application::unsubscribe_resource::{
-    UnsubscribeResourceRequest, UnsubscribeResourceUseCase,
-};
-use crate::domain::error::DomainError;
-use crate::domain::ids::PeerId;
-use crate::domain::rsync_ids::RsyncId;
+use crate::infra::mcp::peer_handle::{PeerTable, RmcpPeerHandle};
 use crate::ports::command_repo::CommandRepository;
 use crate::ports::config::ConfigPort;
 use crate::ports::forward_repo::ForwardRepository;
 use crate::ports::id_generator::IdGeneratorPort;
+use crate::ports::local_subscriber_registry_async::SubscriberRegistryAsync;
 use crate::ports::notifier::PeerHandle;
 use crate::ports::output_stream::OutputStreamPort;
+use crate::ports::resource_kind::ResourceKind;
 use crate::ports::rsync_repo::RsyncRepository;
 use crate::ports::rsync_sftp_fs::RsyncSftpFsPort;
 use crate::ports::rsync_transport::RsyncTransportPort;
 use crate::ports::session_repo::SessionRepository;
 use crate::ports::shell_repo::ShellRepository;
 use crate::ports::ssh_client::SshClientPort;
-use crate::ports::subscriber_registry::{
-    ResourceKind, SubscriberRegistryAsync, SubscriberRegistryPort,
-};
+use crate::ports::subscriber_registry::SubscriberRegistryPort;
 use crate::ports::transfer_repo::TransferRepository;
-
-use crate::infra::mcp::peer_handle::{PeerTable, RmcpPeerHandle};
+use bytes::Bytes;
+use rmcp::ErrorData as McpError;
+use rmcp::RoleServer;
+use rmcp::model::ListResourcesResult;
+use rmcp::model::{
+    MetaObject, ReadResourceRequestParams, ReadResourceResult, Resource, ResourceContents,
+    SubscribeRequestParams, UnsubscribeRequestParams,
+};
+use rmcp::service::RequestContext;
+use serde_json::{Map as JsonMap, Value as JsonValue};
+use std::sync::Arc;
 
 /// Map a [`DomainError`] onto an [`McpError`] for resource handlers.
 ///
@@ -408,9 +416,6 @@ where
 /// advanced to the new tail after the read so a follow-up `?cursor=auto`
 /// poll only sees fresh bytes.
 fn try_serial_read(uri: &str, peer_id: &PeerId, max_read_bytes: usize) -> Option<ResourceContents> {
-    use crate::adapters::serial::state::{SERIAL_REGISTRY, advance_peer_cursor};
-    use crate::domain::ids::SerialId;
-
     let parsed = parse_uri(uri).ok()?;
     if parsed.kind != ResourceKind::Serial {
         return None;
@@ -451,8 +456,6 @@ fn serial_fetch_window(
     start: u64,
     max_read_bytes: usize,
 ) -> (Bytes, u64, u64) {
-    use crate::adapters::serial::state::read_history_window;
-
     // One byte of lookahead past the cap lets `serial_window` back off a
     // split code point while copying only the requested window.
     let fetch = if max_read_bytes == 0 {
@@ -492,7 +495,6 @@ fn serial_window(
 /// [`SubscriberRegistryPort`] — see the cross-file note on
 /// [`try_serial_read`].
 fn resolve_serial_start(cursor: CursorMode, peer_id: &PeerId, canonical: &str) -> u64 {
-    use crate::adapters::serial::state::peer_cursor;
     match cursor {
         CursorMode::Snapshot => 0,
         CursorMode::At(n) => n,
@@ -558,7 +560,6 @@ where
     Idg: IdGeneratorPort + Send + Sync + 'static,
     Cfg: ConfigPort + Send + Sync + 'static,
 {
-    use crate::domain::ids::SessionId;
     let id = RsyncId::new(rsync_id);
     let snapshot = use_case
         .try_stats(&id)
@@ -578,7 +579,7 @@ where
 
 /// Render the JSON body for a `rsync://<id>/progress` snapshot.
 /// Mirrors the `transfer://` shape: a single JSON object with the
-/// stable counter fields plus the latest [`crate::domain::rsync::RsyncStatus`]
+/// stable counter fields plus the latest [`crate::domain::rsync_status::RsyncStatus`]
 /// label. Reads bypass the `_seq` cursor used by byte-stream
 /// resources — rsync events are point-in-time aggregate counters
 /// rebuilt on every read.
@@ -600,7 +601,6 @@ fn rsync_progress_body(snapshot: &RsyncStatsSnapshot, session_id: Option<&str>) 
 }
 
 const fn rsync_status_label(snapshot: &RsyncStatsSnapshot) -> &'static str {
-    use crate::domain::rsync::RsyncStatus;
     match snapshot.status {
         RsyncStatus::Pending => "pending",
         RsyncStatus::Probing => "probing",
@@ -850,8 +850,8 @@ where
 /// Handle `resources/unsubscribe` for the v4 server.
 ///
 /// Resolves the [`PeerHandle`] through the shared [`PeerTable`] keyed by
-/// the transport-level [`super::peer_handle::PeerKey`] derived from
-/// `ctx`, so the [`crate::domain::ids::PeerId`] always matches the one
+/// the transport-level [`crate::infra::mcp::peer_handle::PeerKey`] derived from
+/// `ctx`, so the [`crate::domain::peer_id::PeerId`] always matches the one
 /// `subscribe` minted on the same connection. Without this fix
 /// `unsubscribe` was a no-op (every call minted a fresh `UUIDv4`).
 ///
@@ -881,11 +881,26 @@ where
 
 #[cfg(test)]
 mod tests {
+    use super::attach_leak_warnings;
+    use super::try_serial_read;
     use super::{map_resource_error, render_outcome};
-    use crate::application::read_resource::ReadResourceOutcome;
-    use crate::domain::error::DomainError;
+    use crate::adapters::lifecycle::leak_risk::LeakRiskSeverity;
+    use crate::adapters::serial::state::SerialConfig;
+    use crate::adapters::serial::state::append_history_for_test;
+    use crate::adapters::serial::state::build_port_state;
+    use crate::infra::mcp::resource_handlers::DomainError;
+    use crate::infra::mcp::resource_handlers::LeakRiskAlert;
+    use crate::infra::mcp::resource_handlers::LeakWatcherProbe;
+    use crate::infra::mcp::resource_handlers::PeerId;
+    use crate::infra::mcp::resource_handlers::ReadResourceOutcome;
+    use crate::infra::mcp::resource_handlers::SERIAL_REGISTRY;
+    use crate::infra::mcp::resource_handlers::SerialPortState;
+    use crate::ports::resource_kind::ResourceKind;
     use bytes::Bytes;
+    use rmcp::model::ListResourcesResult;
     use rmcp::model::ResourceContents;
+    use std::sync::Arc;
+    use std::sync::atomic::Ordering;
 
     #[test]
     fn invalid_argument_maps_to_invalid_params() {
@@ -1046,14 +1061,6 @@ mod tests {
 
     // -- v5 Phase 3 — list_resources WARN injection ------------------------
 
-    use super::attach_leak_warnings;
-    use crate::adapters::lifecycle::leak_risk::{
-        LeakRiskAlert, LeakRiskSeverity, LeakWatcherProbe,
-    };
-    use crate::ports::subscriber_registry::ResourceKind;
-    use rmcp::model::ListResourcesResult;
-    use std::sync::Arc;
-
     /// Test-only fake probe returning a fixed list.
     #[derive(Debug)]
     struct StubProbe {
@@ -1132,12 +1139,6 @@ mod tests {
 
     // -- serial read cap -------------------------------------------------
 
-    use super::try_serial_read;
-    use crate::adapters::serial::state::{
-        SERIAL_REGISTRY, SerialConfig, SerialPortState, append_history_for_test, build_port_state,
-    };
-    use crate::domain::ids::PeerId;
-
     fn register_test_port() -> Arc<SerialPortState> {
         let (state, _write_rx) = build_port_state(&SerialConfig::new("/dev/null", 9_600));
         SERIAL_REGISTRY.insert_for_test(Arc::clone(&state));
@@ -1201,8 +1202,6 @@ mod tests {
 
     #[test]
     fn auto_cursor_survives_a_ring_wrap() {
-        use std::sync::atomic::Ordering;
-
         let state = register_test_port();
         state.max_buffer_size.store(8, Ordering::Relaxed);
         append_history_for_test(&state, b"01234567");

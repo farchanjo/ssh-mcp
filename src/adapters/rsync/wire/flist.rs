@@ -57,22 +57,22 @@
 //! anywhere on the path; the openrsync `LOG3` global state has no
 //! Rust counterpart — diagnostics travel through `tracing` instead.
 
-use std::fs::Metadata;
-#[cfg(unix)]
-use std::os::unix::fs::MetadataExt;
-use std::path::{Path, PathBuf};
-use std::time::UNIX_EPOCH;
-
-use globset::GlobSet;
-use tokio::fs::{self, DirEntry};
-use tokio::io::{AsyncRead, AsyncWrite};
-
 use crate::adapters::rsync::types::PreserveFlags;
-use crate::adapters::rsync::wire::io::{MplexReader, MplexWriter};
+use crate::adapters::rsync::wire::MplexReader;
+use crate::adapters::rsync::wire::MplexWriter;
+use crate::adapters::rsync::wire::session::WireSession;
 use crate::adapters::rsync::wire::session::{
-    VARINT_FLIST_MIN_PROTOCOL, WireSession, XMIT_EXTENDED_FLAGS_MIN_PROTOCOL,
+    VARINT_FLIST_MIN_PROTOCOL, XMIT_EXTENDED_FLAGS_MIN_PROTOCOL,
 };
 use crate::domain::error::DomainError;
+use globset::GlobSet;
+use std::fs::Metadata;
+use std::os::unix::fs::MetadataExt;
+use std::path::Path;
+use std::path::PathBuf;
+use std::time::UNIX_EPOCH;
+use tokio::fs::{self, DirEntry};
+use tokio::io::{AsyncRead, AsyncWrite};
 
 // =====================================================================
 // FLIST_* flag matrix
@@ -81,6 +81,7 @@ use crate::domain::error::DomainError;
 /// Top-level directory marker — needed for remote `--delete`. Mirrors
 /// openrsync's `FLIST_TOP_LEVEL` (0x0001) and upstream rsync's
 /// `XMIT_TOP_DIR`.
+#[cfg(unix)]
 pub const FLIST_TOP_LEVEL: u8 = 0x01;
 
 /// Mode bits identical to the previous entry. Mirrors openrsync's
@@ -1879,15 +1880,41 @@ fn sort_entries(entries: &mut [Flist]) {
     clippy::too_many_lines,
     reason = "test code uses unwrap/expect for brevity per project convention; longer table-driven tests document the FLIST_* matrix verbatim"
 )]
+#[cfg(test)]
 mod tests {
+    use super::gen_flist_preserve;
     use super::{
-        FLIST_GID_SAME, FLIST_MODE_SAME, FLIST_NAME_LONG, FLIST_NAME_SAME, FLIST_TIME_SAME,
-        FLIST_TOP_LEVEL, FLIST_UID_SAME, Flist, FlistRecvOpts, FlistSendOpts, gen_flist_local,
-        is_dir, is_lnk, is_reg, path_has_backtrack, posix_path_bytes, recv_flist, send_flist,
+        XMIT_EXTENDED_FLAGS, XMIT_LONG_NAME_16, XMIT_TOP_DIR_16, encode_varint, encode_varlong,
     };
-    use crate::adapters::rsync::wire::io::{MplexReader, MplexWriter};
-    use crate::adapters::rsync::wire::session::{RSYNC_PROTOCOL, WireSession};
-    use std::path::PathBuf;
+    use crate::adapters::rsync::wire::Flist;
+    use crate::adapters::rsync::wire::FlistFilters;
+    use crate::adapters::rsync::wire::FlistSendOpts;
+    use crate::adapters::rsync::wire::MplexReader;
+    use crate::adapters::rsync::wire::MplexWriter;
+    use crate::adapters::rsync::wire::RSYNC_PROTOCOL;
+    use crate::adapters::rsync::wire::WireSession;
+    use crate::adapters::rsync::wire::build_globset;
+    use crate::adapters::rsync::wire::flist::FLIST_GID_SAME;
+    use crate::adapters::rsync::wire::flist::FLIST_MODE_SAME;
+    use crate::adapters::rsync::wire::flist::FLIST_NAME_LONG;
+    use crate::adapters::rsync::wire::flist::FLIST_NAME_SAME;
+    use crate::adapters::rsync::wire::flist::FLIST_TIME_SAME;
+    use crate::adapters::rsync::wire::flist::FLIST_TOP_LEVEL;
+    use crate::adapters::rsync::wire::flist::FLIST_UID_SAME;
+    use crate::adapters::rsync::wire::flist::FlistRecvOpts;
+    use crate::adapters::rsync::wire::flist::PathBuf;
+    use crate::adapters::rsync::wire::flist::PreserveFlags;
+    use crate::adapters::rsync::wire::flist::gen_flist_local;
+    use crate::adapters::rsync::wire::flist::is_dir;
+    use crate::adapters::rsync::wire::flist::is_lnk;
+    use crate::adapters::rsync::wire::flist::path_has_backtrack;
+    use crate::adapters::rsync::wire::flist::posix_path_bytes;
+    use crate::adapters::rsync::wire::flist::recv_flist;
+    use crate::adapters::rsync::wire::gen_flist_filtered;
+    use crate::adapters::rsync::wire::is_reg;
+    use crate::adapters::rsync::wire::send_flist;
+    use std::os::unix::fs::PermissionsExt;
+    use tokio::io::AsyncReadExt;
     use tokio::io::duplex;
 
     fn reg_entry(path: &str, size: i64) -> Flist {
@@ -2319,10 +2346,6 @@ mod tests {
     #[cfg(unix)]
     #[tokio::test]
     async fn gen_flist_preserve_preserves_real_mode_when_perms_set() {
-        use super::gen_flist_preserve;
-        use crate::adapters::rsync::types::PreserveFlags;
-        use std::os::unix::fs::PermissionsExt;
-
         let dir = tempfile::tempdir().expect("tempdir");
         let path = dir.path().join("only_owner.txt");
         std::fs::write(&path, b"hi").expect("write");
@@ -2354,9 +2377,6 @@ mod tests {
     /// against it.
     #[tokio::test]
     async fn gen_flist_preserve_zeroes_mtime_when_preserve_unset() {
-        use super::gen_flist_preserve;
-        use crate::adapters::rsync::types::PreserveFlags;
-
         let dir = tempfile::tempdir().expect("tempdir");
         std::fs::write(dir.path().join("a.txt"), b"hi").expect("write");
         let preserve = PreserveFlags::none();
@@ -2374,10 +2394,6 @@ mod tests {
     /// local flist before send.
     #[tokio::test]
     async fn gen_flist_filtered_drops_excluded_files() {
-        use super::{FlistFilters, gen_flist_filtered};
-        use crate::adapters::rsync::sftp::walker::build_globset;
-        use crate::adapters::rsync::types::PreserveFlags;
-
         let dir = tempfile::tempdir().expect("tempdir");
         std::fs::write(dir.path().join("keep.txt"), b"keep").expect("write");
         std::fs::write(dir.path().join("drop.tmp"), b"drop").expect("write");
@@ -2399,10 +2415,6 @@ mod tests {
     /// exclude.
     #[tokio::test]
     async fn gen_flist_filtered_include_overrides_exclude() {
-        use super::{FlistFilters, gen_flist_filtered};
-        use crate::adapters::rsync::sftp::walker::build_globset;
-        use crate::adapters::rsync::types::PreserveFlags;
-
         let dir = tempfile::tempdir().expect("tempdir");
         std::fs::write(dir.path().join("a.tmp"), b"a").expect("write");
         std::fs::write(dir.path().join("b.tmp"), b"b").expect("write");
@@ -2424,9 +2436,6 @@ mod tests {
     /// shape so v6.x callers keep emitting every file.
     #[tokio::test]
     async fn gen_flist_filtered_none_keeps_all_entries() {
-        use super::gen_flist_filtered;
-        use crate::adapters::rsync::types::PreserveFlags;
-
         let dir = tempfile::tempdir().expect("tempdir");
         std::fs::write(dir.path().join("a.tmp"), b"a").expect("write");
         std::fs::write(dir.path().join("b.txt"), b"b").expect("write");
@@ -2442,11 +2451,6 @@ mod tests {
     // Slice-4 wire-shape tests — proto-28+ XMIT_EXTENDED_FLAGS
     // and proto-30+ varint30 / varlong30 length / size / mtime fields.
     // ============================================================
-
-    use super::{
-        XMIT_EXTENDED_FLAGS, XMIT_LONG_NAME_16, XMIT_TOP_DIR_16, encode_varint, encode_varlong,
-    };
-    use tokio::io::AsyncReadExt;
 
     #[test]
     fn xmit_extended_flag_constants_match_upstream_rsync() {

@@ -2,10 +2,9 @@
 //!
 //! Mirrors v3 `src/mcp/tools/execute.rs::Ssh*Args` exactly.
 
+use crate::domain::command_status_filter::CommandStatusFilter;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
-
-use crate::domain::policy::CommandStatusFilter;
 
 /// Async command status filter used by `ssh_commands`.
 ///
@@ -310,10 +309,12 @@ pub struct SshExecBatchArgs {
 
 #[cfg(test)]
 mod tests {
+    use super::SshExecBatchArgs;
+    use super::SshRunArgs;
     use super::{
         CommandStatus, SshCommandsArgs, SshExecArgs, SshExecCancelArgs, SshExecOutputArgs,
     };
-    use crate::domain::policy::CommandStatusFilter;
+    use crate::infra::mcp::args::execute::CommandStatusFilter;
     use schemars::schema_for;
     use serde_json::Value;
 
@@ -406,7 +407,6 @@ mod tests {
 
     #[test]
     fn ssh_run_schema_emits_documented_defaults() {
-        use super::SshRunArgs;
         let schema = schema_for!(SshRunArgs);
         let schema_json = serde_json::to_value(&schema).expect("schema -> json");
         assert_eq!(
@@ -429,7 +429,6 @@ mod tests {
 
     #[test]
     fn ssh_execute_batch_schema_emits_documented_defaults() {
-        use super::SshExecBatchArgs;
         let schema = schema_for!(SshExecBatchArgs);
         let schema_json = serde_json::to_value(&schema).expect("schema -> json");
         assert_eq!(
@@ -448,7 +447,6 @@ mod tests {
 
     #[test]
     fn ssh_run_args_round_trip() {
-        use super::SshRunArgs;
         let raw = serde_json::json!({
             "address": "h.example.com:22",
             "username": "alice",
@@ -468,7 +466,6 @@ mod tests {
 
     #[test]
     fn ssh_execute_batch_args_round_trip() {
-        use super::SshExecBatchArgs;
         let raw = serde_json::json!({
             "session_id": "sess-1",
             "commands": ["uptime", "hostname"],

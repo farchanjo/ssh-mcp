@@ -52,10 +52,13 @@ use ssh_mcp::adapters::rsync::types::{PreserveFlags, RsyncProgressEvent, RsyncTr
 use ssh_mcp::adapters::sftp::rsync_fs_impl::RusshRsyncSftpFs;
 use ssh_mcp::adapters::sftp::russh_sftp_adapter::SshHandleRegistry;
 use ssh_mcp::adapters::ssh::russh_adapter::RusshAdapter;
-use ssh_mcp::domain::command::CommandRequest;
-use ssh_mcp::domain::identity::{Address, Credentials};
+use ssh_mcp::domain::address::Address;
+use ssh_mcp::domain::command_request::CommandRequest;
+use ssh_mcp::domain::credentials::Credentials;
 use ssh_mcp::domain::ids::SessionId;
-use ssh_mcp::ports::rsync_transport::{RsyncDirection, RsyncStartRequest, RsyncTransportPort};
+use ssh_mcp::ports::rsync_direction::RsyncDirection;
+use ssh_mcp::ports::rsync_start_request::RsyncStartRequest;
+use ssh_mcp::ports::rsync_transport::RsyncTransportPort;
 use ssh_mcp::ports::ssh_client::SshClientPort;
 use tokio::time::timeout;
 use uuid::Uuid;

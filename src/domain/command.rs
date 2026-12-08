@@ -1,98 +1,12 @@
-//! Async command aggregate value objects.
+//! Async command aggregate value object.
 //!
-//! `CommandRequest` is the input description handed to `execute_command`.
 //! `CommandEntity` is the snapshot the use case publishes back to callers.
-//! `CommandStatus` is the lifecycle enum used both inside the aggregate and
-//! by the [`super::policy::CommandStatusFilter`] predicate.
 
-use std::fmt;
-use std::time::Duration;
-
+use crate::domain::command_id::CommandId;
+use crate::domain::command_status::CommandStatus;
+use crate::domain::ids::SessionId;
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
-
-use crate::domain::ids::{CommandId, SessionId};
-
-/// Lifecycle states of an async command.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum CommandStatus {
-    /// Command is currently executing.
-    Running,
-    /// Command finished, exit code captured.
-    Completed,
-    /// Command was cancelled by the operator.
-    Cancelled,
-    /// Command failed before producing an exit status.
-    Failed,
-}
-
-impl fmt::Display for CommandStatus {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::Running => f.write_str("running"),
-            Self::Completed => f.write_str("completed"),
-            Self::Cancelled => f.write_str("cancelled"),
-            Self::Failed => f.write_str("failed"),
-        }
-    }
-}
-
-impl CommandStatus {
-    /// Returns `true` when the command has reached a terminal state
-    /// (`Completed`, `Cancelled`, or `Failed`).
-    ///
-    /// Used by use cases that need to tolerate adapter-side teardown of
-    /// the SSH-internal record after the lifecycle has settled — for
-    /// example, [`crate::application::get_command_output::GetCommandOutputUseCase`]
-    /// treats a [`crate::domain::error::DomainError::CommandNotFound`]
-    /// from `snapshot_command` as benign when the entity itself is in a
-    /// terminal state.
-    #[must_use]
-    pub const fn is_terminal(&self) -> bool {
-        matches!(self, Self::Completed | Self::Cancelled | Self::Failed)
-    }
-}
-
-/// Description of a command to execute on an established session.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct CommandRequest {
-    /// Session that hosts the channel.
-    pub session_id: SessionId,
-    /// Verbatim shell command line.
-    pub command: String,
-    /// Optional timeout overriding the per-session default.
-    pub timeout: Option<Duration>,
-    /// Whether the channel must allocate a PTY.
-    pub pty: bool,
-}
-
-impl CommandRequest {
-    /// Build a non-PTY command request with the per-session default timeout.
-    #[must_use]
-    pub const fn new(session_id: SessionId, command: String) -> Self {
-        Self {
-            session_id,
-            command,
-            timeout: None,
-            pty: false,
-        }
-    }
-
-    /// Override the timeout.
-    #[must_use]
-    pub const fn with_timeout(mut self, timeout: Duration) -> Self {
-        self.timeout = Some(timeout);
-        self
-    }
-
-    /// Force PTY allocation.
-    #[must_use]
-    pub const fn with_pty(mut self, pty: bool) -> Self {
-        self.pty = pty;
-        self
-    }
-}
 
 /// Snapshot of an async command as published by storage / list endpoints.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -107,7 +21,7 @@ pub struct CommandEntity {
     pub status: CommandStatus,
     /// Wall-clock timestamp the command was started.
     pub started_at: DateTime<Utc>,
-    /// Captured exit code (set when [`status`] becomes `Completed`).
+    /// Captured exit code (set when [`CommandEntity::status`] becomes `Completed`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub exit_code: Option<i32>,
     /// Whether the command exited because the configured timeout fired.
@@ -161,35 +75,11 @@ impl CommandEntity {
 
 #[cfg(test)]
 mod tests {
-    use super::{CommandEntity, CommandId, CommandRequest, CommandStatus, SessionId};
+    use super::CommandEntity;
+    use crate::domain::command_id::CommandId;
+    use crate::domain::command_status::CommandStatus;
+    use crate::domain::ids::SessionId;
     use chrono::Utc;
-    use std::time::Duration;
-
-    #[test]
-    fn command_status_display_matches_serde() {
-        assert_eq!(CommandStatus::Running.to_string(), "running");
-        assert_eq!(CommandStatus::Completed.to_string(), "completed");
-        assert_eq!(CommandStatus::Cancelled.to_string(), "cancelled");
-        assert_eq!(CommandStatus::Failed.to_string(), "failed");
-    }
-
-    #[test]
-    fn command_status_is_terminal_only_for_settled_states() {
-        assert!(!CommandStatus::Running.is_terminal());
-        assert!(CommandStatus::Completed.is_terminal());
-        assert!(CommandStatus::Cancelled.is_terminal());
-        assert!(CommandStatus::Failed.is_terminal());
-    }
-
-    #[test]
-    fn command_request_builder_sets_timeout_and_pty() {
-        let req = CommandRequest::new(SessionId::new("s".to_string()), "ls".to_string())
-            .with_timeout(Duration::from_secs(5))
-            .with_pty(true);
-        assert_eq!(req.command, "ls");
-        assert_eq!(req.timeout, Some(Duration::from_secs(5)));
-        assert!(req.pty);
-    }
 
     #[test]
     fn command_entity_lifecycle_transitions() {

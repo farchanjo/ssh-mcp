@@ -10,7 +10,7 @@
 use proptest::prelude::*;
 use ssh_mcp::adapters::subscription::subscriber_lane::FilterPipeline;
 use ssh_mcp::adapters::subscription::subscriber_lane::LaneMsg;
-use ssh_mcp::domain::subscription::FilterRule;
+use ssh_mcp::domain::filter_rule::FilterRule;
 
 fn data(seq: u64, payload: &[u8]) -> LaneMsg {
     LaneMsg::Data {

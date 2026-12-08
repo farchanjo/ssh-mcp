@@ -3,11 +3,10 @@
 //! The whole module is gated behind `#[cfg(any(test, feature = "test-fixtures"))]`
 //! in [`super`], the same way [`crate::adapters::ssh::fake`] is.
 
-use std::sync::Arc;
-
 use crate::domain::error::DomainError;
 use crate::domain::inline_payload::InlinePayload;
 use crate::ports::notifier::{NotifierPort, PeerHandle};
+use std::sync::Arc;
 
 /// Notifier that accepts and discards every fan-out. Shared by tests that
 /// need a [`NotifierPort`] but do not assert on delivery.

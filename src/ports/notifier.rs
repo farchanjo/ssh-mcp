@@ -7,15 +7,14 @@
 //! intentionally sync (no AFIT methods) so it remains erasable behind
 //! `Arc<dyn PeerHandle>`.
 
+use crate::domain::error::DomainError;
+use crate::domain::inline_payload::InlinePayload;
+use crate::domain::peer_id::PeerId;
+use crate::domain::subscription::SubId;
 use std::fmt::Debug;
 use std::future::Future;
 use std::pin::Pin;
 use std::sync::Arc;
-
-use crate::domain::error::DomainError;
-use crate::domain::ids::PeerId;
-use crate::domain::inline_payload::InlinePayload;
-use crate::domain::subscription::SubId;
 
 /// Stable, dyn-safe handle to a connected MCP peer.
 ///
@@ -82,7 +81,7 @@ pub trait LocalNotifierPort: Sync {
 /// Lets `sub_open`-only flows wake the same debouncer the
 /// legacy `resources/subscribe` path uses, so producer pokes /
 /// byte-threshold flushes drive the URI broadcast pipeline. Composition
-/// root wires the production [`MemoryRegistry`] as the impl.
+/// root wires the production [`crate::adapters::subscription::memory_registry::MemoryRegistry`] as the impl.
 pub trait DebouncerActivator: Send + Sync + Debug + 'static {
     /// Ensure a debouncer task is running for the resource URI.
     /// Idempotent — re-calling on a live debouncer is a no-op.
@@ -93,20 +92,20 @@ pub trait DebouncerActivator: Send + Sync + Debug + 'static {
 ///
 /// The runtime-side adapters (russh, sftp, serial) feed the legacy
 /// `SUBSCRIPTION_REGISTRY` singleton via `poke` / `record_bytes`. The
-/// hexagonal [`MemoryRegistry`] runs alongside — without forwarding,
+/// hexagonal [`crate::adapters::subscription::memory_registry::MemoryRegistry`] runs alongside — without forwarding,
 /// `sub_open` lanes only see the 1 s force-flush tick. Composition
 /// root installs an implementation backed by the hexagonal registry so
 /// every legacy producer event also wakes the lane bridge.
 pub trait ProducerForwarder: Send + Sync + Debug + 'static {
     /// Forward a producer poke (resource updated, no byte counter
     /// change) to the hexagonal registry.
-    fn forward_poke(&self, kind: super::subscriber_registry::ResourceKind, id: &str);
+    fn forward_poke(&self, kind: super::resource_kind::ResourceKind, id: &str);
 
     /// Forward a producer byte delta to the hexagonal registry's
     /// per-URI byte counter.
     fn forward_record_bytes(
         &self,
-        kind: super::subscriber_registry::ResourceKind,
+        kind: super::resource_kind::ResourceKind,
         id: &str,
         bytes_added: usize,
     );
@@ -118,7 +117,7 @@ pub trait ProducerForwarder: Send + Sync + Debug + 'static {
     /// also drive the inline-push lane fan-out.
     fn forward_tail_bytes(
         &self,
-        kind: super::subscriber_registry::ResourceKind,
+        kind: super::resource_kind::ResourceKind,
         id: &str,
         bytes_added: &[u8],
     ) {
@@ -139,7 +138,7 @@ pub trait ProducerForwarder: Send + Sync + Debug + 'static {
     /// [`crate::adapters::subscription::legacy::SubscriptionRegistry::end_resource`]
     /// so the resource-end operation runs on the hexagonal side as well.
     /// Default impl is a no-op for fakes without a hexagonal registry.
-    fn forward_resource_end(&self, _kind: super::subscriber_registry::ResourceKind, _id: &str) {}
+    fn forward_resource_end(&self, _kind: super::resource_kind::ResourceKind, _id: &str) {}
 
     /// Run the hexagonal peer GC and close the lanes of every closed peer.
     ///
@@ -194,7 +193,7 @@ pub trait LaneNotifierBridge: Send + Sync + Debug + 'static {
     /// Deliver the single catch-up `notifications/resources/updated` for a
     /// lane that has just left the paused state.
     ///
-    /// Called once, after [`crate::ports::subscriber_lane::LaneAdmin::resume`]
+    /// Called once, after [`crate::ports::lane_admin::LaneAdmin::resume`]
     /// reports a true-to-false transition. Implementations resolve the lane
     /// by `sub_id`; an unknown lane or a lane without a peer is a no-op, and
     /// a transport failure is logged rather than returned.
@@ -245,6 +244,7 @@ pub trait LaneNotifierBridge: Send + Sync + Debug + 'static {
 
 #[cfg(test)]
 mod tests {
+    use super::*;
     use super::{LaneNotifierBridge, NotifierPort, PeerHandle, ProducerForwarder};
 
     fn _assert_peer_dyn_safe(_h: &dyn PeerHandle) {}
@@ -255,11 +255,11 @@ mod tests {
     struct ForwarderStub;
 
     impl ProducerForwarder for ForwarderStub {
-        fn forward_poke(&self, _kind: crate::ports::subscriber_registry::ResourceKind, _id: &str) {}
+        fn forward_poke(&self, _kind: crate::ports::resource_kind::ResourceKind, _id: &str) {}
 
         fn forward_record_bytes(
             &self,
-            _kind: crate::ports::subscriber_registry::ResourceKind,
+            _kind: crate::ports::resource_kind::ResourceKind,
             _id: &str,
             _bytes_added: usize,
         ) {
@@ -283,7 +283,7 @@ mod tests {
     fn producer_forwarder_defaults_are_noops() {
         let forwarder = ForwarderStub;
         forwarder.forward_truncation("shell://x/output", 16);
-        forwarder.forward_resource_end(crate::ports::subscriber_registry::ResourceKind::Shell, "x");
+        forwarder.forward_resource_end(crate::ports::resource_kind::ResourceKind::Shell, "x");
         assert_eq!(forwarder.forward_lane_gc(), 0);
     }
 
@@ -303,8 +303,8 @@ mod tests {
         #[derive(Debug)]
         struct Stub;
         impl PeerHandle for Stub {
-            fn id(&self) -> crate::domain::ids::PeerId {
-                crate::domain::ids::PeerId::new("p".to_string())
+            fn id(&self) -> crate::domain::peer_id::PeerId {
+                crate::domain::peer_id::PeerId::new("p".to_string())
             }
             fn is_closed(&self) -> bool {
                 false

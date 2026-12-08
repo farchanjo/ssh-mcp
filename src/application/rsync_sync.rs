@@ -13,186 +13,42 @@
 //! background task) drives `recv_event` and folds events into the
 //! [`crate::domain::rsync::RsyncSession`] aggregate's atomic counters.
 
+use crate::adapters::rsync::sftp::probe::{SftpFeatures, probe as probe_sftp_features};
+use crate::adapters::rsync::types::PreserveFlags;
+use crate::adapters::rsync::types::RsyncProgressEvent;
+use crate::application::rsync_started_outcome::RsyncStartedOutcome;
+use crate::application::rsync_stats_snapshot::RsyncStatsSnapshot;
+use crate::application::rsync_sync_deps::RsyncSyncDeps;
+use crate::application::rsync_sync_request::RsyncSyncRequest;
+use crate::application::rsync_transport_picked::RsyncTransportPicked;
+use crate::application::rsync_transport_selection::RsyncTransportSelection;
+use crate::domain::command_request::CommandRequest;
+use crate::domain::error::DomainError;
+use crate::domain::file_outcome::FileOutcome;
+use crate::domain::ids::SessionId;
+use crate::domain::rsync::RsyncSession;
+use crate::domain::rsync_ids::RsyncId;
+use crate::domain::rsync_status::RsyncStatus;
+use crate::domain::terminal_status::TerminalStatus;
+use crate::ports::config::ConfigPort;
+use crate::ports::id_generator::IdGeneratorPort;
+use crate::ports::resource_end::ResourceEndSink;
+use crate::ports::resource_kind::ResourceKind;
+use crate::ports::rsync_direction::RsyncDirection;
+use crate::ports::rsync_repo::RsyncRepository;
+use crate::ports::rsync_sftp_fs::RsyncSftpFsPort;
+use crate::ports::rsync_start_outcome::RsyncStartOutcome;
+use crate::ports::rsync_start_request::RsyncStartRequest;
+use crate::ports::rsync_transport::RsyncTransportPort;
+use crate::ports::session_repo::SessionRepository;
+use crate::ports::ssh_client::SshClientPort;
+use dashmap::DashMap;
 use std::fmt;
 use std::str;
 use std::sync::Arc;
 
-use dashmap::DashMap;
-
-use crate::adapters::rsync::sftp::probe::{SftpFeatures, probe as probe_sftp_features};
-use crate::adapters::rsync::types::{PreserveFlags, RsyncProgressEvent};
-use crate::domain::command::CommandRequest;
-use crate::domain::error::DomainError;
-use crate::domain::ids::SessionId;
-use crate::domain::rsync::{FileOutcome, RsyncSession, RsyncStats, RsyncStatus, TerminalStatus};
-use crate::domain::rsync_ids::RsyncId;
-use crate::ports::config::ConfigPort;
-use crate::ports::id_generator::IdGeneratorPort;
-use crate::ports::resource_end::ResourceEndSink;
-use crate::ports::rsync_repo::RsyncRepository;
-use crate::ports::rsync_sftp_fs::RsyncSftpFsPort;
-use crate::ports::rsync_transport::{
-    RsyncDirection, RsyncStartOutcome, RsyncStartRequest, RsyncTransportPort,
-};
-use crate::ports::session_repo::SessionRepository;
-use crate::ports::ssh_client::SshClientPort;
-use crate::ports::subscriber_registry::ResourceKind;
-
-/// Transport selection requested by the inbound `ssh_rsync` call.
-///
-/// Mirrors [`crate::infra::mcp::args::rsync::RsyncTransportArg`] but
-/// stays in the application layer so the use case does not depend on
-/// the inbound DTO crate.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub enum RsyncTransportSelection {
-    /// Probe the remote and prefer wire-compat; fall back to SFTP.
-    #[default]
-    Auto,
-    /// Force the wire-compat client (rsync v31+; local negotiates v32,
-    /// downgrades to v31 against legacy servers). Returns
-    /// `RsyncVersionTooOld` when the remote rsync is missing or older
-    /// than v3.2.0 (protocol < 31).
-    Wire,
-    /// Skip the probe; drive the SFTP fallback path.
-    Sftp,
-}
-
-/// Active transport tier reported back to the caller.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum RsyncTransportPicked {
-    /// Wire-compat client over rsync v31+ (local advertises v32).
-    Wire,
-    /// Universal SFTP fallback.
-    Sftp,
-}
-
 /// Use case request — narrow shell over the inbound DTO.
-#[derive(Debug, Clone)]
-#[expect(
-    clippy::struct_excessive_bools,
-    reason = "field-by-field 1:1 mirror of the rsync feature flag matrix the inbound DTO carries; collapsing into a bitmask would lose rust-doc parity with the DTO and obscure the capability gates the use case fires."
-)]
-pub struct RsyncSyncRequest {
-    /// `SESSION_ID` returned from `ssh_connect`.
-    pub session_id: SessionId,
-    /// Source path (local or `host:` prefixed).
-    pub src: String,
-    /// Destination path (local or `host:` prefixed).
-    pub dst: String,
-    /// Caller-supplied transport selector.
-    pub transport: RsyncTransportSelection,
-    /// Caller asked the SFTP path to preserve hardlinks (`-H`).
-    /// First slice routes hardlinks through `transport=Wire`; the
-    /// SFTP path returns `SftpFeatureMissing` when this flag is set.
-    pub preserve_hardlinks: bool,
-    /// Caller asked for delta-sync semantics (`-c` style). The SFTP
-    /// path always copies whole blocks; delta requires Wire today.
-    pub delta_sync: bool,
-    /// Caller asked the SFTP path to preserve symbolic links (`-l`).
-    /// Routed through the [`SftpFeatures`] probe — when the probe
-    /// reports `symlink_supported = false` the use case returns
-    /// `SftpFeatureMissing`.
-    pub preserve_symlinks: bool,
-    /// Caller asked the SFTP path to preserve POSIX mode bits (`-p`).
-    /// Routed through the [`SftpFeatures`] probe — when the probe
-    /// reports `setstat_supported = false` the use case returns
-    /// `SftpFeatureMissing`.
-    pub preserve_perms: bool,
-    /// Slice 9 — preserve modification time (`-t`). Wire transport
-    /// applies via `std::fs::FileTimes` post-rename; SFTP transport
-    /// inherits its existing `setstat` plumbing.
-    pub preserve_mtime: bool,
-    /// Slice 9 — `--delete`. Push direction passes the long flag to
-    /// `rsync --server`; pull direction post-walks the local
-    /// destination tree against the flist after the per-file phase.
-    pub delete: bool,
-    /// `-n` / `--dry-run` — both transports short-circuit every
-    /// destructive op into a `FileSkipped { reason: DryRun }` event
-    /// without touching the destination tree.
-    pub dry_run: bool,
-    /// `--exclude=PATTERN` — gitignore-style exclude glob list.
-    pub exclude: Vec<String>,
-    /// `--include=PATTERN` — overrides matching `--exclude`.
-    pub include: Vec<String>,
-    /// ADR 0003 lifecycle binding flag — auto-release the rsync
-    /// session when the last subscriber detaches.
-    pub release_when_no_subs: bool,
-}
-
-/// Outcome returned by [`RsyncSyncUseCase::execute`] — pinned at session
-/// start, before the streaming progress pump kicks in.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct RsyncStartedOutcome {
-    /// Minted rsync session id.
-    pub rsync_id: RsyncId,
-    /// SSH session that owns the russh channel.
-    pub session_id: SessionId,
-    /// Transport tier the planner picked.
-    pub transport: RsyncTransportPicked,
-    /// Files the planner expects to handle (`0` until the first
-    /// list-end frame lands).
-    pub files_planned: u64,
-    /// Bytes the planner expects to handle (`0` until the first
-    /// list-end frame lands).
-    pub bytes_planned: u64,
-}
-
-/// Snapshot returned by [`RsyncSyncUseCase::stats`].
-#[derive(Debug, Clone)]
-pub struct RsyncStatsSnapshot {
-    /// Stable identifier.
-    pub rsync_id: RsyncId,
-    /// Session status at snapshot time.
-    pub status: RsyncStatus,
-    /// Atomic counter snapshot.
-    pub stats: RsyncStats,
-}
-
-/// Probe of the remote `rsync --version` output.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-struct RemoteCapabilities {
-    /// Parsed rsync protocol version. `None` means the binary is
-    /// missing or the output could not be parsed.
-    rsync_protocol: Option<u32>,
-}
-
-/// Bundle of every port the [`RsyncSyncUseCase::new`] constructor
-/// requires.
-///
-/// Lives at the application boundary so the constructor signature
-/// stays under the strict `too_many_arguments` Clippy threshold
-/// (8 ports / 1 arg slot vs the previous 8 positional arguments).
-#[derive(Debug)]
-pub struct RsyncSyncDeps<W, Sf, Sfs, R, SR, Ssh, Idg, Cfg>
-where
-    W: RsyncTransportPort + 'static,
-    Sf: RsyncTransportPort + 'static,
-    Sfs: RsyncSftpFsPort + Send + Sync + 'static,
-    R: RsyncRepository + 'static,
-    SR: SessionRepository + Send + Sync + 'static,
-    Ssh: SshClientPort + Send + Sync + 'static,
-    Idg: IdGeneratorPort + 'static,
-    Cfg: ConfigPort + 'static,
-{
-    /// Wire-compat transport adapter (rsync v31+; local advertises v32).
-    pub wire: Arc<W>,
-    /// SFTP fallback transport adapter.
-    pub sftp: Arc<Sf>,
-    /// SFTP filesystem port driving the capability probe (and shared
-    /// with the SFTP transport in production wiring).
-    pub sftp_fs: Arc<Sfs>,
-    /// Rsync session repository.
-    pub rsync_repo: Arc<R>,
-    /// SSH session repository (used for the existing-session guard).
-    pub sessions: Arc<SR>,
-    /// SSH client port (drives the `rsync --version` probe).
-    pub ssh: Arc<Ssh>,
-    /// Id generator (mints rsync session ids on test fixtures).
-    pub ids: Arc<Idg>,
-    /// Config port (`rsync_limit`, etc.).
-    pub config: Arc<Cfg>,
-}
-
+#[derive(Clone)]
 /// Rsync sync use case.
 ///
 /// Generic over its ports — the production wiring binds the live
@@ -907,12 +763,22 @@ fn not_found(rsync_id: &RsyncId) -> DomainError {
     DomainError::Internal(format!("RSYNC_NOT_FOUND: rsync session {rsync_id} unknown"))
 }
 
+/// Probe of the remote `rsync --version` output.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct RemoteCapabilities {
+    /// Parsed rsync protocol version. `None` means the binary is
+    /// missing or the output could not be parsed.
+    rsync_protocol: Option<u32>,
+}
+
 #[cfg(test)]
 mod tests {
+    use super::RsyncStatus;
+    use super::*;
     use super::{
-        RsyncDirection, RsyncSyncDeps, RsyncSyncRequest, RsyncSyncUseCase, RsyncTransportPicked,
-        RsyncTransportSelection, infer_direction, is_remote_spec, parse_rsync_protocol,
+        RsyncDirection, RsyncSyncUseCase, infer_direction, is_remote_spec, parse_rsync_protocol,
     };
+    use super::{RsyncProgressEvent, apply_terminal_event};
     use crate::adapters::config::env::EnvConfig;
     use crate::adapters::id_generator::uuid::UuidIds;
     use crate::adapters::repo::dashmap::rsync::DashMapRsyncRepo;
@@ -920,12 +786,20 @@ mod tests {
     use crate::adapters::rsync::fake::transport::FakeRsyncTransport;
     use crate::adapters::rsync::sftp::fake::FakeRsyncSftpFs;
     use crate::adapters::ssh::fake::FakeSshClient;
+    use crate::application::rsync_sync::ResourceKind;
+    use crate::application::rsync_sync_deps::RsyncSyncDeps;
+    use crate::application::rsync_sync_request::RsyncSyncRequest;
+    use crate::application::rsync_transport_picked::RsyncTransportPicked;
+    use crate::application::rsync_transport_selection::RsyncTransportSelection;
+    use crate::domain::address::Address;
     use crate::domain::error::DomainError;
-    use crate::domain::identity::Address;
     use crate::domain::ids::SessionId;
-    use crate::domain::rsync::{RsyncSession, TerminalStatus};
+    use crate::domain::rsync::RsyncSession;
     use crate::domain::rsync_ids::RsyncId;
+    use crate::domain::rsync_stats::RsyncStats;
     use crate::domain::session::SessionEntity;
+    use crate::domain::terminal_status::TerminalStatus;
+    use crate::ports::resource_end::ResourceEndSink;
     use crate::ports::rsync_repo::RsyncRepository;
     use crate::ports::session_repo::SessionRepository;
     use std::sync::Arc;
@@ -1347,19 +1221,19 @@ mod tests {
 
     #[derive(Debug, Default)]
     struct RecordingEndSink {
-        terminals: std::sync::Mutex<Vec<(crate::ports::subscriber_registry::ResourceKind, String)>>,
+        terminals: std::sync::Mutex<Vec<(crate::ports::resource_kind::ResourceKind, String)>>,
         ends: std::sync::Mutex<usize>,
     }
 
     impl crate::ports::resource_end::ResourceEndSink for RecordingEndSink {
-        fn end(&self, _kind: crate::ports::subscriber_registry::ResourceKind, _id: &str) {
+        fn end(&self, _kind: crate::ports::resource_kind::ResourceKind, _id: &str) {
             *self
                 .ends
                 .lock()
                 .unwrap_or_else(|poisoned| poisoned.into_inner()) += 1;
         }
 
-        fn terminal(&self, kind: crate::ports::subscriber_registry::ResourceKind, id: &str) {
+        fn terminal(&self, kind: crate::ports::resource_kind::ResourceKind, id: &str) {
             self.terminals
                 .lock()
                 .unwrap_or_else(|poisoned| poisoned.into_inner())
@@ -1380,11 +1254,6 @@ mod tests {
 
     #[tokio::test(flavor = "multi_thread")]
     async fn sync_completed_publishes_then_closes() {
-        use super::{RsyncProgressEvent, RsyncStatus, apply_terminal_event};
-        use crate::domain::rsync::RsyncStats;
-        use crate::ports::resource_end::ResourceEndSink;
-        use crate::ports::subscriber_registry::ResourceKind;
-
         let (session, rsync_id, sink) = terminal_fixture();
         let typed: Arc<dyn ResourceEndSink> = Arc::clone(&sink) as Arc<dyn ResourceEndSink>;
         let event = RsyncProgressEvent::SyncCompleted {
@@ -1420,10 +1289,6 @@ mod tests {
 
     #[tokio::test(flavor = "multi_thread")]
     async fn session_failed_publishes_then_closes() {
-        use super::{RsyncProgressEvent, RsyncStatus, apply_terminal_event};
-        use crate::ports::resource_end::ResourceEndSink;
-        use crate::ports::subscriber_registry::ResourceKind;
-
         let (session, rsync_id, sink) = terminal_fixture();
         let typed: Arc<dyn ResourceEndSink> = Arc::clone(&sink) as Arc<dyn ResourceEndSink>;
         let event = RsyncProgressEvent::SessionFailed {
@@ -1447,10 +1312,6 @@ mod tests {
     }
 
     async fn pump_until_end(transport: &FakeRsyncTransport) -> Arc<RecordingEndSink> {
-        use super::RsyncStatus;
-        use crate::ports::resource_end::ResourceEndSink;
-        use crate::ports::subscriber_registry::ResourceKind;
-
         let (session, rsync_id, sink) = terminal_fixture();
         let typed: Arc<dyn ResourceEndSink> = Arc::clone(&sink) as Arc<dyn ResourceEndSink>;
         super::pump_progress_events(transport, &rsync_id, &session, Some(&typed)).await;

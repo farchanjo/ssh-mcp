@@ -23,19 +23,18 @@
 //! re-checking the outcome cell. A `notify_waiters()` that lands between
 //! the first check and the await therefore has a registered waker to hit.
 
-use std::sync::Arc;
-use std::sync::atomic::{AtomicUsize, Ordering};
-
-use dashmap::DashMap;
-use dashmap::mapref::entry::Entry;
-use tokio::sync::{Notify, OnceCell};
-
 use crate::domain::error::DomainError;
 use crate::domain::identity::ConnectIdentity;
 use crate::domain::session::SessionEntity;
-use crate::ports::connect_flight::{
-    ConnectFlightPort, FlightBegin, FlightLeader, FlightOutcomeSink,
-};
+use crate::ports::connect_flight::ConnectFlightPort;
+use crate::ports::flight_begin::FlightBegin;
+use crate::ports::flight_leader::FlightLeader;
+use crate::ports::flight_outcome_sink::FlightOutcomeSink;
+use dashmap::DashMap;
+use dashmap::mapref::entry::Entry;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use tokio::sync::{Notify, OnceCell};
 
 /// Slot owned by the leader while a flight is in flight.
 #[derive(Debug, Default)]
@@ -159,10 +158,12 @@ async fn wait_for_outcome(slot: Arc<FlightSlot>) -> FlightBegin {
     clippy::panic,
     reason = "tests use unwrap/expect/panic for brevity (production code keeps the lints at forbid)"
 )]
+#[cfg(test)]
 mod tests {
     use super::{ConnectFlightAdapter, FlightBegin};
+    use crate::domain::address::Address;
     use crate::domain::error::DomainError;
-    use crate::domain::identity::{Address, ConnectIdentity};
+    use crate::domain::identity::ConnectIdentity;
     use crate::domain::ids::SessionId;
     use crate::domain::session::SessionEntity;
     use crate::ports::connect_flight::ConnectFlightPort;

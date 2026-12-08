@@ -25,11 +25,14 @@
 //! a divergence between the test fixture and production wiring; v7
 //! across the board closes that gap.
 
-use uuid::Uuid;
-
-use crate::domain::ids::{CommandId, ForwardId, SessionId, ShellId, TransferId};
+use crate::domain::command_id::CommandId;
+use crate::domain::forward_id::ForwardId;
+use crate::domain::ids::SessionId;
 use crate::domain::rsync_ids::RsyncId;
+use crate::domain::shell_id::ShellId;
+use crate::domain::transfer_id::TransferId;
 use crate::ports::id_generator::IdGeneratorPort;
+use uuid::Uuid;
 
 /// Production id generator that wraps [`uuid::Uuid::now_v7`].
 ///
@@ -66,10 +69,9 @@ impl IdGeneratorPort for UuidIds {
 
 #[cfg(test)]
 mod tests {
-    use uuid::Uuid;
-
     use super::UuidIds;
     use crate::ports::id_generator::IdGeneratorPort;
+    use uuid::Uuid;
 
     #[test]
     fn uuid_ids_is_dyn_safe() {

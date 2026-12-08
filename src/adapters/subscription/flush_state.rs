@@ -55,9 +55,8 @@ impl FlushState {
     reason = "tests use unwrap for brevity per AGENTS.md test policy"
 )]
 mod tests {
-    use std::sync::Arc;
-
     use super::FlushState;
+    use std::sync::Arc;
 
     #[test]
     fn take_reports_nothing_on_a_clean_state() {

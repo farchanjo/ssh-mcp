@@ -42,25 +42,29 @@
 //! The whole module is gated behind `#[cfg(any(test, feature = "test-fixtures"))]`
 //! so it never reaches a release binary.
 
+use crate::domain::address::Address;
+use crate::domain::command::CommandEntity;
+use crate::domain::command_id::CommandId;
+use crate::domain::command_request::CommandRequest;
+use crate::domain::credentials::Credentials;
+use crate::domain::error::DomainError;
+use crate::domain::ids::SessionId;
+use crate::domain::session::SessionEntity;
+use crate::domain::shell::ShellEntity;
+use crate::domain::shell_id::ShellId;
+use crate::domain::shell_terminal::ShellTerminal;
+use crate::ports::command_handle::CommandHandle;
+use crate::ports::command_outcome::CommandOutcome;
+use crate::ports::forward_handle::ForwardHandle;
+use crate::ports::ssh_client::SshClientPort;
+use bytes::Bytes;
+use chrono::Utc;
+use std::io::ErrorKind as IoErrorKind;
 use std::sync::Arc;
 use std::sync::Mutex;
 use std::time::Duration;
-
-use bytes::Bytes;
-use chrono::Utc;
-
-use crate::domain::command::{CommandEntity, CommandRequest};
-use crate::domain::error::DomainError;
-use crate::domain::identity::{Address, Credentials};
-use crate::domain::ids::{CommandId, SessionId, ShellId};
-use crate::domain::session::SessionEntity;
-use crate::domain::shell::{ShellEntity, ShellTerminal};
-use std::io::ErrorKind as IoErrorKind;
-
 use tokio::net::TcpListener;
 use tokio::sync::Semaphore;
-
-use crate::ports::ssh_client::{CommandHandle, CommandOutcome, ForwardHandle, SshClientPort};
 
 /// Default rolling buffer size handed back by [`FakeSshClient::open_shell`]
 /// when a test does not customise it. Mirrors the production default in
@@ -793,10 +797,13 @@ impl SshClientPort for FakeSshClient {
 #[cfg(test)]
 mod tests {
     use super::{FakeSshCall, FakeSshClient};
+    use crate::domain::address::Address;
+    use crate::domain::credentials::Credentials;
     use crate::domain::error::DomainError;
-    use crate::domain::identity::{Address, Credentials};
-    use crate::domain::ids::{SessionId, ShellId};
-    use crate::domain::shell::{ShellStatus, ShellTerminal};
+    use crate::domain::ids::SessionId;
+    use crate::domain::shell_id::ShellId;
+    use crate::domain::shell_status::ShellStatus;
+    use crate::domain::shell_terminal::ShellTerminal;
     use crate::ports::ssh_client::SshClientPort;
     use bytes::Bytes;
     use std::time::Duration;

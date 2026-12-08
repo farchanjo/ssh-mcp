@@ -1,33 +1,10 @@
 //! `sub_close` use case: close a subscription lane.
 
-use std::sync::Arc;
-
+use crate::application::subscription_admin::unsubscribe_outcome::UnsubscribeOutcome;
+use crate::application::subscription_admin::unsubscribe_request::UnsubscribeRequest;
 use crate::domain::error::DomainError;
-use crate::domain::subscription::SubId;
-use crate::ports::subscriber_lane::LaneAdmin;
-
-/// Inbound DTO for `sub_close`.
-#[derive(Debug, Clone)]
-pub struct UnsubscribeRequest {
-    /// `SubId` to close.
-    pub sub_id: SubId,
-}
-
-/// Outbound DTO for `sub_close`.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct UnsubscribeOutcome {
-    /// Closed lane id.
-    pub sub_id: SubId,
-    /// URI the lane was bound to (when known — `None` for unknown lanes).
-    pub uri: Option<String>,
-    /// Lifecycle state observed at close time. Currently always
-    /// `closed` after a successful close; reserved for richer
-    /// lifecycle integrations.
-    pub lifecycle_state: &'static str,
-    /// Grace remaining in ms, when the lane was closed before its
-    /// grace timer fired. `None` for plain manual closes.
-    pub grace_remaining_ms: Option<u32>,
-}
+use crate::ports::lane_admin::LaneAdmin;
+use std::sync::Arc;
 
 /// `sub_close` use case.
 #[derive(Debug, Clone)]
@@ -78,12 +55,15 @@ impl UnsubscribeUseCase {
     reason = "tests use unwrap for brevity per AGENTS.md test policy"
 )]
 mod tests {
-    use super::{UnsubscribeRequest, UnsubscribeUseCase};
+    use super::UnsubscribeUseCase;
     use crate::application::subscription_admin::query::tests::{lane_admin, lane_admin_concrete};
+    use crate::application::subscription_admin::unsubscribe_request::UnsubscribeRequest;
     use crate::domain::error::DomainError;
     use crate::domain::subscription::SubId;
-    use crate::ports::subscriber_lane::{LaneAdmin, LanePolicy, SubscriberLaneAsync};
-    use crate::ports::subscriber_registry::ResourceKind;
+    use crate::ports::lane_admin::LaneAdmin;
+    use crate::ports::lane_policy::LanePolicy;
+    use crate::ports::local_subscriber_lane_async::SubscriberLaneAsync;
+    use crate::ports::resource_kind::ResourceKind;
     use std::sync::Arc;
 
     #[tokio::test(flavor = "multi_thread")]

@@ -6,7 +6,7 @@
 //! bridge and the list-render surfaces.
 
 use crate::application::read_resource::canonical_uri;
-use crate::ports::subscriber_registry::ResourceKind;
+use crate::ports::resource_kind::ResourceKind;
 
 /// Alert emitted when a resource crosses the warn / kill threshold.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -67,7 +67,7 @@ pub fn alert_canonical_uri(alert: &LeakRiskAlert) -> String {
 )]
 mod tests {
     use super::{LeakRiskAlert, LeakRiskSeverity, alert_canonical_uri};
-    use crate::ports::subscriber_registry::ResourceKind;
+    use crate::ports::resource_kind::ResourceKind;
 
     #[test]
     fn leak_risk_alert_eq_is_field_wise() {

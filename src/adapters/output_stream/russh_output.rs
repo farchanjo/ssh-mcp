@@ -22,7 +22,7 @@
 //!   future fakes that *do* await on a debounce barrier).
 //! - The reported `last_seq` is `0`. Sequence numbers are minted
 //!   centrally by
-//!   [`crate::ports::subscription::SubscriberRegistry::next_seq`] and
+//!   [`crate::ports::subscriber_registry::SubscriberRegistryPort::next_seq`] and
 //!   bound to a `(ResourceKind, id)` pair; the producer record itself
 //!   never holds them. Callers that need precise gap detection layer
 //!   the registry value on top of the snapshot.
@@ -31,30 +31,29 @@
 //!   shells). It is *not* the cumulative byte count since the producer
 //!   started — neither the command nor the shell record retains that
 //!   figure today. The
-//!   [`crate::ports::subscription::SubscriberRegistry`] tracks
+//!   [`crate::ports::subscriber_registry::SubscriberRegistryPort`] tracks
 //!   per-subscriber cursors when full reconciliation is required.
 //!
 //! ## What the adapter does **not** do
 //!
 //! - It does not subscribe to the underlying broadcast channels. The
 //!   live fan-out path goes through
-//!   [`crate::ports::subscription::SubscriberRegistry`]; this adapter
+//!   [`crate::ports::subscriber_registry::SubscriberRegistryPort`]; this adapter
 //!   only services the snapshot path used by `resources/read`.
 //! - It does not retain its own buffers. The russh adapter owns the
 //!   `arc-swap` payloads; this adapter never clones them, only takes
 //!   cheap `Arc` snapshots and copies bytes through `Bytes::copy_from_slice`.
 
-use std::sync::Arc;
-use std::sync::atomic::Ordering;
-
-use bytes::Bytes;
-use dashmap::DashMap;
-
 use crate::adapters::ssh::internal::async_command::OutputBuffer;
 use crate::adapters::ssh::russh_adapter::{CommandRecord, RusshAdapter, ShellRecord};
+use crate::domain::command_id::CommandId;
 use crate::domain::error::DomainError;
-use crate::domain::ids::{CommandId, ShellId};
+use crate::domain::shell_id::ShellId;
 use crate::ports::output_stream::{OutputSnapshot, OutputStreamPort};
+use bytes::Bytes;
+use dashmap::DashMap;
+use std::sync::Arc;
+use std::sync::atomic::Ordering;
 
 /// Production adapter implementing [`crate::ports::output_stream::OutputStreamPort`].
 #[derive(Clone, Debug)]
@@ -275,8 +274,10 @@ mod tests {
     use crate::adapters::ssh::internal::shell::{RingBuffer, RunningShell, WriteRequest};
     use crate::adapters::ssh::internal::types::{AsyncCommandInfo, AsyncCommandStatus};
     use crate::adapters::ssh::russh_adapter::{CommandRecord, ShellRecord};
+    use crate::domain::command_id::CommandId;
     use crate::domain::error::DomainError;
-    use crate::domain::ids::{CommandId, SessionId, ShellId};
+    use crate::domain::ids::SessionId;
+    use crate::domain::shell_id::ShellId;
     use crate::ports::output_stream::OutputStreamPort;
     use dashmap::DashMap;
     use std::sync::Arc;

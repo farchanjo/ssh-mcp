@@ -18,7 +18,7 @@
 //!    - `len(buffer) - initial_len >= min_bytes` (returns
 //!      [`ReadShellStatus::Open`] with the fresh snapshot);
 //!    - the shell repository now reports
-//!      [`crate::domain::shell::ShellStatus::Closed`] (returns
+//!      [`crate::domain::shell_status::ShellStatus::Closed`] (returns
 //!      [`ReadShellStatus::Closed`]);
 //!    - the wait deadline expires (returns [`ReadShellStatus::Timeout`] with
 //!      the latest snapshot).
@@ -43,19 +43,21 @@
 //! polling loop yields via [`tokio::time::sleep`] so the executor stays
 //! responsive even when the shell never produces new bytes.
 
-use std::sync::Arc;
-use std::time::Duration;
-
-use bytes::Bytes;
-use tokio::time::{Instant, sleep};
-
+use crate::application::read_shell_outcome::ReadShellOutcome;
+use crate::application::read_shell_request::ReadShellRequest;
+use crate::application::read_shell_status::ReadShellStatus;
 use crate::domain::error::DomainError;
-use crate::domain::ids::ShellId;
-use crate::domain::shell::ShellStatus;
+use crate::domain::shell_id::ShellId;
+use crate::domain::shell_status::ShellStatus;
 use crate::ports::clock::ClockPort;
 use crate::ports::config::ConfigPort;
-use crate::ports::output_stream::{OutputSnapshot, OutputStreamPort};
+use crate::ports::output_stream::OutputSnapshot;
+use crate::ports::output_stream::OutputStreamPort;
 use crate::ports::shell_repo::ShellRepository;
+use bytes::Bytes;
+use std::sync::Arc;
+use std::time::Duration;
+use tokio::time::{Instant, sleep};
 
 /// Cooperative polling cadence used by the long-poll loop. Small enough to
 /// keep wake latency well under one human-perceptible tick (50 ms) while
@@ -65,77 +67,6 @@ const WAIT_POLL_INTERVAL: Duration = Duration::from_millis(50);
 /// Default wait budget when the caller does not supply one. Matches v3
 /// `DEFAULT_WAIT_TIMEOUT_SECS` (30 s).
 const DEFAULT_WAIT_TIMEOUT: Duration = Duration::from_secs(30);
-
-/// Inbound DTO. Built by the rmcp tool wrapper (etapa H16).
-#[derive(Debug, Clone)]
-pub struct ReadShellRequest {
-    /// `SHELL_ID` returned from `ssh_shell_open`.
-    pub shell_id: ShellId,
-    /// Mark the bytes that were rendered as consumed (head-based pagination).
-    /// When `true` the use case sets [`ReadShellOutcome::bytes_consumed`] to
-    /// the rendered length; the production adapter is responsible for
-    /// honouring it against the rolling buffer.
-    pub clear: bool,
-    /// Maximum bytes returned in `data`. `None` defers to the inbound
-    /// adapter, which is responsible for clamping against
-    /// `output_default_bytes` / `output_bytes_cap`. When the snapshot
-    /// exceeds the cap the *head* is dropped (the most recent tail bytes are
-    /// preserved), matching v3 `render_output_block` semantics.
-    pub max_output_bytes: Option<usize>,
-    /// Long-poll fallback. When `true` the use case blocks until
-    /// `min_bytes` new bytes arrive, the shell closes, or
-    /// [`Self::wait_timeout`] expires. Prefer subscribing to
-    /// `shell://<shell_id>/output` for realtime push.
-    pub wait: bool,
-    /// Maximum time to block when [`Self::wait`] is `true`. `None` falls back
-    /// to the v3 default of 30 s. Capped by the inbound adapter before it
-    /// constructs this DTO.
-    pub wait_timeout: Option<Duration>,
-    /// Minimum new bytes to wait for before returning (only with `wait`).
-    /// `None` defaults to 1 (any new byte returns). Capped at the resolved
-    /// `max_output_bytes` budget. Floor: 1.
-    pub min_bytes: Option<usize>,
-}
-
-/// Outbound DTO surfacing every observable result the rmcp tool wrapper
-/// must render.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct ReadShellOutcome {
-    /// Echoed back so the caller can correlate without recreating the
-    /// request.
-    pub shell_id: ShellId,
-    /// Final lifecycle state observed at snapshot time.
-    pub status: ReadShellStatus,
-    /// Buffered bytes, head-truncated to
-    /// [`ReadShellRequest::max_output_bytes`] when set.
-    pub data: Bytes,
-    /// Latest sequence number from the output stream snapshot. Lets clients
-    /// correlate this snapshot with subsequent `resources/read` cursor pages.
-    pub last_seq: u64,
-    /// Number of bytes the inbound adapter should treat as consumed (and
-    /// drain from the head of the rolling buffer). `0` when `clear=false`
-    /// or when the rendered window was empty.
-    pub bytes_consumed: usize,
-    /// Echo of [`ReadShellRequest::max_output_bytes`]. The render layer
-    /// caps its output block at this value (falling back to a 16 KiB
-    /// default only when the caller omitted the argument) so it never
-    /// re-truncates below the budget the caller explicitly asked for.
-    pub max_output_bytes: Option<usize>,
-}
-
-/// Lifecycle outcome surfaced to the inbound adapter.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum ReadShellStatus {
-    /// Shell is still open. Returned in snapshot mode and when long-poll
-    /// observed `>= min_bytes` new output.
-    Open,
-    /// Shell transitioned to [`ShellStatus::Closed`] before the wait
-    /// completed.
-    Closed,
-    /// Long-poll deadline expired before `min_bytes` new bytes arrived.
-    /// `data` carries whatever was buffered at deadline time.
-    Timeout,
-}
 
 /// Read-shell use case generic over every adapter dependency.
 #[derive(Debug)]
@@ -310,17 +241,21 @@ fn head_truncate(buf: Bytes, max: Option<usize>) -> Bytes {
 
 #[cfg(test)]
 mod tests {
-    use super::{
-        DEFAULT_WAIT_TIMEOUT, ReadShellOutcome, ReadShellRequest, ReadShellStatus,
-        ReadShellUseCase, head_truncate,
-    };
+    use super::{DEFAULT_WAIT_TIMEOUT, ReadShellUseCase, head_truncate};
     use crate::adapters::clock::fake::FakeClock;
     use crate::adapters::config::memory::MapConfig;
     use crate::adapters::repo::dashmap::shell::DashMapShellRepo;
+    use crate::application::read_shell_outcome::ReadShellOutcome;
+    use crate::application::read_shell_request::ReadShellRequest;
+    use crate::application::read_shell_status::ReadShellStatus;
     use crate::domain::error::DomainError;
-    use crate::domain::ids::{SessionId, ShellId};
-    use crate::domain::shell::{ShellEntity, ShellStatus, ShellTerminal};
-    use crate::ports::output_stream::{OutputSnapshot, OutputStreamPort};
+    use crate::domain::ids::SessionId;
+    use crate::domain::shell::ShellEntity;
+    use crate::domain::shell_id::ShellId;
+    use crate::domain::shell_status::ShellStatus;
+    use crate::domain::shell_terminal::ShellTerminal;
+    use crate::ports::output_stream::OutputSnapshot;
+    use crate::ports::output_stream::OutputStreamPort;
     use crate::ports::shell_repo::ShellRepository;
     use bytes::Bytes;
     use chrono::Utc;
@@ -364,7 +299,7 @@ mod tests {
     impl OutputStreamPort for FakeOutputStream {
         async fn snapshot_command(
             &self,
-            id: &crate::domain::ids::CommandId,
+            id: &crate::domain::command_id::CommandId,
         ) -> Result<OutputSnapshot, DomainError> {
             Err(DomainError::CommandNotFound(id.clone()))
         }

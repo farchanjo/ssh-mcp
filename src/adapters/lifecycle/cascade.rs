@@ -21,15 +21,13 @@
 //! - Zero `Mutex`. Hook invocations cross thread boundaries through
 //!   `Arc<dyn Fn(SessionId) + Send + Sync>` only.
 
+use crate::domain::ids::SessionId;
+use crate::ports::resource_kind::ResourceKind;
+use arc_swap::ArcSwap;
+use dashmap::DashMap;
 use std::fmt;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU8, AtomicUsize, Ordering};
-
-use arc_swap::ArcSwap;
-use dashmap::DashMap;
-
-use crate::domain::ids::SessionId;
-use crate::ports::subscriber_registry::ResourceKind;
 
 /// Cascade callback signature. Receives the session that just released
 /// its last active resource and may trigger the disconnect path.
@@ -225,12 +223,11 @@ impl CascadeCoordinator {
 
 #[cfg(test)]
 mod tests {
-    use std::sync::Arc;
-    use std::sync::atomic::{AtomicUsize, Ordering};
-
     use super::CascadeCoordinator;
     use crate::domain::ids::SessionId;
-    use crate::ports::subscriber_registry::ResourceKind;
+    use crate::ports::resource_kind::ResourceKind;
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicUsize, Ordering};
 
     fn sess(id: &str) -> SessionId {
         SessionId::new(id.to_string())

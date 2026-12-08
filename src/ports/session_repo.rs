@@ -1,10 +1,10 @@
 //! Session repository port.
 
-use chrono::{DateTime, Utc};
-
+use crate::domain::agent_id::AgentId;
 use crate::domain::error::DomainError;
-use crate::domain::ids::{AgentId, SessionId};
+use crate::domain::ids::SessionId;
 use crate::domain::session::SessionEntity;
+use chrono::{DateTime, Utc};
 
 /// Session repository port. Implementations may be sync internally
 /// (`DashMap`) but the trait stays async so future remote-backed adapters

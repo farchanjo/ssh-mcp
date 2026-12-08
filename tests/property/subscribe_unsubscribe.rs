@@ -14,9 +14,9 @@ use ssh_mcp::adapters::lifecycle::cascade::CascadeCoordinator;
 use ssh_mcp::adapters::lifecycle::refcount::RefcountedLifecycleAdapter;
 use ssh_mcp::domain::error::DomainError;
 use ssh_mcp::domain::ids::SessionId;
-use ssh_mcp::domain::lifecycle::LifecyclePolicy;
+use ssh_mcp::domain::lifecycle_policy::LifecyclePolicy;
 use ssh_mcp::ports::lifecycle_policy::LifecyclePolicyPort;
-use ssh_mcp::ports::subscriber_registry::ResourceKind;
+use ssh_mcp::ports::resource_kind::ResourceKind;
 
 fn build() -> Arc<RefcountedLifecycleAdapter<FakeClock>> {
     let clock = Arc::new(FakeClock::new(1_000_000));

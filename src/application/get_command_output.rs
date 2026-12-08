@@ -18,7 +18,7 @@
 //!    would impact every adapter / port consumer), so a small cooperative
 //!    polling loop is used here. The cadence is bounded so tests stay fast
 //!    and a closed channel does not spin.
-//! 3. Take a final [`OutputSnapshot`] via [`OutputStreamPort::snapshot_command`]
+//! 3. Take a final [`crate::ports::output_stream::OutputSnapshot`] via [`OutputStreamPort::snapshot_command`]
 //!    and head-truncate the stdout/stderr buffers to `max_output_bytes`
 //!    (preserving the *tail*, i.e. the most recent output — same semantics as
 //!    v3 `clamp_output_bytes` + `render_output_block`).
@@ -32,72 +32,23 @@
 //! polling loop yields via [`tokio::time::sleep`] so the executor stays
 //! responsive even when the command never completes.
 
-use std::sync::Arc;
-use std::time::Duration;
-
-use bytes::Bytes;
-use tokio::time::{Instant, sleep};
-
-use crate::domain::command::{CommandEntity, CommandStatus};
+use crate::application::get_command_output_request::GetCommandOutputRequest;
+use crate::application::get_command_output_result::GetCommandOutputResult;
+use crate::domain::command::CommandEntity;
+use crate::domain::command_id::CommandId;
+use crate::domain::command_status::CommandStatus;
 use crate::domain::error::DomainError;
-use crate::domain::ids::CommandId;
 use crate::ports::command_repo::CommandRepository;
 use crate::ports::output_stream::OutputStreamPort;
+use bytes::Bytes;
+use std::sync::Arc;
+use std::time::Duration;
+use tokio::time::{Instant, sleep};
 
 /// Cooperative polling cadence used by the wait loop. Small enough to keep
 /// completion latency well under one human-perceptible tick (50 ms) while
 /// avoiding a tight spin when the command never completes.
 const WAIT_POLL_INTERVAL: Duration = Duration::from_millis(50);
-
-/// Inbound DTO. Built by the rmcp tool wrapper (etapa H16).
-#[derive(Debug, Clone)]
-pub struct GetCommandOutputRequest {
-    /// `COMMAND_ID` returned from `ssh_exec`.
-    pub command_id: CommandId,
-    /// `true` to block until the command leaves
-    /// [`CommandStatus::Running`] or [`Self::wait_timeout`] elapses.
-    pub wait: bool,
-    /// Maximum time to block when [`Self::wait`] is `true`. `None` falls back
-    /// to the v3 default of 30 s. Capped at 300 s by the inbound adapter
-    /// before it constructs this DTO.
-    pub wait_timeout: Option<Duration>,
-    /// Maximum bytes returned in `stdout` / `stderr`. `None` defers to the
-    /// inbound adapter, which is responsible for clamping against
-    /// `SSH_MCP_OUTPUT_DEFAULT_BYTES` / `SSH_MCP_OUTPUT_MAX_BYTES_CAP`. When
-    /// the snapshot exceeds the cap the *head* is dropped (the most recent
-    /// tail bytes are preserved), matching v3 `render_output_block` semantics.
-    pub max_output_bytes: Option<usize>,
-}
-
-/// Outbound DTO surfacing every observable result the rmcp tool wrapper
-/// must render.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct GetCommandOutputResult {
-    /// Echoed back so the caller can correlate without recreating the request.
-    pub command_id: CommandId,
-    /// Final lifecycle state observed at snapshot time.
-    pub status: CommandStatus,
-    /// Stdout bytes, head-truncated to [`GetCommandOutputRequest::max_output_bytes`]
-    /// when set.
-    pub stdout: Bytes,
-    /// Stderr bytes, head-truncated under the same rule.
-    pub stderr: Bytes,
-    /// Captured exit code (set when [`Self::status`] is
-    /// [`CommandStatus::Completed`]).
-    pub exit_code: Option<i32>,
-    /// Optional error string set when the command failed before producing an
-    /// exit status. The current `CommandEntity` does not carry this field, so
-    /// it is `None` until the domain model grows it; preserved here so the
-    /// inbound adapter rendering is forward-compatible without another DTO
-    /// churn.
-    pub error: Option<String>,
-    /// `true` when the command exited because the configured timeout fired.
-    /// Mirrors v3's `timed_out` boolean.
-    pub timed_out: bool,
-    /// Latest sequence number from the output stream snapshot. Lets clients
-    /// correlate this snapshot with subsequent `resources/read` cursor pages.
-    pub last_seq: u64,
-}
 
 /// Get-command-output use case generic over every adapter dependency.
 #[derive(Debug)]
@@ -261,13 +212,15 @@ fn head_truncate(buf: Bytes, max: Option<usize>) -> Bytes {
 
 #[cfg(test)]
 mod tests {
-    use super::{
-        GetCommandOutputRequest, GetCommandOutputResult, GetCommandOutputUseCase, head_truncate,
-    };
+    use super::{GetCommandOutputUseCase, head_truncate};
     use crate::adapters::repo::dashmap::command::DashMapCommandRepo;
-    use crate::domain::command::{CommandEntity, CommandStatus};
+    use crate::application::get_command_output_request::GetCommandOutputRequest;
+    use crate::application::get_command_output_result::GetCommandOutputResult;
+    use crate::domain::command::CommandEntity;
+    use crate::domain::command_id::CommandId;
+    use crate::domain::command_status::CommandStatus;
     use crate::domain::error::DomainError;
-    use crate::domain::ids::{CommandId, SessionId};
+    use crate::domain::ids::SessionId;
     use crate::ports::command_repo::CommandRepository;
     use crate::ports::output_stream::{OutputSnapshot, OutputStreamPort};
     use bytes::Bytes;
@@ -306,14 +259,14 @@ mod tests {
 
         async fn snapshot_shell(
             &self,
-            id: &crate::domain::ids::ShellId,
+            id: &crate::domain::shell_id::ShellId,
         ) -> Result<OutputSnapshot, DomainError> {
             Err(DomainError::ShellNotFound(id.clone()))
         }
 
         async fn shell_produced_total(
             &self,
-            id: &crate::domain::ids::ShellId,
+            id: &crate::domain::shell_id::ShellId,
         ) -> Result<u64, DomainError> {
             Ok(self.snapshot_shell(id).await?.byte_cursor)
         }

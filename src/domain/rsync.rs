@@ -22,177 +22,13 @@
 //!   future Wire / SFTP transports; the push lane wires through the
 //!   v5 channel-mux pipeline unchanged.
 
-use std::sync::atomic::{AtomicU8, AtomicU64, Ordering};
-
-use serde::{Deserialize, Serialize};
-
+use crate::domain::file_outcome::FileOutcome;
 use crate::domain::ids::SessionId;
 use crate::domain::rsync_ids::RsyncId;
-
-/// Final or in-flight aggregate counters. Every field is monotonic
-/// non-decreasing during a session — the transport never adjusts a
-/// counter downward.
-///
-/// Lives in the domain layer because both the use-case state machine
-/// and the transport-layer push-event projection ride this same
-/// shape; keeping it under `domain::rsync` lets every other module
-/// re-export it via a single canonical path.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
-pub struct RsyncStats {
-    /// Files the sync planned to handle (file-list size).
-    pub files_total: u64,
-    /// Files the sync actually finished (success or skip).
-    pub files_done: u64,
-    /// Bytes the sync planned to handle (sum of source file sizes).
-    pub bytes_total: u64,
-    /// Bytes that crossed the wire after delta-sync.
-    pub bytes_transferred: u64,
-    /// Bytes the delta algorithm (or size+mtime match) avoided.
-    pub bytes_skipped: u64,
-    /// Files removed by `--delete`.
-    pub files_deleted: u64,
-    /// Files that hit a per-file error.
-    pub files_failed: u64,
-}
-
-impl RsyncStats {
-    /// Build a fresh zeroed stats instance — the canonical "session
-    /// has not started" snapshot the host loads into the
-    /// `RsyncSession` aggregate at session-open time.
-    #[must_use]
-    pub const fn zero() -> Self {
-        Self {
-            files_total: 0,
-            files_done: 0,
-            bytes_total: 0,
-            bytes_transferred: 0,
-            bytes_skipped: 0,
-            files_deleted: 0,
-            files_failed: 0,
-        }
-    }
-
-    /// Bandwidth-savings ratio expressed as permille (`0..=1000`),
-    /// `bytes_skipped * 1000 / bytes_total`. Uses integer arithmetic
-    /// so the workspace `as_conversions` lint stays happy. Returns
-    /// `0` when `bytes_total == 0` to avoid divide-by-zero. Saturates
-    /// to `u32::MAX` on the (degenerate) overflow path.
-    #[must_use]
-    pub fn savings_permille(self) -> u32 {
-        if self.bytes_total == 0 {
-            return 0;
-        }
-        let scaled = self.bytes_skipped.saturating_mul(1000_u64) / self.bytes_total;
-        u32::try_from(scaled).unwrap_or(u32::MAX)
-    }
-}
-
-/// Status byte tags. Stable wire bytes are documented per variant so
-/// a future loom test can pin the byte layout without referring to
-/// the source.
-#[repr(u8)]
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub enum RsyncStatus {
-    /// Session minted; not yet emitting frames. Wire byte: `0x01`.
-    Pending = 0x01,
-    /// Probe phase — server checking remote rsync version /
-    /// architecture. Wire byte: `0x02`.
-    Probing = 0x02,
-    /// Active sync (file-list or delta phase). Wire byte: `0x03`.
-    Running = 0x03,
-    /// Sync finished cleanly. Wire byte: `0x04`.
-    Completed = 0x04,
-    /// Sync failed mid-flight. Wire byte: `0x05`.
-    Failed = 0x05,
-    /// Server-issued cancel landed. Wire byte: `0x06`.
-    Cancelled = 0x06,
-}
-
-impl RsyncStatus {
-    /// Encode as the wire byte. Hand-written match keeps the codec
-    /// free of `as` casts (the workspace `as_conversions` lint is
-    /// `deny`).
-    #[must_use]
-    pub const fn byte(self) -> u8 {
-        match self {
-            Self::Pending => 0x01,
-            Self::Probing => 0x02,
-            Self::Running => 0x03,
-            Self::Completed => 0x04,
-            Self::Failed => 0x05,
-            Self::Cancelled => 0x06,
-        }
-    }
-
-    /// Decode from the wire byte. `None` for unknown bytes so the
-    /// caller can surface a typed `INTERNAL_ERROR` rather than
-    /// panicking.
-    #[must_use]
-    pub const fn from_byte(byte: u8) -> Option<Self> {
-        match byte {
-            0x01 => Some(Self::Pending),
-            0x02 => Some(Self::Probing),
-            0x03 => Some(Self::Running),
-            0x04 => Some(Self::Completed),
-            0x05 => Some(Self::Failed),
-            0x06 => Some(Self::Cancelled),
-            _ => None,
-        }
-    }
-
-    /// `true` once the session reached a terminal state (no further
-    /// transitions accepted).
-    #[must_use]
-    pub const fn is_terminal(self) -> bool {
-        matches!(self, Self::Completed | Self::Failed | Self::Cancelled)
-    }
-}
-
-/// Terminal outcome a session can be forced to.
-///
-/// The three terminal [`RsyncStatus`] variants only: a non-terminal
-/// status is unrepresentable at the [`RsyncSession::terminate`] call.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum TerminalStatus {
-    /// The sync finished cleanly.
-    Completed,
-    /// The sync aborted with an error.
-    Failed,
-    /// The sync was cancelled by the operator.
-    Cancelled,
-}
-
-impl From<TerminalStatus> for RsyncStatus {
-    fn from(outcome: TerminalStatus) -> Self {
-        match outcome {
-            TerminalStatus::Completed => Self::Completed,
-            TerminalStatus::Failed => Self::Failed,
-            TerminalStatus::Cancelled => Self::Cancelled,
-        }
-    }
-}
-
-/// One per-file outcome the transport reports back to the aggregate.
-///
-/// Kept in the domain layer so a caller states the event instead of
-/// the counter arithmetic; [`RsyncSession::record`] owns the
-/// `AcqRel` increments.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum FileOutcome {
-    /// The file completed. `bytes_transferred` / `bytes_skipped` are
-    /// the per-file deltas; both may be zero for a size+mtime skip
-    /// and the outcome still counts the file as done.
-    Done {
-        /// Bytes that crossed the wire for this file.
-        bytes_transferred: u64,
-        /// Bytes the delta algorithm avoided for this file.
-        bytes_skipped: u64,
-    },
-    /// The file was removed by `--delete`.
-    Deleted,
-    /// The file hit a per-file error (the sync continues).
-    Failed,
-}
+use crate::domain::rsync_stats::RsyncStats;
+use crate::domain::rsync_status::RsyncStatus;
+use crate::domain::terminal_status::TerminalStatus;
+use std::sync::atomic::{AtomicU8, AtomicU64, Ordering};
 
 /// Active rsync sync session aggregate.
 ///
@@ -373,37 +209,18 @@ impl RsyncSession {
 
 #[cfg(test)]
 mod tests {
-    use super::{FileOutcome, RsyncSession, RsyncStatus, TerminalStatus};
+    use super::RsyncSession;
     use crate::domain::ids::SessionId;
+    use crate::domain::rsync::FileOutcome;
     use crate::domain::rsync_ids::RsyncId;
+    use crate::domain::rsync_status::RsyncStatus;
+    use crate::domain::terminal_status::TerminalStatus;
 
     fn fresh() -> RsyncSession {
         RsyncSession::new(
             RsyncId::new("rs-1".to_string()),
             SessionId::new("sess-1".to_string()),
         )
-    }
-
-    #[test]
-    fn status_byte_round_trip_through_atomic() {
-        for status in [
-            RsyncStatus::Pending,
-            RsyncStatus::Probing,
-            RsyncStatus::Running,
-            RsyncStatus::Completed,
-            RsyncStatus::Failed,
-            RsyncStatus::Cancelled,
-        ] {
-            let byte = status.byte();
-            let back = RsyncStatus::from_byte(byte).unwrap_or_else(|| panic!("byte {byte:#x}"));
-            assert_eq!(back, status);
-        }
-    }
-
-    #[test]
-    fn status_byte_decodes_unknown_to_none() {
-        assert_eq!(RsyncStatus::from_byte(0x00), None);
-        assert_eq!(RsyncStatus::from_byte(0xFF), None);
     }
 
     #[test]
@@ -551,15 +368,5 @@ mod tests {
         assert_eq!(stats.bytes_skipped, 256);
         assert_eq!(stats.files_deleted, 1);
         assert_eq!(stats.files_failed, 1);
-    }
-
-    #[test]
-    fn is_terminal_distinguishes_terminal_from_in_flight_states() {
-        assert!(!RsyncStatus::Pending.is_terminal());
-        assert!(!RsyncStatus::Probing.is_terminal());
-        assert!(!RsyncStatus::Running.is_terminal());
-        assert!(RsyncStatus::Completed.is_terminal());
-        assert!(RsyncStatus::Failed.is_terminal());
-        assert!(RsyncStatus::Cancelled.is_terminal());
     }
 }

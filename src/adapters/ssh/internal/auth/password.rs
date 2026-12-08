@@ -1,10 +1,8 @@
 //! Password-based SSH authentication.
 
-use russh::client;
-
-use crate::adapters::ssh::internal::session::SshClientHandler;
-
 use crate::adapters::ssh::internal::auth::traits::AuthStrategy;
+use crate::adapters::ssh::internal::session::SshClientHandler;
+use russh::client;
 
 /// Password authentication strategy.
 ///

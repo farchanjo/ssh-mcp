@@ -4,10 +4,9 @@
 //! production [`crate::adapters::sftp::russh_sftp_adapter::RusshSftpAdapter`]
 //! and the per-session/global limits enforced when starting transfers.
 
-use std::fmt;
-
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
+use std::fmt;
 
 /// Status of a file transfer.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]

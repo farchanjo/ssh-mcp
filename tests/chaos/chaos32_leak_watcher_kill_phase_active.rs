@@ -16,9 +16,10 @@ use ssh_mcp::adapters::lifecycle::leak_watcher::{LeakWatcher, LeakWatcherConfig}
 use ssh_mcp::adapters::lifecycle::refcount::RefcountedLifecycleAdapter;
 use ssh_mcp::domain::error::DomainError;
 use ssh_mcp::domain::ids::SessionId;
-use ssh_mcp::domain::lifecycle::{LifecyclePolicy, LifecycleState};
+use ssh_mcp::domain::lifecycle::LifecycleState;
+use ssh_mcp::domain::lifecycle_policy::LifecyclePolicy;
 use ssh_mcp::ports::lifecycle_policy::LifecyclePolicyPort;
-use ssh_mcp::ports::subscriber_registry::ResourceKind;
+use ssh_mcp::ports::resource_kind::ResourceKind;
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn chaos32_kill_phase_force_closes_leaky_resource() {

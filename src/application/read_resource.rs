@@ -36,98 +36,33 @@
 //! Every `.await` is driven against owned types; the use case never
 //! holds a [`dashmap::DashMap`] guard across an await point.
 
-use std::error::Error as StdError;
-use std::fmt;
-use std::sync::Arc;
-
-use bytes::Bytes;
-use serde_json::json;
-
+use crate::application::cursor_mode::CursorMode;
+use crate::application::parse_error::ParseError;
+use crate::application::parsed_uri::ParsedUri;
+use crate::application::read_resource_outcome::ReadResourceOutcome;
+use crate::application::read_resource_request::ReadResourceRequest;
+use crate::domain::command_id::CommandId;
 use crate::domain::error::DomainError;
-use crate::domain::ids::{CommandId, PeerId, SessionId, ShellId, TransferId};
+#[cfg(feature = "port_forward")]
+use crate::domain::forward_id::ForwardId;
+use crate::domain::ids::SessionId;
+use crate::domain::peer_id::PeerId;
+use crate::domain::shell_id::ShellId;
+use crate::domain::transfer_id::TransferId;
 use crate::ports::command_repo::CommandRepository;
+use crate::ports::forward_repo::ForwardRepository;
 use crate::ports::output_stream::OutputStreamPort;
+use crate::ports::resource_kind::ResourceKind;
 use crate::ports::session_repo::SessionRepository;
 use crate::ports::shell_repo::ShellRepository;
-use crate::ports::subscriber_registry::{ResourceKind, SubscriberRegistryPort};
+use crate::ports::subscriber_registry::SubscriberRegistryPort;
 use crate::ports::transfer_repo::TransferRepository;
-
-#[cfg(feature = "port_forward")]
-use crate::domain::ids::ForwardId;
-use crate::ports::forward_repo::ForwardRepository;
+use bytes::Bytes;
+use serde_json::json;
+use std::sync::Arc;
 
 /// Default per-read payload cap in bytes.
 const DEFAULT_MAX_READ_BYTES: usize = 64 * 1024;
-
-/// `?cursor=` mode requested by the inbound caller.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum CursorMode {
-    /// Per-peer cursor stored in the subscription registry.
-    Auto,
-    /// Absolute byte offset.
-    At(u64),
-    /// Full snapshot (no cursor / `?cursor=0`).
-    Snapshot,
-}
-
-/// Parsed view of a ssh-mcp resource URI.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct ParsedUri {
-    /// Resource scheme.
-    pub kind: ResourceKind,
-    /// Resource id portion of the URI.
-    pub id: String,
-    /// Cursor mode requested by the caller.
-    pub cursor: CursorMode,
-}
-
-/// Errors returned by [`parse_uri`].
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum ParseError {
-    /// Scheme is not one of the five ssh-mcp schemes.
-    BadScheme(String),
-    /// The path portion does not contain a non-empty resource id.
-    MissingId,
-    /// The id segment contains characters outside the safe charset
-    /// (`[A-Za-z0-9_-]+`). Rejecting unsafe ids at parse time
-    /// prevents downstream URI matching, debouncer-key collisions, and
-    /// shell-escaping pitfalls.
-    BadIdCharset(String),
-    /// The sub-path does not match the scheme (e.g. `shell://abc/progress`).
-    BadSubPath {
-        /// Expected sub-path.
-        expected: &'static str,
-        /// Sub-path observed in the URI.
-        got: String,
-    },
-    /// `?cursor=` value is not `auto`, `0`, or a valid `u64`.
-    BadCursor(String),
-}
-
-impl fmt::Display for ParseError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::BadScheme(scheme) => write!(
-                f,
-                "unsupported scheme {scheme:?}: expected one of shell, command, transfer, session, forward, serial"
-            ),
-            Self::MissingId => write!(f, "resource URI is missing the resource id segment"),
-            Self::BadIdCharset(id) => write!(
-                f,
-                "resource id {id:?} contains unsafe characters: only [A-Za-z0-9_-] allowed"
-            ),
-            Self::BadSubPath { expected, got } => {
-                write!(f, "expected sub-path {expected:?} but found {got:?}")
-            }
-            Self::BadCursor(value) => write!(
-                f,
-                "invalid ?cursor= value {value:?}: expected auto, 0, or a non-negative integer"
-            ),
-        }
-    }
-}
-
-impl StdError for ParseError {}
 
 const fn sub_path_of(kind: ResourceKind) -> &'static str {
     match kind {
@@ -236,93 +171,6 @@ fn cursor_value(value: &str) -> Result<CursorMode, ParseError> {
         .parse::<u64>()
         .map(CursorMode::At)
         .map_err(|_parse_err| ParseError::BadCursor(value.to_string()))
-}
-
-/// Inbound DTO. The peer id is required even for stateless resources so
-/// the inbound adapter (etapa H16) can reuse the same plumbing it wires
-/// for [`crate::application::subscribe_resource`].
-#[derive(Debug, Clone)]
-pub struct ReadResourceRequest {
-    /// Caller-supplied URI.
-    pub uri: String,
-    /// Stable peer id used for `?cursor=auto` cursor tracking.
-    pub peer_id: PeerId,
-}
-
-/// Outbound DTO carrying the snapshot and the metadata callers must
-/// echo back through `_meta`.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum ReadResourceOutcome {
-    /// Shell PTY output buffer slice.
-    Shell {
-        /// Canonical URI (no `?cursor=`).
-        uri: String,
-        /// UTF-8 lossy slice of the rolling buffer.
-        data: Bytes,
-        /// New cursor value the peer should pass on the next read.
-        cursor: u64,
-        /// Cumulative buffer length at snapshot time.
-        buffer_size: u64,
-        /// Latest sequence number observed.
-        last_seq: u64,
-        /// Lifecycle hint string ("open" or "closed").
-        status: String,
-    },
-    /// Async command output (interleaved stdout + stderr, v3-compatible).
-    Command {
-        /// Canonical URI.
-        uri: String,
-        /// Stdout bytes.
-        stdout: Bytes,
-        /// Stderr bytes.
-        stderr: Bytes,
-        /// Composite cursor over the combined payload.
-        cursor: u64,
-        /// Combined buffer length at snapshot time.
-        buffer_size: u64,
-        /// Latest sequence number observed.
-        last_seq: u64,
-        /// Lifecycle hint string.
-        status: String,
-    },
-    /// Point-in-time SFTP transfer progress snapshot.
-    Transfer {
-        /// Canonical URI.
-        uri: String,
-        /// JSON-serialised payload (already rendered for transport).
-        json_payload: String,
-        /// Latest sequence number observed.
-        last_seq: u64,
-        /// Lifecycle hint string.
-        status: String,
-    },
-    /// SSH session health snapshot.
-    Session {
-        /// Canonical URI.
-        uri: String,
-        /// JSON-serialised payload (already rendered for transport).
-        json_payload: String,
-        /// Latest sequence number observed.
-        last_seq: u64,
-        /// Lifecycle hint string ("healthy"/"unhealthy"/"unknown").
-        status: String,
-    },
-    /// Port-forwarder event snapshot.
-    ///
-    /// Always present so the read dispatcher has a single outcome shape.
-    /// Only produced when the `port_forward` feature is enabled; the
-    /// disabled build rejects `forward://` reads with `FEATURE_DISABLED`
-    /// before constructing this variant.
-    Forward {
-        /// Canonical URI.
-        uri: String,
-        /// JSON-serialised payload.
-        json_payload: String,
-        /// Latest sequence number observed.
-        last_seq: u64,
-        /// Lifecycle hint string.
-        status: String,
-    },
 }
 
 /// Read-resource use case. Sub-registers retain `Arc` handles to every
@@ -927,42 +775,54 @@ fn u64_from_usize(value: usize) -> u64 {
 )]
 mod tests {
     use super::{
-        CursorMode, ParseError, ReadResourceOutcome, ReadResourceRequest, ReadResourceUseCase,
-        canonical_uri, parse_uri, split_combined_window, u64_from_usize, utf8_safe_end, window_end,
+        ReadResourceUseCase, canonical_uri, parse_uri, split_combined_window, u64_from_usize,
+        utf8_safe_end, window_end,
     };
     use crate::adapters::repo::dashmap::command::DashMapCommandRepo;
+    use crate::adapters::repo::dashmap::forward::DashMapForwardRepo;
     use crate::adapters::repo::dashmap::session::DashMapSessionRepo;
     use crate::adapters::repo::dashmap::shell::DashMapShellRepo;
     use crate::adapters::repo::dashmap::transfer::DashMapTransferRepo;
+    use crate::application::read_resource::CursorMode;
+    use crate::application::read_resource::ParseError;
+    use crate::application::read_resource_outcome::ReadResourceOutcome;
+    use crate::application::read_resource_request::ReadResourceRequest;
+    use crate::domain::address::Address;
     use crate::domain::command::CommandEntity;
+    use crate::domain::command_id::CommandId;
     use crate::domain::error::DomainError;
-    use crate::domain::identity::Address;
-    use crate::domain::ids::{CommandId, PeerId, SessionId, ShellId, TransferId};
-    use crate::domain::session::SessionEntity;
-    use crate::domain::shell::{ShellEntity, ShellTerminal};
-    use crate::domain::transfer::{TransferDirection, TransferEntity};
-    use crate::ports::command_repo::CommandRepository;
-    use crate::ports::output_stream::{OutputSnapshot, OutputStreamPort};
-    use crate::ports::session_repo::SessionRepository;
-    use crate::ports::shell_repo::ShellRepository;
-    use crate::ports::subscriber_registry::{
-        ResourceKind, SubscriberRegistryPort, SubscriberSnapshot,
-    };
-    use crate::ports::transfer_repo::TransferRepository;
-    use bytes::Bytes;
-    use chrono::{TimeZone, Utc};
-    use std::sync::Arc;
-    use std::sync::Mutex;
-    use std::sync::atomic::{AtomicU64, Ordering};
-    use std::time::Duration;
-
-    use crate::adapters::repo::dashmap::forward::DashMapForwardRepo;
     #[cfg(feature = "port_forward")]
     use crate::domain::forward::ForwardEntity;
     #[cfg(feature = "port_forward")]
-    use crate::domain::ids::ForwardId;
+    use crate::domain::forward_id::ForwardId;
+    use crate::domain::ids::SessionId;
+    use crate::domain::peer_id::PeerId;
+    use crate::domain::session::SessionEntity;
+    use crate::domain::shell::ShellEntity;
+    use crate::domain::shell_id::ShellId;
+    use crate::domain::shell_terminal::ShellTerminal;
+    use crate::domain::transfer::TransferEntity;
+    use crate::domain::transfer_direction::TransferDirection;
+    use crate::domain::transfer_id::TransferId;
+    use crate::ports::command_repo::CommandRepository;
     #[cfg(feature = "port_forward")]
     use crate::ports::forward_repo::ForwardRepository;
+    use crate::ports::output_stream::OutputSnapshot;
+    use crate::ports::output_stream::OutputStreamPort;
+    use crate::ports::resource_kind::ResourceKind;
+    use crate::ports::session_repo::SessionRepository;
+    use crate::ports::shell_repo::ShellRepository;
+    use crate::ports::subscriber_registry::SubscriberRegistryPort;
+    use crate::ports::subscriber_snapshot::SubscriberSnapshot;
+    use crate::ports::transfer_repo::TransferRepository;
+    use bytes::Bytes;
+    use chrono::TimeZone;
+    use chrono::Utc;
+    use std::sync::Arc;
+    use std::sync::Mutex;
+    use std::sync::atomic::AtomicU64;
+    use std::sync::atomic::Ordering;
+    use std::time::Duration;
 
     #[derive(Debug, Default)]
     struct StubOutput {
@@ -1821,6 +1681,7 @@ mod tests {
         }
     }
 
+    #[cfg(feature = "port_forward")]
     #[test]
     fn read_forward_is_capped_per_call_sync() {
         read_forward_is_capped_per_call();

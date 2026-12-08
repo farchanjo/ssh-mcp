@@ -14,15 +14,6 @@
 //! NDJSON op stream via the shared [`crate::embed::dispatcher`] entry
 //! point.
 
-use std::error::Error;
-use std::io::stderr;
-use std::time::Duration;
-
-use tokio::io::{AsyncBufRead, BufReader, stdin, stdout};
-use tokio::sync::mpsc;
-use tokio::task::JoinHandle;
-use tokio_util::sync::CancellationToken;
-
 use crate::adapters::config::internal::{
     grace_hard_secs, heartbeat_interval_secs, ndjson_line_max, resolve_mux_buffer,
     stats_interval_secs,
@@ -44,6 +35,14 @@ use crate::embed::parser::{NdjsonReader, Op, ParseOutcome};
 use crate::embed::signals::{spawn_signal_listener, wait_for_drain};
 use crate::infra::mcp::server::McpSshServer;
 use crate::ports::id_generator::IdGeneratorPort;
+use std::error::Error;
+use std::io::stderr;
+use std::time::Duration;
+use tokio::io::{AsyncBufRead, BufReader, stdin, stdout};
+use tokio::sync::mpsc;
+use tokio::task::JoinHandle;
+use tokio_util::sync::CancellationToken;
+use tracing_subscriber::EnvFilter;
 
 /// Boxed error alias so the binary entry signature stays simple.
 pub type EmbedRunError = Box<dyn Error + Send + Sync>;
@@ -390,7 +389,6 @@ fn synthesise_session_id() -> String {
 }
 
 fn install_subscriber() {
-    use tracing_subscriber::EnvFilter;
     let env_filter = EnvFilter::try_from_default_env().unwrap_or_else(|_| EnvFilter::new("info"));
     let _ = tracing_subscriber::fmt()
         .with_env_filter(env_filter)

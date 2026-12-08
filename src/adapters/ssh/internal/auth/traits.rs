@@ -10,9 +10,8 @@
 //! ([`super::chain::Strategy`]) so the chain remains dyn-free even
 //! though AFIT itself is not dyn-safe.
 
-use russh::client;
-
 use crate::adapters::ssh::internal::session::SshClientHandler;
+use russh::client;
 
 /// Trait for SSH authentication strategies that drive the russh
 /// handshake.

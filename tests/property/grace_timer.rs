@@ -13,9 +13,10 @@ use ssh_mcp::adapters::clock::fake::FakeClock;
 use ssh_mcp::adapters::lifecycle::cascade::CascadeCoordinator;
 use ssh_mcp::adapters::lifecycle::refcount::RefcountedLifecycleAdapter;
 use ssh_mcp::domain::ids::SessionId;
-use ssh_mcp::domain::lifecycle::{LifecyclePolicy, LifecycleState};
+use ssh_mcp::domain::lifecycle::LifecycleState;
+use ssh_mcp::domain::lifecycle_policy::LifecyclePolicy;
 use ssh_mcp::ports::lifecycle_policy::LifecyclePolicyPort;
-use ssh_mcp::ports::subscriber_registry::ResourceKind;
+use ssh_mcp::ports::resource_kind::ResourceKind;
 
 fn build_with_release() -> (Arc<RefcountedLifecycleAdapter<FakeClock>>, Arc<FakeClock>) {
     let clock = Arc::new(FakeClock::new(1_000_000));

@@ -19,13 +19,11 @@
 //! Compiled only under `#[cfg(test)]` or with the `test-fixtures`
 //! Cargo feature so this type never appears in a release binary.
 
+use crate::ports::clock::ClockPort;
+use chrono::{DateTime, Utc};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, Instant};
-
-use chrono::{DateTime, Utc};
-
-use crate::ports::clock::ClockPort;
 
 /// Frozen, manually advanced clock. Shared via [`Arc`] internally so
 /// every clone observes the same time.
@@ -116,11 +114,10 @@ impl ClockPort for FakeClock {
 
 #[cfg(test)]
 mod tests {
-    use std::thread;
-    use std::time::Duration;
-
     use super::FakeClock;
     use crate::ports::clock::ClockPort;
+    use std::thread;
+    use std::time::Duration;
 
     #[test]
     fn new_freezes_at_initial_ms() {

@@ -5,24 +5,24 @@
 //! [`crate::adapters::ssh::internal::client`]; the synchronous path lives
 //! in [`crate::adapters::ssh::internal::command`].
 
+use crate::adapters::config::internal::command_buffer_cap;
+use crate::adapters::ssh::internal::async_command::{OutputBuffer, OutputChunk, RunningCommand};
+use crate::adapters::ssh::internal::session::SshClientHandler;
+use crate::adapters::ssh::internal::types::AsyncCommandStatus;
+use crate::adapters::subscription::legacy::ResourceKind;
+use crate::adapters::subscription::legacy::SUBSCRIPTION_REGISTRY;
+use crate::domain::error::DomainError;
+use bytes::Bytes;
+use russh::ChannelMsg;
+use russh::{Channel, client};
 use std::fmt;
 use std::mem;
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
 use std::time::Duration;
-
-use bytes::Bytes;
-use russh::{Channel, ChannelMsg, client};
 use tokio::time;
 use tokio_util::sync::CancellationToken;
 use tracing::{info, warn};
-
-use crate::adapters::config::internal::command_buffer_cap;
-use crate::adapters::ssh::internal::async_command::{OutputBuffer, OutputChunk, RunningCommand};
-use crate::adapters::ssh::internal::session::SshClientHandler;
-use crate::adapters::ssh::internal::types::AsyncCommandStatus;
-use crate::adapters::subscription::legacy::{ResourceKind, SUBSCRIPTION_REGISTRY};
-use crate::domain::error::DomainError;
 
 /// Execute a command asynchronously on an SSH session.
 ///
@@ -216,7 +216,6 @@ async fn handle_cancellation(
     command_text: &str,
     command: &Arc<RunningCommand>,
 ) {
-    use russh::ChannelMsg;
     warn!("Async command cancelled: {command_text}");
     let _ = channel.close().await;
     // Drain inbound messages until the server acknowledges the close.
@@ -591,25 +590,34 @@ mod tests {
     /// Terminal command paths: pending bytes are delivered once, then the
     /// lane, the peer and the per-resource state go.
     mod terminal {
-        use std::sync::Arc;
-        use std::sync::Mutex;
-        use std::time::Duration;
-
-        use super::super::{AsyncCommandStatus, RunningCommand, broadcast_close};
         use crate::adapters::id_generator::uuid::UuidIds;
+        use crate::adapters::ssh::internal::async_command::RunningCommand;
+        use crate::adapters::ssh::internal::command_async::broadcast_close;
         use crate::adapters::ssh::internal::types::AsyncCommandInfo;
+        use crate::adapters::ssh::internal::types::AsyncCommandStatus;
         use crate::adapters::subscription::GLOBAL_FORWARDER_TEST_LOCK;
-        use crate::adapters::subscription::lane_bridge::{LaneFanoutBridge, install_lane_lifetime};
-        use crate::adapters::subscription::legacy::{ResourceKind, SUBSCRIPTION_REGISTRY};
+        use crate::adapters::subscription::lane_bridge::LaneFanoutBridge;
+        use crate::adapters::subscription::lane_bridge::install_lane_lifetime;
+        use crate::adapters::subscription::legacy::ResourceKind;
+        use crate::adapters::subscription::legacy::SUBSCRIPTION_REGISTRY;
         use crate::adapters::subscription::memory_registry::MemoryRegistry;
         use crate::adapters::subscription::subscriber_lane::SubscriberLaneAdapter;
         use crate::domain::error::DomainError;
-        use crate::domain::ids::PeerId;
+        use crate::domain::filter_rule::FilterRule;
         use crate::domain::inline_payload::InlinePayload;
-        use crate::domain::subscription::{FilterRule, LagPolicy, SubId, SubscriptionLifetime};
-        use crate::ports::notifier::{NotifierPort, PeerHandle, ProducerForwarder};
-        use crate::ports::subscriber_lane::{LanePolicy, SubscriberLaneAsync};
-        use crate::ports::subscriber_registry::ResourceKind as PortKind;
+        use crate::domain::lag_policy::LagPolicy;
+        use crate::domain::peer_id::PeerId;
+        use crate::domain::subscription::SubId;
+        use crate::domain::subscription_lifetime::SubscriptionLifetime;
+        use crate::ports::lane_policy::LanePolicy;
+        use crate::ports::local_subscriber_lane_async::SubscriberLaneAsync;
+        use crate::ports::notifier::NotifierPort;
+        use crate::ports::notifier::PeerHandle;
+        use crate::ports::notifier::ProducerForwarder;
+        use crate::ports::resource_kind::ResourceKind as PortKind;
+        use std::sync::Arc;
+        use std::sync::Mutex;
+        use std::time::Duration;
 
         #[derive(Debug, Default)]
         pub(super) struct RecordingNotifier {

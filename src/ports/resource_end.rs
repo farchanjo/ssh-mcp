@@ -5,9 +5,8 @@
 //! must not name the concrete registry, so they take this sync, dyn-safe
 //! sink instead and composition installs the implementation.
 
+use crate::ports::resource_kind::ResourceKind;
 use std::fmt;
-
-use crate::ports::subscriber_registry::ResourceKind;
 
 /// Sync, dyn-safe hook that ends one resource.
 ///
@@ -33,7 +32,7 @@ pub trait ResourceEndSink: fmt::Debug + Send + Sync + 'static {
 #[cfg(test)]
 mod tests {
     use super::ResourceEndSink;
-    use crate::ports::subscriber_registry::ResourceKind;
+    use crate::ports::resource_kind::ResourceKind;
 
     #[derive(Debug, Default)]
     struct Recorder {

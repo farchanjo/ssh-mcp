@@ -4,15 +4,15 @@
 //! `TransferStartedBuilder`, `TransferProgressBuilder` — but takes the v4
 //! use case Outcomes as input.
 
-use serde_json::{Value, json};
-
-use crate::application::download_file::DownloadOutcome;
-use crate::application::get_transfer_progress::GetTransferProgressResult;
-use crate::application::upload_file::UploadOutcome;
-use crate::domain::ids::AgentId;
-use crate::domain::transfer::{TransferDirection, TransferStatus};
+use crate::application::download_outcome::DownloadOutcome;
+use crate::application::get_transfer_progress_result::GetTransferProgressResult;
+use crate::application::upload_outcome::UploadOutcome;
+use crate::domain::agent_id::AgentId;
+use crate::domain::transfer_direction::TransferDirection;
+use crate::domain::transfer_status::TransferStatus;
 use crate::infra::mcp::helpers::output::{format_bytes_human, sanitize_value};
 use crate::infra::mcp::render::{append_next_line, append_subscribe_hint};
+use serde_json::{Value, json};
 
 /// Render an [`UploadOutcome`] as the v3 `SSH_UPLOAD: STARTED` block.
 #[must_use]
@@ -370,10 +370,12 @@ pub fn transfer_progress(result: &GetTransferProgressResult) -> Value {
 #[cfg(test)]
 mod tests {
     use super::{transfer_progress_render, upload_render};
-    use crate::application::get_transfer_progress::GetTransferProgressResult;
-    use crate::application::upload_file::UploadOutcome;
-    use crate::domain::ids::{SessionId, TransferId};
-    use crate::domain::transfer::{TransferDirection, TransferStatus};
+    use crate::application::upload_outcome::UploadOutcome;
+    use crate::domain::ids::SessionId;
+    use crate::domain::transfer_direction::TransferDirection;
+    use crate::domain::transfer_id::TransferId;
+    use crate::domain::transfer_status::TransferStatus;
+    use crate::infra::mcp::render::sftp::GetTransferProgressResult;
 
     #[test]
     fn upload_emits_started_block() {

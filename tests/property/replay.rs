@@ -10,9 +10,13 @@ use std::sync::Arc;
 use proptest::prelude::*;
 use ssh_mcp::adapters::id_generator::uuid::UuidIds;
 use ssh_mcp::adapters::subscription::subscriber_lane::SubscriberLaneAdapter;
-use ssh_mcp::domain::subscription::{FilterRule, LagPolicy, SubscriptionLifetime};
-use ssh_mcp::ports::subscriber_lane::{LanePolicy, SubscriberLaneAsync, SubscriberLanePort};
-use ssh_mcp::ports::subscriber_registry::ResourceKind;
+use ssh_mcp::domain::filter_rule::FilterRule;
+use ssh_mcp::domain::lag_policy::LagPolicy;
+use ssh_mcp::domain::subscription_lifetime::SubscriptionLifetime;
+use ssh_mcp::ports::lane_policy::LanePolicy;
+use ssh_mcp::ports::local_subscriber_lane_async::SubscriberLaneAsync;
+use ssh_mcp::ports::resource_kind::ResourceKind;
+use ssh_mcp::ports::subscriber_lane::SubscriberLanePort;
 
 const URI: &str = "shell://replay/output";
 
@@ -46,7 +50,7 @@ proptest! {
 
         let mut last = 0_u64;
         for t in targets {
-            rt.block_on(<SubscriberLaneAdapter::<UuidIds> as ssh_mcp::ports::subscriber_lane::SubscriberLaneAsync>::replay_from_cursor(&adapter, &sub_id, t)).unwrap();
+            rt.block_on(<SubscriberLaneAdapter::<UuidIds> as ssh_mcp::ports::local_subscriber_lane_async::SubscriberLaneAsync>::replay_from_cursor(&adapter, &sub_id, t)).unwrap();
             let observed = SubscriberLanePort::current_cursor(&*adapter, &sub_id, URI);
             prop_assert!(observed >= last, "replay regressed cursor");
             last = observed;
@@ -61,7 +65,7 @@ proptest! {
         let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
         let adapter = build();
         let phantom = ssh_mcp::domain::subscription::SubId::new("does-not-exist".to_string());
-        let result = rt.block_on(<SubscriberLaneAdapter::<UuidIds> as ssh_mcp::ports::subscriber_lane::SubscriberLaneAsync>::replay_from_cursor(&adapter, &phantom, cursor));
+        let result = rt.block_on(<SubscriberLaneAdapter::<UuidIds> as ssh_mcp::ports::local_subscriber_lane_async::SubscriberLaneAsync>::replay_from_cursor(&adapter, &phantom, cursor));
         prop_assert!(result.is_err());
     }
 }

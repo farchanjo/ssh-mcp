@@ -38,108 +38,26 @@
 //! await points. The `connect`/`health_check` ports return owned values so
 //! no shard-spanning borrows escape.
 
-use std::cmp::Reverse;
-use std::sync::Arc;
-use std::time::Duration;
-
+use crate::application::connect_outcome::ConnectOutcome;
+use crate::application::connect_request::ConnectRequest;
+use crate::domain::address::Address;
+use crate::domain::agent_id::AgentId;
 use crate::domain::error::DomainError;
-use crate::domain::identity::{Address, ConnectIdentity, Credentials};
-use crate::domain::ids::{AgentId, SessionId};
+use crate::domain::identity::ConnectIdentity;
+use crate::domain::ids::SessionId;
 use crate::domain::policy::ReusePolicy;
 use crate::domain::session::SessionEntity;
 use crate::ports::clock::ClockPort;
 use crate::ports::config::ConfigPort;
-use crate::ports::connect_flight::{ConnectFlightPort, FlightBegin, FlightLeader};
+use crate::ports::connect_flight::ConnectFlightPort;
+use crate::ports::flight_begin::FlightBegin;
+use crate::ports::flight_leader::FlightLeader;
 use crate::ports::id_generator::IdGeneratorPort;
 use crate::ports::session_repo::SessionRepository;
 use crate::ports::ssh_client::SshClientPort;
-
-/// Inbound DTO. Built by the rmcp tool wrapper (etapa H16).
-#[derive(Debug, Clone)]
-pub struct ConnectRequest {
-    /// Optional caller-supplied session id used for the explicit-reuse fast
-    /// path. When the id resolves to a healthy session the use case
-    /// short-circuits and returns [`ConnectOutcome::Reused`].
-    pub explicit_session_id: Option<SessionId>,
-    /// Target SSH endpoint.
-    pub address: Address,
-    /// Login username surfaced into the [`SessionEntity`]. Must match the
-    /// username embedded in [`Self::credentials`].
-    pub username: String,
-    /// Authentication material handed straight to the SSH client port.
-    pub credentials: Credentials,
-    /// Optional override for the connect timeout. Falls back to
-    /// [`ConfigPort::connect_timeout`] when absent.
-    pub timeout_secs: Option<u64>,
-    /// Optional override for the maximum retry budget. Surfaced into the
-    /// resolved configuration but not consumed by the use case directly —
-    /// the SSH client adapter is responsible for honouring it. Recorded so
-    /// that future use cases (e.g. a `reconnect_session`) can reuse the
-    /// same DTO without losing the override.
-    pub max_retries: Option<u32>,
-    /// Optional override for the initial retry delay. Same notes as
-    /// [`Self::max_retries`].
-    pub retry_delay_ms: Option<u64>,
-    /// Optional override for SSH zlib compression. `None` defers to
-    /// [`ConfigPort::compression_enabled`].
-    pub compress: Option<bool>,
-    /// Optional human-friendly label persisted on the session entity.
-    pub name: Option<String>,
-    /// `true` when the session must survive the inactivity sweeper.
-    pub persistent: bool,
-    /// Optional agent grouping. Persisted on the entity and registered in
-    /// the secondary index when present.
-    pub agent_id: Option<AgentId>,
-    /// Reuse strategy applied when identity matches exist.
-    pub reuse: ReusePolicy,
-}
-
-/// Outbound DTO surfacing every observable result the rmcp tool wrapper
-/// must render.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum ConnectOutcome {
-    /// A fresh session was opened. `replaced` counts the unhealthy identity
-    /// matches that were disconnected before the new connection. `retries`
-    /// echoes the number of retry attempts the SSH client adapter
-    /// consumed during the handshake.
-    Connected {
-        /// Newly persisted session entity.
-        session: SessionEntity,
-        /// Count of unhealthy matches purged before the fresh connect.
-        replaced: usize,
-        /// Retry attempts consumed by the SSH client adapter.
-        retries: u32,
-        /// Whether the session must survive the inactivity sweeper.
-        /// Sourced from [`ConnectRequest::persistent`].
-        persistent: bool,
-        /// Configured inactivity timeout. Used by the renderer to compute
-        /// the `EXPIRES_AT` line so LLMs can ping before the TTL fires.
-        /// Skipped in the render when `persistent = true`.
-        inactivity_timeout: Duration,
-    },
-    /// An existing session was reused (either via explicit id or via the
-    /// [`ReusePolicy::Auto`] path).
-    Reused {
-        /// The reused session entity, with its `last_health_check` /
-        /// `healthy` fields refreshed.
-        session: SessionEntity,
-        /// Whether the original connect request was persistent. The use
-        /// case treats reused sessions as non-persistent unless the caller
-        /// supplied an `explicit_session_id` plus `persistent = true`,
-        /// matching the way the SSH adapter scopes the inactivity sweeper.
-        persistent: bool,
-        /// Configured inactivity timeout, mirrored into the response so
-        /// the LLM can ping before TTL fires.
-        inactivity_timeout: Duration,
-    },
-    /// One or more identity matches were found under
-    /// [`ReusePolicy::Suggest`]; the caller decides whether to reuse one.
-    Suggested {
-        /// Healthy matches, newest first (or owned-first when
-        /// [`ConnectRequest::agent_id`] is supplied).
-        matches: Vec<SessionEntity>,
-    },
-}
+use std::cmp::Reverse;
+use std::sync::Arc;
+use std::time::Duration;
 
 /// Connect-session use case generic over every adapter dependency. The
 /// composition root pins concrete adapter types per binary; tests inject
@@ -424,15 +342,6 @@ where
     }
 }
 
-/// Outcome of probing every identity match.
-#[derive(Debug, Default)]
-struct IdentityMatches {
-    /// Healthy matches, newest first.
-    healthy: Vec<SessionEntity>,
-    /// Number of unhealthy matches that were disconnected.
-    replaced: usize,
-}
-
 /// Decorate the entity returned by the SSH client port with the request's
 /// optional metadata fields (`name`, `agent_id`). The SSH adapter doesn't
 /// know about these — they are use-case-level concerns.
@@ -502,18 +411,33 @@ fn decide_reuse(
     }
 }
 
+/// Outcome of probing every identity match.
+#[derive(Debug, Default)]
+struct IdentityMatches {
+    /// Healthy matches, newest first.
+    healthy: Vec<SessionEntity>,
+    /// Number of unhealthy matches that were disconnected.
+    replaced: usize,
+}
+
 #[cfg(test)]
 mod tests {
-    use super::{ConnectOutcome, ConnectRequest, ConnectSessionUseCase};
+    use super::ConnectSessionUseCase;
+    use super::rank_by_agent;
     use crate::adapters::clock::fake::FakeClock;
     use crate::adapters::config::memory::MapConfig;
     use crate::adapters::connect_flight::ConnectFlightAdapter;
     use crate::adapters::id_generator::deterministic::SequentialIds;
     use crate::adapters::repo::dashmap::session::DashMapSessionRepo;
     use crate::adapters::ssh::fake::{FakeSshCall, FakeSshClient};
+    use crate::application::connect_outcome::ConnectOutcome;
+    use crate::application::connect_request::ConnectRequest;
+    use crate::domain::address::Address;
+    use crate::domain::agent_id::AgentId;
+    use crate::domain::credentials::Credentials;
     use crate::domain::error::DomainError;
-    use crate::domain::identity::{Address, ConnectIdentity, Credentials};
-    use crate::domain::ids::{AgentId, SessionId};
+    use crate::domain::identity::ConnectIdentity;
+    use crate::domain::ids::SessionId;
     use crate::domain::policy::ReusePolicy;
     use crate::domain::session::SessionEntity;
     use crate::ports::session_repo::SessionRepository;
@@ -1029,7 +953,6 @@ mod tests {
 
     #[test]
     fn rank_by_agent_is_stable_within_groups() {
-        use super::rank_by_agent;
         let mine = AgentId::new("mine".to_string());
         let theirs = AgentId::new("theirs".to_string());
         let mut entries = vec![
@@ -1084,7 +1007,6 @@ mod tests {
 
     #[test]
     fn rank_by_agent_no_op_when_requester_has_no_agent_id() {
-        use super::rank_by_agent;
         let theirs = AgentId::new("theirs".to_string());
         let mut entries = vec![
             SessionEntity {

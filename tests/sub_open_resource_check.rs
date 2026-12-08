@@ -5,9 +5,11 @@
     reason = "tests use unwrap for brevity per AGENTS.md test policy"
 )]
 
-use ssh_mcp::application::subscription_admin::subscribe::SubscribeRequest;
+use ssh_mcp::application::subscription_admin::subscribe_request::SubscribeRequest;
 use ssh_mcp::domain::error::DomainError;
-use ssh_mcp::domain::subscription::{FilterRule, LagPolicy, SubscriptionLifetime};
+use ssh_mcp::domain::filter_rule::FilterRule;
+use ssh_mcp::domain::lag_policy::LagPolicy;
+use ssh_mcp::domain::subscription_lifetime::SubscriptionLifetime;
 
 fn req(uri: &str) -> SubscribeRequest {
     SubscribeRequest {

@@ -5,13 +5,12 @@
 //! The aggregate is immutable beyond the helpers provided here; mutation
 //! happens through use cases that produce a new entity instance.
 
-use std::time::Duration;
-
+use crate::domain::address::Address;
+use crate::domain::agent_id::AgentId;
+use crate::domain::ids::SessionId;
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
-
-use crate::domain::identity::Address;
-use crate::domain::ids::{AgentId, SessionId};
+use std::time::Duration;
 
 /// Snapshot of a single SSH session as understood by the domain layer.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

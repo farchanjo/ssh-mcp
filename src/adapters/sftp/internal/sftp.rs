@@ -13,31 +13,32 @@
 //! - `sftp_upload_streaming`: Streams a local file to remote via SFTP
 //! - `sftp_download_streaming`: Streams a remote file to local via SFTP
 
-use std::cmp::Ordering as CmpOrdering;
-use std::env;
-use std::fmt::Display;
-use std::io::{ErrorKind, SeekFrom};
-use std::path::{Path, PathBuf};
-use std::sync::Arc;
-use std::sync::atomic::{AtomicU64, Ordering};
-
+use crate::adapters::sftp::internal::transfer::CHUNK_SIZE;
+use crate::adapters::sftp::internal::transfer::TransferStatus;
+use crate::adapters::sftp::internal::types::ProgressEvent;
+use crate::adapters::ssh::internal::command::open_session_retry;
+use crate::adapters::ssh::internal::session::SshClientHandler;
+use crate::adapters::subscription::legacy::ResourceKind;
+use crate::adapters::subscription::legacy::SUBSCRIPTION_REGISTRY;
 use russh::client;
 use russh::{ChannelMsg, client::Msg as ClientMsg};
 use russh_sftp::client::SftpSession;
 use russh_sftp::client::fs::File as SftpFile;
 use russh_sftp::protocol::OpenFlags;
 use sha2::{Digest, Sha256};
+use std::cmp::Ordering as CmpOrdering;
+use std::env;
+use std::fmt::Display;
+use std::fmt::Write;
+use std::io::{ErrorKind, SeekFrom};
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
 use tokio::fs::{File, OpenOptions, metadata as tokio_metadata};
 use tokio::io::{AsyncReadExt, AsyncSeekExt, AsyncWriteExt};
 use tokio::sync::{Notify, OnceCell, broadcast, watch};
 use tokio_util::sync::CancellationToken;
 use tracing::{error, info};
-
-use crate::adapters::sftp::internal::transfer::{CHUNK_SIZE, TransferStatus};
-use crate::adapters::sftp::internal::types::ProgressEvent;
-use crate::adapters::ssh::internal::command::open_session_retry;
-use crate::adapters::ssh::internal::session::SshClientHandler;
-use crate::adapters::subscription::legacy::{ResourceKind, SUBSCRIPTION_REGISTRY};
 
 /// Bag of lock-free shared state plumbed into the streaming SFTP loops.
 ///
@@ -421,7 +422,6 @@ enum VerifyDirection {
 /// Lower-case hex encoding of a 32-byte sha256 digest. Used only for
 /// the human-readable error string; not on a hot path.
 fn hex_encode(bytes: &[u8; 32]) -> String {
-    use std::fmt::Write;
     let mut s = String::with_capacity(64);
     for b in bytes {
         let _ = write!(s, "{b:02x}");
@@ -1340,10 +1340,11 @@ fn record_download_progress(
 
 #[cfg(test)]
 mod tests {
-    use super::*;
 
     mod resume_plan_decision_matrix {
-        use super::*;
+        use crate::adapters::sftp::internal::resume::ResumePlan;
+        use crate::adapters::sftp::internal::resume::decide_download_plan;
+        use crate::adapters::sftp::internal::resume::decide_upload_plan;
 
         // ---- decide_upload_plan ----------------------------------------
 
@@ -1464,7 +1465,12 @@ mod tests {
     }
 
     mod verify_helpers {
-        use super::*;
+        use crate::adapters::sftp::internal::sftp::download_verify_command;
+        use crate::adapters::sftp::internal::sftp::hex_encode;
+        use crate::adapters::sftp::internal::sftp::parse_sha256_hex;
+        use crate::adapters::sftp::internal::sftp::sha256_local_prefix;
+        use crate::adapters::sftp::internal::sftp::shell_single_quote;
+        use crate::adapters::sftp::internal::sftp::upload_verify_command;
 
         #[test]
         fn shell_quote_wraps_in_single_quotes() {
@@ -1576,7 +1582,9 @@ mod tests {
     }
 
     mod resolve_local_path {
-        use super::*;
+        use crate::adapters::sftp::internal::sftp::PathBuf;
+        use crate::adapters::sftp::internal::sftp::home_dir;
+        use crate::adapters::sftp::internal::sftp::resolve_local_path;
 
         #[cfg(unix)]
         #[test]
@@ -1649,7 +1657,8 @@ mod tests {
     }
 
     mod expand_tilde_fn {
-        use super::*;
+        use crate::adapters::sftp::internal::sftp::expand_tilde;
+        use crate::adapters::sftp::internal::sftp::home_dir;
 
         #[test]
         fn test_tilde_slash_prefix() {
@@ -1690,7 +1699,7 @@ mod tests {
     }
 
     mod home_dir_fn {
-        use super::*;
+        use crate::adapters::sftp::internal::sftp::home_dir;
 
         #[test]
         fn test_home_dir_returns_some_on_most_systems() {
@@ -1704,7 +1713,7 @@ mod tests {
     }
 
     mod classify_transfer_error_fn {
-        use super::*;
+        use crate::adapters::sftp::internal::sftp::classify_transfer_error;
 
         #[test]
         fn test_file_not_found() {
@@ -1870,28 +1879,38 @@ mod tests {
     /// Terminal transfer paths deliver the pending window once, then close
     /// the lane and remove the state.
     mod terminal {
-        use std::path::Path;
-        use std::sync::atomic::{AtomicU64, Ordering};
-        use std::sync::{Arc, Mutex};
-        use std::time::Duration;
-
-        use super::super::{
-            ResumePlan, TransferShared, finalize_cancelled, finalize_completed, finalize_failed,
-        };
         use crate::adapters::id_generator::uuid::UuidIds;
+        use crate::adapters::sftp::internal::sftp::ResumePlan;
+        use crate::adapters::sftp::internal::sftp::TransferShared;
+        use crate::adapters::sftp::internal::sftp::finalize_cancelled;
+        use crate::adapters::sftp::internal::sftp::finalize_completed;
+        use crate::adapters::sftp::internal::sftp::finalize_failed;
         use crate::adapters::sftp::internal::transfer::TransferStatus;
         use crate::adapters::subscription::GLOBAL_FORWARDER_TEST_LOCK;
-        use crate::adapters::subscription::lane_bridge::{LaneFanoutBridge, install_lane_lifetime};
-        use crate::adapters::subscription::legacy::{ResourceKind, SUBSCRIPTION_REGISTRY};
+        use crate::adapters::subscription::lane_bridge::LaneFanoutBridge;
+        use crate::adapters::subscription::lane_bridge::install_lane_lifetime;
+        use crate::adapters::subscription::legacy::ResourceKind;
+        use crate::adapters::subscription::legacy::SUBSCRIPTION_REGISTRY;
         use crate::adapters::subscription::memory_registry::MemoryRegistry;
         use crate::adapters::subscription::subscriber_lane::SubscriberLaneAdapter;
         use crate::domain::error::DomainError;
-        use crate::domain::ids::PeerId;
+        use crate::domain::filter_rule::FilterRule;
         use crate::domain::inline_payload::InlinePayload;
-        use crate::domain::subscription::{FilterRule, LagPolicy, SubId, SubscriptionLifetime};
-        use crate::ports::notifier::{NotifierPort, PeerHandle, ProducerForwarder};
-        use crate::ports::subscriber_lane::{LanePolicy, SubscriberLaneAsync};
-        use crate::ports::subscriber_registry::ResourceKind as PortKind;
+        use crate::domain::lag_policy::LagPolicy;
+        use crate::domain::peer_id::PeerId;
+        use crate::domain::subscription::SubId;
+        use crate::domain::subscription_lifetime::SubscriptionLifetime;
+        use crate::ports::lane_policy::LanePolicy;
+        use crate::ports::local_subscriber_lane_async::SubscriberLaneAsync;
+        use crate::ports::notifier::NotifierPort;
+        use crate::ports::notifier::PeerHandle;
+        use crate::ports::notifier::ProducerForwarder;
+        use crate::ports::resource_kind::ResourceKind as PortKind;
+        use std::path::Path;
+        use std::sync::atomic::AtomicU64;
+        use std::sync::atomic::Ordering;
+        use std::sync::{Arc, Mutex};
+        use std::time::Duration;
 
         #[derive(Debug, Default)]
         struct RecordingNotifier {

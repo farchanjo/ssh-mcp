@@ -52,11 +52,11 @@
 //! `tag = (7 << 24) + wsz`) and the low 24 bits are the payload
 //! length.
 
-use bytes::Bytes;
-use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
-
 use crate::adapters::rsync::wire::session::WireSession;
 use crate::domain::error::DomainError;
+use bytes::Bytes;
+use tokio::io::AsyncWriteExt;
+use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite};
 
 /// Bias applied to mplex tags on the wire (`MPLEX_BASE` in `rsync.h`,
 /// also `7 << 24` in openrsync's `io.c::io_write_buf` line 148).
@@ -678,11 +678,15 @@ async fn read_u32_le<R: AsyncRead + Unpin + Send>(r: &mut R) -> Result<u32, Doma
     reason = "test code uses unwrap/expect for brevity per project convention"
 )]
 mod tests {
-    use super::{
-        MPLEX_BASE, MplexReader, MplexTag, MplexWriter, OOB_PAYLOAD_CAP, WIRE_TAG_TABLE_LEN,
-        WIRE_TAGS,
-    };
-    use crate::adapters::rsync::wire::session::WireSession;
+    use crate::adapters::rsync::wire::MplexReader;
+    use crate::adapters::rsync::wire::MplexWriter;
+    use crate::adapters::rsync::wire::WireSession;
+    use crate::adapters::rsync::wire::io::MPLEX_BASE;
+    use crate::adapters::rsync::wire::io::MplexTag;
+    use crate::adapters::rsync::wire::io::OOB_PAYLOAD_CAP;
+    use crate::adapters::rsync::wire::io::WIRE_TAG_TABLE_LEN;
+    use crate::adapters::rsync::wire::io::WIRE_TAGS;
+    use tokio::io::AsyncWriteExt;
     use tokio::io::duplex;
 
     #[test]
@@ -945,7 +949,6 @@ mod tests {
         let oversize_len = OOB_PAYLOAD_CAP + 16;
         let header =
             (u32::from(MplexTag::Info.to_wire()) << 24_u32) | u32::try_from(oversize_len).unwrap();
-        use tokio::io::AsyncWriteExt;
         w_inner.write_all(&header.to_le_bytes()).await.expect("h");
         w_inner.flush().await.expect("flush");
         let mut r = MplexReader::new(rr);

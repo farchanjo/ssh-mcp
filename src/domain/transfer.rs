@@ -1,55 +1,11 @@
-//! SFTP transfer aggregate value objects.
+//! SFTP transfer aggregate value object.
 
-use std::fmt;
-
+use crate::domain::ids::SessionId;
+use crate::domain::transfer_direction::TransferDirection;
+use crate::domain::transfer_id::TransferId;
+use crate::domain::transfer_status::TransferStatus;
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
-
-use crate::domain::ids::{SessionId, TransferId};
-
-/// Direction of a single SFTP transfer.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum TransferDirection {
-    /// Local file is being uploaded to the remote host.
-    Upload,
-    /// Remote file is being downloaded to the local host.
-    Download,
-}
-
-impl fmt::Display for TransferDirection {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::Upload => f.write_str("upload"),
-            Self::Download => f.write_str("download"),
-        }
-    }
-}
-
-/// Lifecycle states of a transfer.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum TransferStatus {
-    /// Transfer is currently in progress.
-    Running,
-    /// Transfer finished successfully.
-    Completed,
-    /// Transfer failed before completion.
-    Failed,
-    /// Transfer was cancelled by the operator.
-    Cancelled,
-}
-
-impl fmt::Display for TransferStatus {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::Running => f.write_str("running"),
-            Self::Completed => f.write_str("completed"),
-            Self::Failed => f.write_str("failed"),
-            Self::Cancelled => f.write_str("cancelled"),
-        }
-    }
-}
 
 /// Snapshot of a single transfer aggregate.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -159,7 +115,11 @@ impl TransferEntity {
 
 #[cfg(test)]
 mod tests {
-    use super::{SessionId, TransferDirection, TransferEntity, TransferId, TransferStatus};
+    use super::TransferEntity;
+    use crate::domain::ids::SessionId;
+    use crate::domain::transfer_direction::TransferDirection;
+    use crate::domain::transfer_id::TransferId;
+    use crate::domain::transfer_status::TransferStatus;
     use chrono::Utc;
 
     fn sample() -> TransferEntity {
@@ -232,11 +192,5 @@ mod tests {
             serde_json::from_str(v6_json).expect("v6 payload deserialises");
         assert_eq!(entity.resumed_from, 0);
         assert_eq!(entity.total_bytes, 1024);
-    }
-
-    #[test]
-    fn direction_display() {
-        assert_eq!(TransferDirection::Upload.to_string(), "upload");
-        assert_eq!(TransferDirection::Download.to_string(), "download");
     }
 }

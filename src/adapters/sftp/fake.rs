@@ -30,16 +30,17 @@
     dead_code,
     reason = "scripted helpers may be exercised selectively per test scenario"
 )]
-
+use crate::domain::error::DomainError;
+use crate::domain::ids::SessionId;
+use crate::domain::transfer::TransferEntity;
+use crate::domain::transfer_direction::TransferDirection;
+use crate::domain::transfer_id::TransferId;
+use crate::ports::download_request::DownloadRequest;
+use crate::ports::sftp_client::SftpClientPort;
+use crate::ports::upload_request::UploadRequest;
+use chrono::Utc;
 use std::sync::Arc;
 use std::sync::Mutex;
-
-use chrono::Utc;
-
-use crate::domain::error::DomainError;
-use crate::domain::ids::{SessionId, TransferId};
-use crate::domain::transfer::{TransferDirection, TransferEntity};
-use crate::ports::sftp_client::{DownloadRequest, SftpClientPort, UploadRequest};
 
 /// Single recorded interaction for assertion purposes.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -164,7 +165,7 @@ impl FakeSftpClient {
     /// Queue a successful `upload` outcome that resumed from the supplied
     /// byte offset (ADR 0010 Resume plan). The returned entity reports
     /// `total_bytes`, `resumed_from`, and stays in
-    /// [`crate::domain::transfer::TransferStatus::Running`] — same shape
+    /// [`crate::domain::transfer_status::TransferStatus::Running`] — same shape
     /// as a fresh transfer, just with a non-zero `resumed_from`.
     pub fn queue_upload_resumed(&self, total_bytes: u64, resumed_from: u64) {
         Self::push(
@@ -180,7 +181,7 @@ impl FakeSftpClient {
     /// Queue a successful `upload` outcome short-circuited via the
     /// ADR 0010 Skip plan: destination already matches the source. The
     /// returned entity has `bytes_transferred = total_bytes` and
-    /// terminal status [`crate::domain::transfer::TransferStatus::Completed`].
+    /// terminal status [`crate::domain::transfer_status::TransferStatus::Completed`].
     pub fn queue_upload_skipped(&self, total_bytes: u64) {
         Self::push(
             &self.inner.upload_queue,
@@ -416,7 +417,7 @@ const fn default_download_outcome() -> DownloadOutcome {
 /// - `skip_plan` -> entity is in [`TransferStatus::Completed`] with
 ///   `bytes_transferred = total_bytes` (Skip plan synchronous path).
 /// - Default -> v6.0 fresh transfer in
-///   [`crate::domain::transfer::TransferStatus::Running`].
+///   [`crate::domain::transfer_status::TransferStatus::Running`].
 #[expect(
     clippy::too_many_arguments,
     reason = "fake adapter helper kept inline; signature mirrors UploadOutcome / DownloadOutcome"
@@ -456,9 +457,13 @@ fn build_fake_entity(
 mod tests {
     use super::{FakeSftpCall, FakeSftpClient};
     use crate::domain::error::DomainError;
-    use crate::domain::ids::{SessionId, TransferId};
-    use crate::domain::transfer::{TransferDirection, TransferStatus};
-    use crate::ports::sftp_client::{DownloadRequest, SftpClientPort, UploadRequest};
+    use crate::domain::ids::SessionId;
+    use crate::domain::transfer_direction::TransferDirection;
+    use crate::domain::transfer_id::TransferId;
+    use crate::domain::transfer_status::TransferStatus;
+    use crate::ports::download_request::DownloadRequest;
+    use crate::ports::sftp_client::SftpClientPort;
+    use crate::ports::upload_request::UploadRequest;
 
     fn upload_request(session: &str) -> UploadRequest {
         UploadRequest {

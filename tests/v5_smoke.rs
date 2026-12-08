@@ -45,18 +45,25 @@ use ssh_mcp::adapters::lifecycle::leak_risk::{LeakRiskAlert, LeakRiskSeverity, L
 use ssh_mcp::adapters::lifecycle::leak_watcher::{LeakWatcher, LeakWatcherConfig};
 use ssh_mcp::adapters::lifecycle::refcount::RefcountedLifecycleAdapter;
 use ssh_mcp::adapters::subscription::subscriber_lane::{LaneMsg, SubscriberLaneAdapter};
-use ssh_mcp::application::subscription_admin::subscribe::{SubscribeRequest, SubscribeUseCase};
-use ssh_mcp::application::subscription_admin::toggle::{PauseSubUseCase, SubToggleRequest};
+use ssh_mcp::application::subscription_admin::sub_toggle_request::SubToggleRequest;
+use ssh_mcp::application::subscription_admin::subscribe::SubscribeUseCase;
+use ssh_mcp::application::subscription_admin::subscribe_request::SubscribeRequest;
+use ssh_mcp::application::subscription_admin::toggle::PauseSubUseCase;
 use ssh_mcp::composition::prod::{build_leak_server, build_server};
+use ssh_mcp::domain::filter_rule::FilterRule;
 use ssh_mcp::domain::ids::SessionId;
-use ssh_mcp::domain::lifecycle::LifecyclePolicy;
-use ssh_mcp::domain::subscription::{FilterRule, LagPolicy, SubId, SubscriptionLifetime};
+use ssh_mcp::domain::lag_policy::LagPolicy;
+use ssh_mcp::domain::lifecycle_policy::LifecyclePolicy;
+use ssh_mcp::domain::subscription::SubId;
+use ssh_mcp::domain::subscription_lifetime::SubscriptionLifetime;
 use ssh_mcp::infra::mcp::leak_warn_bridge::{LeakWarnBridgeHandle, spawn_with_receiver};
 use ssh_mcp::infra::mcp::progress::ProgressEmitter;
+use ssh_mcp::ports::lane_admin::LaneAdmin;
+use ssh_mcp::ports::lane_policy::LanePolicy;
 use ssh_mcp::ports::lifecycle_policy::LifecyclePolicyPort;
+use ssh_mcp::ports::local_subscriber_lane_async::SubscriberLaneAsync;
 use ssh_mcp::ports::notifier::LaneNotifierBridge;
-use ssh_mcp::ports::subscriber_lane::{LaneAdmin, LanePolicy, SubscriberLaneAsync};
-use ssh_mcp::ports::subscriber_registry::ResourceKind;
+use ssh_mcp::ports::resource_kind::ResourceKind;
 
 const PHASE3_TOOLS: [&str; 9] = [
     "sub_open",
@@ -321,10 +328,11 @@ async fn t12_pause_resume_round_trip_via_lane_admin() {
     // Direct adapter call -> same outcome via the dyn port.
     drop(lane);
     let lane2: Arc<dyn LaneAdmin> = Arc::clone(&adapter) as Arc<dyn LaneAdmin>;
-    let resume = ssh_mcp::application::subscription_admin::toggle::ResumeSubUseCase::new(
-        lane2,
-        Arc::new(NoopLaneBridge),
-    );
+    let resume =
+        ssh_mcp::application::subscription_admin::resume_sub_use_case::ResumeSubUseCase::new(
+            lane2,
+            Arc::new(NoopLaneBridge),
+        );
     let _ = resume
         .execute(SubToggleRequest {
             sub_id: sub_id.clone(),
@@ -454,7 +462,7 @@ async fn t11_list_sessions_includes_warn() {
     // Reach into the connection render to confirm the WARN line is
     // produced from the same probe surface — exercises the end-to-end
     // contract that this test covers.
-    use ssh_mcp::application::list_sessions::ListSessionsOutcome;
+    use ssh_mcp::application::list_sessions_outcome::ListSessionsOutcome;
     use ssh_mcp::infra::mcp::render::connection::sessions_warned_render;
     let outcome = ListSessionsOutcome {
         healthy: vec![],
@@ -499,12 +507,15 @@ async fn t_inline_push_handshake_records_capability() {
     use ssh_mcp::adapters::capability::registry::{CapabilityFlag, CapabilityRegistry};
     use ssh_mcp::adapters::id_generator::uuid::UuidIds;
     use ssh_mcp::adapters::subscription::subscriber_lane::SubscriberLaneAdapter;
-    use ssh_mcp::application::subscription_admin::subscribe::{SubscribeRequest, SubscribeUseCase};
+    use ssh_mcp::application::subscription_admin::subscribe::SubscribeUseCase;
+    use ssh_mcp::application::subscription_admin::subscribe_request::SubscribeRequest;
     use ssh_mcp::composition::prod::build_server;
-    use ssh_mcp::domain::ids::PeerId;
-    use ssh_mcp::domain::subscription::{FilterRule, LagPolicy, SubscriptionLifetime};
+    use ssh_mcp::domain::filter_rule::FilterRule;
+    use ssh_mcp::domain::lag_policy::LagPolicy;
+    use ssh_mcp::domain::peer_id::PeerId;
+    use ssh_mcp::domain::subscription_lifetime::SubscriptionLifetime;
+    use ssh_mcp::ports::lane_admin::LaneAdmin;
     use ssh_mcp::ports::notifier::PeerHandle;
-    use ssh_mcp::ports::subscriber_lane::LaneAdmin;
     use std::sync::Arc;
     use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -622,13 +633,16 @@ async fn t_inline_push_full_handshake_to_byte_delivery() {
     use ssh_mcp::adapters::id_generator::uuid::UuidIds;
     use ssh_mcp::adapters::subscription::lane_bridge::LaneFanoutBridge;
     use ssh_mcp::adapters::subscription::subscriber_lane::SubscriberLaneAdapter;
-    use ssh_mcp::application::subscription_admin::subscribe::{SubscribeRequest, SubscribeUseCase};
+    use ssh_mcp::application::subscription_admin::subscribe::SubscribeUseCase;
+    use ssh_mcp::application::subscription_admin::subscribe_request::SubscribeRequest;
     use ssh_mcp::domain::error::DomainError;
-    use ssh_mcp::domain::ids::PeerId;
+    use ssh_mcp::domain::filter_rule::FilterRule;
     use ssh_mcp::domain::inline_payload::InlinePayload;
-    use ssh_mcp::domain::subscription::{FilterRule, LagPolicy, SubscriptionLifetime};
+    use ssh_mcp::domain::lag_policy::LagPolicy;
+    use ssh_mcp::domain::peer_id::PeerId;
+    use ssh_mcp::domain::subscription_lifetime::SubscriptionLifetime;
+    use ssh_mcp::ports::lane_admin::LaneAdmin;
     use ssh_mcp::ports::notifier::{NotifierPort, PeerHandle};
-    use ssh_mcp::ports::subscriber_lane::LaneAdmin;
     use std::sync::Arc;
     use std::sync::Mutex as StdMutex;
     use std::sync::atomic::{AtomicBool, Ordering};
@@ -719,13 +733,16 @@ async fn t_inline_push_split_fragments_over_max() {
     use ssh_mcp::adapters::id_generator::uuid::UuidIds;
     use ssh_mcp::adapters::subscription::lane_bridge::LaneFanoutBridge;
     use ssh_mcp::adapters::subscription::subscriber_lane::SubscriberLaneAdapter;
-    use ssh_mcp::application::subscription_admin::subscribe::{SubscribeRequest, SubscribeUseCase};
+    use ssh_mcp::application::subscription_admin::subscribe::SubscribeUseCase;
+    use ssh_mcp::application::subscription_admin::subscribe_request::SubscribeRequest;
     use ssh_mcp::domain::error::DomainError;
-    use ssh_mcp::domain::ids::PeerId;
+    use ssh_mcp::domain::filter_rule::FilterRule;
     use ssh_mcp::domain::inline_payload::InlinePayload;
-    use ssh_mcp::domain::subscription::{FilterRule, LagPolicy, SubscriptionLifetime};
+    use ssh_mcp::domain::lag_policy::LagPolicy;
+    use ssh_mcp::domain::peer_id::PeerId;
+    use ssh_mcp::domain::subscription_lifetime::SubscriptionLifetime;
+    use ssh_mcp::ports::lane_admin::LaneAdmin;
     use ssh_mcp::ports::notifier::{NotifierPort, PeerHandle};
-    use ssh_mcp::ports::subscriber_lane::LaneAdmin;
     use std::sync::Arc;
     use std::sync::Mutex as StdMutex;
     use std::sync::atomic::{AtomicBool, Ordering};
@@ -834,13 +851,16 @@ async fn t_inline_push_record_tail_bytes_round_trip() {
     use ssh_mcp::adapters::subscription::lane_bridge::LaneFanoutBridge;
     use ssh_mcp::adapters::subscription::legacy::{ResourceKind, SUBSCRIPTION_REGISTRY};
     use ssh_mcp::adapters::subscription::subscriber_lane::SubscriberLaneAdapter;
-    use ssh_mcp::application::subscription_admin::subscribe::{SubscribeRequest, SubscribeUseCase};
+    use ssh_mcp::application::subscription_admin::subscribe::SubscribeUseCase;
+    use ssh_mcp::application::subscription_admin::subscribe_request::SubscribeRequest;
     use ssh_mcp::domain::error::DomainError;
-    use ssh_mcp::domain::ids::PeerId;
+    use ssh_mcp::domain::filter_rule::FilterRule;
     use ssh_mcp::domain::inline_payload::InlinePayload;
-    use ssh_mcp::domain::subscription::{FilterRule, LagPolicy, SubscriptionLifetime};
+    use ssh_mcp::domain::lag_policy::LagPolicy;
+    use ssh_mcp::domain::peer_id::PeerId;
+    use ssh_mcp::domain::subscription_lifetime::SubscriptionLifetime;
+    use ssh_mcp::ports::lane_admin::LaneAdmin;
     use ssh_mcp::ports::notifier::{NotifierPort, PeerHandle};
-    use ssh_mcp::ports::subscriber_lane::LaneAdmin;
     use std::sync::Arc;
     use std::sync::Mutex as StdMutex;
     use std::sync::atomic::{AtomicBool, Ordering};

@@ -8,22 +8,21 @@
 //!
 //! See [ADR 0004](../docs/adr/0004-channel-mux-fairness.md).
 
-use std::fmt;
-use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
-use std::sync::{Arc, OnceLock, Weak};
-
+use crate::adapters::subscription::subscriber_lane::LaneMsg;
+use crate::domain::subscription::SubId;
+use crate::ports::channel_mux::AggregateStats;
+use crate::ports::channel_mux::ChannelMuxPort;
 use arc_swap::ArcSwap;
 use dashmap::DashMap;
 use futures::future::select_all;
+use std::fmt;
+use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
+use std::sync::{Arc, OnceLock, Weak};
 use tokio::runtime::Handle;
 use tokio::sync::{Mutex as AsyncMutex, Notify, mpsc};
 use tokio::task::JoinHandle;
 use tokio_util::sync::CancellationToken;
 use tracing::debug;
-
-use crate::adapters::subscription::subscriber_lane::LaneMsg;
-use crate::domain::subscription::SubId;
-use crate::ports::channel_mux::{AggregateStats, ChannelMuxPort};
 
 /// Per-lane drain state held by the mux.
 struct LaneDrain {
@@ -361,18 +360,21 @@ impl ChannelMuxPort for ChannelMuxAdapter {
     reason = "tests use unwrap for brevity per AGENTS.md test policy"
 )]
 mod tests {
+    use super::{ChannelMuxAdapter, LaneMsg};
+    use crate::adapters::id_generator::uuid::UuidIds;
+    use crate::adapters::subscription::subscriber_lane::DEFAULT_LANE_BUFFER;
+    use crate::adapters::subscription::subscriber_lane::SubscriberLaneAdapter;
+    use crate::domain::filter_rule::FilterRule;
+    use crate::domain::lag_policy::LagPolicy;
+    use crate::domain::subscription::SubId;
+    use crate::domain::subscription_lifetime::SubscriptionLifetime;
+    use crate::ports::channel_mux::ChannelMuxPort;
+    use crate::ports::lane_policy::LanePolicy;
+    use crate::ports::local_subscriber_lane_async::SubscriberLaneAsync;
+    use crate::ports::subscriber_lane::SubscriberLanePort;
     use std::sync::Arc;
     use std::time::Duration;
-
     use tokio::time::sleep;
-
-    use super::{ChannelMuxAdapter, LaneMsg};
-    use crate::adapters::config::internal::DEFAULT_LANE_BUFFER;
-    use crate::adapters::id_generator::uuid::UuidIds;
-    use crate::adapters::subscription::subscriber_lane::SubscriberLaneAdapter;
-    use crate::domain::subscription::{FilterRule, LagPolicy, SubId, SubscriptionLifetime};
-    use crate::ports::channel_mux::ChannelMuxPort;
-    use crate::ports::subscriber_lane::{LanePolicy, SubscriberLaneAsync, SubscriberLanePort};
 
     fn build_lane(
         capacity: usize,
@@ -596,7 +598,7 @@ mod tests {
         let sub_id = lanes
             .open_lane(
                 "shell://replay/output".to_string(),
-                crate::ports::subscriber_registry::ResourceKind::Shell,
+                crate::ports::resource_kind::ResourceKind::Shell,
                 "replay".to_string(),
                 lane_policy(),
             )

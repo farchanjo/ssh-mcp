@@ -10,31 +10,10 @@
 //! [`build_use_cases`] helper (and the [`build_server`] factory) keeps a
 //! single, readable signature.
 
-use std::env;
-use std::error::Error;
-use std::io;
-use std::sync::Arc;
-
-use axum::Router;
-use dotenvy::dotenv;
-use rmcp::ServiceExt;
-use rmcp::transport::io::stdio;
-use rmcp::transport::streamable_http_server::session::local::LocalSessionManager;
-use rmcp::transport::streamable_http_server::{StreamableHttpServerConfig, StreamableHttpService};
-use tokio::net::TcpListener;
-use tokio::signal;
-use tokio_util::sync::CancellationToken;
-use tower_http::trace::TraceLayer;
-use tracing::info;
-use tracing_subscriber::EnvFilter;
-use tracing_subscriber::fmt::MakeWriter;
-
 use crate::adapters::auth::chain::AuthChainAdapter;
 use crate::adapters::capability::registry::CapabilityRegistry;
 use crate::adapters::clock::system::SystemClock;
 use crate::adapters::config::env::EnvConfig;
-use tokio::sync::mpsc;
-
 use crate::adapters::config::internal::{
     peer_gc_secs, resolve_lane_buffer, resolve_mux_buffer, resource_read_cap, subs_total_cap,
     subs_uri_cap,
@@ -84,16 +63,18 @@ use crate::application::peer_gc::PeerGcUseCase;
 use crate::application::read_resource::ReadResourceUseCase;
 use crate::application::read_shell::ReadShellUseCase;
 use crate::application::resource_guard::{RepositoryGuard, ResourceGuard};
-use crate::application::rsync_sync::{RsyncSyncDeps, RsyncSyncUseCase};
+use crate::application::rsync_sync::RsyncSyncUseCase;
+use crate::application::rsync_sync_deps::RsyncSyncDeps;
 use crate::application::send_key::SendKeyUseCase;
 use crate::application::subscribe_resource::SubscribeResourceUseCase;
+use crate::application::subscription_admin::daemon_stats_use_case::DaemonStatsUseCase;
 use crate::application::subscription_admin::filter::SetFilterUseCase;
-use crate::application::subscription_admin::query::{
-    DaemonStatsUseCase, ListSubsUseCase, SubStatsUseCase,
-};
+use crate::application::subscription_admin::query::ListSubsUseCase;
 use crate::application::subscription_admin::replay::ReplaySubUseCase;
+use crate::application::subscription_admin::resume_sub_use_case::ResumeSubUseCase;
+use crate::application::subscription_admin::sub_stats_use_case::SubStatsUseCase;
 use crate::application::subscription_admin::subscribe::SubscribeUseCase;
-use crate::application::subscription_admin::toggle::{PauseSubUseCase, ResumeSubUseCase};
+use crate::application::subscription_admin::toggle::PauseSubUseCase;
 use crate::application::subscription_admin::unsubscribe::UnsubscribeUseCase;
 use crate::application::unsubscribe_resource::UnsubscribeResourceUseCase;
 use crate::application::upload_file::UploadFileUseCase;
@@ -110,10 +91,28 @@ use crate::infra::mcp::idempotency::IdempotencyCache;
 use crate::infra::mcp::peer_handle::{PeerTable, new_peer_table};
 use crate::infra::mcp::server::McpSshServer;
 use crate::infra::mcp::tool_router::IdLister;
+use crate::ports::lane_admin::LaneAdmin;
 use crate::ports::lifecycle_policy::LifecyclePolicyPort;
 use crate::ports::notifier::{DebouncerActivator, LaneNotifierBridge, ProducerForwarder};
 use crate::ports::resource_end::ResourceEndSink;
-use crate::ports::subscriber_lane::LaneAdmin;
+use axum::Router;
+use dotenvy::dotenv;
+use rmcp::ServiceExt;
+use rmcp::transport::io::stdio;
+use rmcp::transport::streamable_http_server::session::local::LocalSessionManager;
+use rmcp::transport::streamable_http_server::{StreamableHttpServerConfig, StreamableHttpService};
+use std::env;
+use std::error::Error;
+use std::io;
+use std::sync::Arc;
+use tokio::net::TcpListener;
+use tokio::signal;
+use tokio::sync::mpsc;
+use tokio_util::sync::CancellationToken;
+use tower_http::trace::TraceLayer;
+use tracing::info;
+use tracing_subscriber::EnvFilter;
+use tracing_subscriber::fmt::MakeWriter;
 
 /// Boxed transport error returned by the v4 runtime helpers. Same shape
 /// as the legacy v3 `RuntimeError` so binaries do not need to change.
@@ -925,15 +924,16 @@ pub async fn run_stdio() -> Result<(), RuntimeError> {
     reason = "tests use unwrap for brevity per AGENTS.md test policy"
 )]
 mod tests {
-    use std::sync::Arc;
-
     use super::build_use_cases_inner;
-    use crate::application::subscription_admin::subscribe::SubscribeRequest;
-    use crate::application::subscription_admin::unsubscribe::UnsubscribeRequest;
-    use crate::domain::ids::PeerId;
-    use crate::domain::subscription::{FilterRule, LagPolicy, SubscriptionLifetime};
+    use crate::application::subscription_admin::subscribe_request::SubscribeRequest;
+    use crate::application::subscription_admin::unsubscribe_request::UnsubscribeRequest;
+    use crate::domain::filter_rule::FilterRule;
+    use crate::domain::lag_policy::LagPolicy;
+    use crate::domain::peer_id::PeerId;
+    use crate::domain::subscription_lifetime::SubscriptionLifetime;
     use crate::ports::notifier::PeerHandle;
-    use crate::ports::subscriber_registry::ResourceKind;
+    use crate::ports::resource_kind::ResourceKind;
+    use std::sync::Arc;
 
     #[derive(Debug)]
     struct StubPeer(PeerId);

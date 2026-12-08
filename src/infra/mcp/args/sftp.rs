@@ -2,10 +2,11 @@
 //!
 //! Mirrors v3 `src/mcp/tools/sftp.rs::Ssh*Args` exactly.
 
+// Schemars 1.2 default-fn helpers — see `connection.rs` for rationale.
+
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-// Schemars 1.2 default-fn helpers — see `connection.rs` for rationale.
 #[expect(
     clippy::unnecessary_wraps,
     reason = "serde requires the fn return type to match the field type Option<T>"

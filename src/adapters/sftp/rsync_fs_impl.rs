@@ -1,6 +1,6 @@
 //! Production [`RsyncSftpFsPort`] adapter backed by `russh-sftp`.
 //!
-//! Distinct from [`RusshSftpAdapter`] (legacy `ssh_upload` / `ssh_download`):
+//! Distinct from [`crate::adapters::sftp::russh_sftp_adapter::RusshSftpAdapter`] (legacy `ssh_upload` / `ssh_download`):
 //! exposes a fine-grained "remote filesystem" surface
 //! (`readdir`, `lstat`, `read_link`, `mkdir`, `rmdir`, `remove_file`,
 //! `symlink`, `set_metadata`, `read_chunk`, `write_chunk`) that the
@@ -23,22 +23,22 @@
 //! shard guard before opening the SFTP channel, so the guard never
 //! crosses an `await` boundary.
 
-use std::io::SeekFrom;
-use std::sync::Arc;
-
-use bytes::Bytes;
-use russh::client;
-use russh_sftp::client::SftpSession;
-use russh_sftp::client::error::Error as SftpError;
-use russh_sftp::protocol::{FileAttributes, FileType, OpenFlags, StatusCode};
-use tokio::io::{AsyncReadExt, AsyncSeekExt, AsyncWriteExt};
-
 use crate::adapters::sftp::internal::sftp::open_sftp_session;
 use crate::adapters::sftp::russh_sftp_adapter::SshHandleRegistry;
 use crate::adapters::ssh::internal::session::SshClientHandler;
 use crate::domain::error::DomainError;
 use crate::domain::ids::SessionId;
-use crate::ports::rsync_sftp_fs::{RemoteDirEntry, RemoteMetadata, RsyncSftpFsPort};
+use crate::ports::remote_dir_entry::RemoteDirEntry;
+use crate::ports::remote_metadata::RemoteMetadata;
+use crate::ports::rsync_sftp_fs::RsyncSftpFsPort;
+use bytes::Bytes;
+use russh::client;
+use russh_sftp::client::SftpSession;
+use russh_sftp::client::error::Error as SftpError;
+use russh_sftp::protocol::{FileAttributes, FileType, OpenFlags, StatusCode};
+use std::io::SeekFrom;
+use std::sync::Arc;
+use tokio::io::{AsyncReadExt, AsyncSeekExt, AsyncWriteExt};
 
 /// Production [`RsyncSftpFsPort`] adapter.
 ///
@@ -350,7 +350,8 @@ mod tests {
     use crate::adapters::sftp::russh_sftp_adapter::SshHandleRegistry;
     use crate::domain::error::DomainError;
     use crate::domain::ids::SessionId;
-    use crate::ports::rsync_sftp_fs::{RemoteMetadata, RsyncSftpFsPort};
+    use crate::ports::remote_metadata::RemoteMetadata;
+    use crate::ports::rsync_sftp_fs::RsyncSftpFsPort;
     use bytes::Bytes;
     use russh_sftp::client::error::Error as SftpError;
     use russh_sftp::protocol::{Status, StatusCode};

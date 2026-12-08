@@ -3,17 +3,15 @@
 //! Mirrors v3 `src/mcp/tools/connection.rs::Ssh*Args` exactly so existing
 //! MCP clients see the same JSON schema after the v4 swap.
 
-use std::sync::Arc;
-
+use crate::domain::policy::ReusePolicy as DomainReusePolicy;
 use schemars::JsonSchema;
 use schemars::generate::SchemaSettings;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
+use std::sync::Arc;
 
 /// JSON object shape the MCP tool descriptor expects.
 type JsonObject = serde_json::Map<String, Value>;
-
-use crate::domain::policy::ReusePolicy as DomainReusePolicy;
 
 /// Reuse policy applied by `ssh_connect` when an existing session shares
 /// the same `(host, port, username)` identity triple.
@@ -239,8 +237,9 @@ pub struct SshDisconnectManyArgs {
 
 #[cfg(test)]
 mod tests {
+    use super::SshDisconnectManyArgs;
     use super::{ReusePolicy, SshConnectArgs, SshSessionsArgs};
-    use crate::domain::policy::ReusePolicy as DomainReusePolicy;
+    use crate::infra::mcp::args::connection::DomainReusePolicy;
     use schemars::schema_for;
     use serde_json::Value;
 
@@ -367,7 +366,6 @@ mod tests {
 
     #[test]
     fn ssh_disconnect_many_args_round_trip() {
-        use super::SshDisconnectManyArgs;
         let raw = serde_json::json!({
             "session_ids": ["sess-1", "sess-2", "sess-3"],
         });

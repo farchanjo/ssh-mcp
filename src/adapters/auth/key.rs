@@ -8,11 +8,11 @@
 //! adapter, the russh handshake itself stays in the
 //! [`crate::ports::ssh_client::SshClientPort`] adapter (etapa H6).
 
-use russh::keys;
-
-use crate::domain::auth::{AuthError, AuthOutcome};
-use crate::domain::identity::Credentials;
+use crate::domain::auth::AuthOutcome;
+use crate::domain::auth_error::AuthError;
+use crate::domain::credentials::Credentials;
 use crate::ports::auth_strategy::AuthStrategyPort;
+use russh::keys;
 
 /// Private-key authentication strategy adapter.
 ///
@@ -50,9 +50,14 @@ impl AuthStrategyPort for KeyAuth {
 #[cfg(test)]
 mod tests {
     use super::KeyAuth;
-    use crate::domain::auth::{AuthError, AuthOutcome};
-    use crate::domain::identity::{AgentSocketPath, Credentials};
+    use crate::domain::agent_socket_path::AgentSocketPath;
+    use crate::domain::auth::AuthOutcome;
+    use crate::domain::auth_error::AuthError;
+    use crate::domain::credentials::Credentials;
     use crate::ports::auth_strategy::AuthStrategyPort;
+    use russh::keys::ssh_key::Algorithm;
+    use russh::keys::ssh_key::LineEnding;
+    use russh::keys::ssh_key::PrivateKey;
     use std::path::PathBuf;
 
     fn _assert_send_sync<T: Send + Sync>() {}
@@ -100,8 +105,6 @@ mod tests {
 
     #[tokio::test]
     async fn valid_ed25519_pem_authenticates() -> Result<(), Box<dyn std::error::Error>> {
-        use russh::keys::ssh_key::{Algorithm, LineEnding, PrivateKey};
-
         // Generate a fresh Ed25519 key in-memory and round-trip through
         // the OpenSSH PEM serialiser so we feed a structurally valid PEM
         // to the adapter without committing private material to the repo.

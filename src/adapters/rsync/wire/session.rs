@@ -35,10 +35,9 @@
 //! tolerate the additional varint in [`handshake`]. Everything else in
 //! this module follows openrsync byte-for-byte.
 
-use tokio::io::{AsyncRead, AsyncWrite};
-
 use crate::adapters::rsync::wire::io::{MplexReader, MplexWriter};
 use crate::domain::error::DomainError;
+use tokio::io::{AsyncRead, AsyncWrite};
 
 /// Protocol version we advertise on the wire.
 ///
@@ -318,13 +317,20 @@ const fn compat_extra_bytes(prefix: u8) -> usize {
     reason = "test code uses unwrap/expect for brevity per project convention"
 )]
 mod tests {
-    use super::{
-        MPLEX_FRAMING_MIN_PROTOCOL, RSYNC_PROTOCOL, RSYNC_PROTOCOL_MAX, RSYNC_PROTOCOL_MIN,
-        WireSession, compat_extra_bytes, handshake, protocol_supported,
-    };
-    use crate::adapters::rsync::wire::io::{MplexReader, MplexWriter};
+    use crate::adapters::rsync::wire::MplexReader;
+    use crate::adapters::rsync::wire::MplexWriter;
+    use crate::adapters::rsync::wire::RSYNC_PROTOCOL;
+    use crate::adapters::rsync::wire::RSYNC_PROTOCOL_MIN;
+    use crate::adapters::rsync::wire::WireSession;
+    use crate::adapters::rsync::wire::compat_extra_bytes;
+    use crate::adapters::rsync::wire::session::MPLEX_FRAMING_MIN_PROTOCOL;
+    use crate::adapters::rsync::wire::session::RSYNC_PROTOCOL_MAX;
+    use crate::adapters::rsync::wire::session::handshake;
+    use crate::adapters::rsync::wire::session::protocol_supported;
     use crate::domain::error::DomainError;
-    use tokio::io::{AsyncReadExt, AsyncWriteExt, duplex};
+    use tokio::io::AsyncReadExt;
+    use tokio::io::AsyncWriteExt;
+    use tokio::io::duplex;
 
     #[test]
     fn session_default_zero_initialised() {

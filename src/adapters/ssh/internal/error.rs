@@ -161,10 +161,9 @@ pub fn is_retryable_error(error: &str) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
 
     mod auth_errors_not_retryable {
-        use super::*;
+        use crate::adapters::ssh::internal::error::is_retryable_error;
 
         #[test]
         fn test_authentication_failed() {
@@ -227,7 +226,7 @@ mod tests {
     }
 
     mod connection_errors_retryable {
-        use super::*;
+        use crate::adapters::ssh::internal::error::is_retryable_error;
 
         #[test]
         fn test_connection_refused() {
@@ -309,7 +308,7 @@ mod tests {
     }
 
     mod edge_cases {
-        use super::*;
+        use crate::adapters::ssh::internal::error::is_retryable_error;
 
         #[test]
         fn test_empty_string_is_retryable() {
@@ -358,7 +357,7 @@ mod tests {
     }
 
     mod e15_extra_branches {
-        use super::*;
+        use crate::adapters::ssh::internal::error::is_retryable_error;
 
         #[test]
         fn whitespace_only_input_is_retryable() {

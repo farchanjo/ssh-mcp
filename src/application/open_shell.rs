@@ -43,21 +43,23 @@
 //! the PTY channel is established; the use case itself never blocks on
 //! shell I/O.
 
-use std::sync::Arc;
-use std::time::Duration;
-
+use crate::application::open_shell_outcome::OpenShellOutcome;
+use crate::application::open_shell_request::OpenShellRequest;
 use crate::domain::error::DomainError;
-use crate::domain::ids::{AgentId, SessionId, ShellId};
-use crate::domain::lifecycle::LifecyclePolicy;
-use crate::domain::shell::{ShellEntity, ShellTerminal};
+use crate::domain::ids::SessionId;
+use crate::domain::shell::ShellEntity;
+use crate::domain::shell_id::ShellId;
+use crate::domain::shell_terminal::ShellTerminal;
 use crate::ports::clock::ClockPort;
 use crate::ports::config::ConfigPort;
 use crate::ports::id_generator::IdGeneratorPort;
 use crate::ports::lifecycle_policy::LifecyclePolicyPort;
+use crate::ports::resource_kind::ResourceKind;
 use crate::ports::session_repo::SessionRepository;
 use crate::ports::shell_repo::ShellRepository;
 use crate::ports::ssh_client::SshClientPort;
-use crate::ports::subscriber_registry::ResourceKind;
+use std::sync::Arc;
+use std::time::Duration;
 
 /// Default `TERM` value used when the caller omits `term`. Matches the
 /// legacy v3 `ssh_shell_open_impl` default so
@@ -67,41 +69,6 @@ const DEFAULT_TERM: &str = "xterm";
 const DEFAULT_COLS: u32 = 80;
 /// Default PTY height in rows when the caller omits `rows`.
 const DEFAULT_ROWS: u32 = 24;
-
-/// Inbound DTO. Built by the rmcp tool wrapper (etapa H16).
-#[derive(Debug, Clone)]
-pub struct OpenShellRequest {
-    /// Session that hosts the spawned PTY channel.
-    pub session_id: SessionId,
-    /// Optional `TERM` value. Defaults to `xterm` (see [`DEFAULT_TERM`]).
-    pub term: Option<String>,
-    /// Optional PTY width in columns. Defaults to 80.
-    pub cols: Option<u32>,
-    /// Optional PTY height in rows. Defaults to 24.
-    pub rows: Option<u32>,
-    /// Optional inactivity TTL override in whole seconds. When supplied
-    /// the value replaces whatever default the SSH adapter stamped on
-    /// the entity. `None` defers to the adapter / config default.
-    pub inactivity_ttl_secs: Option<u64>,
-    /// Optional rolling output-buffer size override in bytes. Same
-    /// semantics as [`Self::inactivity_ttl_secs`].
-    pub max_buffer_size: Option<u64>,
-    /// v5 Phase 3 — optional lifecycle policy override. `None` keeps
-    /// the v4 default ([`LifecyclePolicy::default()`]).
-    pub lifecycle_policy: Option<LifecyclePolicy>,
-}
-
-/// Outbound DTO surfacing the freshly opened shell entity together with
-/// the metadata the rmcp tool wrapper renders on the success block.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct OpenShellOutcome {
-    /// Newly persisted shell entity.
-    pub shell: ShellEntity,
-    /// Owning session.
-    pub session_id: SessionId,
-    /// Agent grouping inherited from the session, if any.
-    pub agent_id: Option<AgentId>,
-}
 
 /// Open-shell use case generic over every adapter dependency. The
 /// composition root pins concrete adapter types per binary; tests inject
@@ -302,7 +269,7 @@ const fn apply_overrides(mut entity: ShellEntity, req: &OpenShellRequest) -> She
 
 #[cfg(test)]
 mod tests {
-    use super::{OpenShellRequest, OpenShellUseCase};
+    use super::OpenShellUseCase;
     use crate::adapters::clock::fake::FakeClock;
     use crate::adapters::config::memory::MapConfig;
     use crate::adapters::id_generator::deterministic::SequentialIds;
@@ -311,11 +278,16 @@ mod tests {
     use crate::adapters::repo::dashmap::session::DashMapSessionRepo;
     use crate::adapters::repo::dashmap::shell::DashMapShellRepo;
     use crate::adapters::ssh::fake::{FakeSshCall, FakeSshClient};
+    use crate::application::open_shell_request::OpenShellRequest;
+    use crate::domain::address::Address;
+    use crate::domain::agent_id::AgentId;
     use crate::domain::error::DomainError;
-    use crate::domain::identity::Address;
-    use crate::domain::ids::{AgentId, SessionId, ShellId};
+    use crate::domain::ids::SessionId;
     use crate::domain::session::SessionEntity;
-    use crate::domain::shell::{ShellEntity, ShellStatus, ShellTerminal};
+    use crate::domain::shell::ShellEntity;
+    use crate::domain::shell_id::ShellId;
+    use crate::domain::shell_status::ShellStatus;
+    use crate::domain::shell_terminal::ShellTerminal;
     use crate::ports::lifecycle_policy::LifecyclePolicyPort;
     use crate::ports::session_repo::SessionRepository;
     use crate::ports::shell_repo::ShellRepository;

@@ -45,31 +45,36 @@
 //! - The progress `mpsc::Sender` is the only cross-task hook; the
 //!   receive side is the lane consumer in `super::WireRsyncTransport`.
 
+use crate::adapters::rsync::types::{RsyncProgressEvent, RsyncTransportKind};
+use crate::adapters::rsync::wire::MplexReader;
+use crate::adapters::rsync::wire::MplexWriter;
+use crate::adapters::rsync::wire::Path;
+use crate::adapters::rsync::wire::WireSession;
+use crate::adapters::rsync::wire::flist::Flist;
+use crate::adapters::rsync::wire::flist::{FlistRecvOpts, is_dir, is_lnk, is_reg, recv_flist};
+use crate::adapters::rsync::wire::hash::FileHasher;
+use crate::adapters::rsync::wire::ndx::{NDX_DONE, NdxState, read_ndx, write_ndx};
+use crate::domain::error::DomainError;
+use crate::domain::rsync_stats::RsyncStats;
 use std::cmp::Reverse;
 use std::collections::HashSet;
 use std::fs::{FileTimes, Metadata, OpenOptions};
+use std::fs::{Permissions, set_permissions};
 use std::io;
-#[cfg(unix)]
+use std::io::SeekFrom;
 use std::os::unix::fs::PermissionsExt;
-use std::path::{Path, PathBuf};
+use std::os::unix::fs::symlink;
+use std::path::PathBuf;
 use std::time::{Duration, SystemTime};
-
 use tokio::fs;
-use tokio::io::{AsyncRead, AsyncWrite, AsyncWriteExt};
+use tokio::io::AsyncSeekExt;
+use tokio::io::AsyncWriteExt;
+use tokio::io::{AsyncRead, AsyncWrite};
 use tokio::sync::mpsc::Sender;
+use tokio::task::spawn_blocking;
 use tokio_util::sync::CancellationToken;
 
-use crate::adapters::rsync::types::{RsyncProgressEvent, RsyncTransportKind};
-use crate::adapters::rsync::wire::flist::{
-    Flist, FlistRecvOpts, is_dir, is_lnk, is_reg, recv_flist,
-};
-use crate::adapters::rsync::wire::hash::FileHasher;
-use crate::adapters::rsync::wire::io::{MplexReader, MplexWriter};
-use crate::adapters::rsync::wire::ndx::{NDX_DONE, NdxState, read_ndx, write_ndx};
-use crate::adapters::rsync::wire::session::WireSession;
-use crate::domain::error::DomainError;
-use crate::domain::rsync::RsyncStats;
-
+#[cfg(unix)]
 /// Bit set on `iflags` shorts that would mean "transfer me" if the
 /// receiver were itemizing. Mirrors upstream rsync 3.2.7's
 /// `ITEM_TRANSFER = 1 << 15` (`rsync.h` line 229). Slice 7 always
@@ -589,7 +594,6 @@ fn apply_file_attrs(final_path: &Path, entry: &Flist, apply: ReceiverApplyOpts) 
 
 #[cfg(unix)]
 fn apply_mode_bits(path: &Path, mode: u32) {
-    use std::fs::{Permissions, set_permissions};
     let perms = Permissions::from_mode(mode & 0o7777);
     if let Err(err) = set_permissions(path, perms) {
         tracing::warn!(
@@ -727,9 +731,6 @@ async fn remove_existing_path(target: &Path) {
 
 #[cfg(unix)]
 async fn create_symlink(link: &Path, target: &Path) -> io::Result<()> {
-    use std::os::unix::fs::symlink;
-
-    use tokio::task::spawn_blocking;
     let link = link.to_path_buf();
     let target = target.to_path_buf();
     spawn_blocking(move || symlink(&link, &target))
@@ -1235,9 +1236,6 @@ async fn write_literal_sparse(out: &mut fs::File, buf: &[u8]) -> Result<(), Doma
 /// region return zeros. Used by [`write_literal_sparse`] for
 /// runs longer than [`SPARSE_RUN_THRESHOLD`].
 async fn seek_past_zeros(out: &mut fs::File, len: usize) -> Result<(), DomainError> {
-    use std::io::SeekFrom;
-
-    use tokio::io::AsyncSeekExt;
     let len_i64 = i64::try_from(len).map_err(|_e| {
         DomainError::RsyncProtocolError(format!("receiver: sparse zero-run {len} overflows i64"))
     })?;
@@ -1438,21 +1436,31 @@ impl ZeroStats {
     reason = "test code uses unwrap/expect for brevity per project convention"
 )]
 mod tests {
+    use super::ZeroStats;
+    use super::apply_post_attrs;
+    use super::cleanup_failed_tempfile;
+    use super::write_literal_sparse;
     use super::{
         ITEM_MISSING_DATA, ITEM_TRANSFER, build_keep_set, consume_token_stream, delete_extras,
         next_token, sort_request_entries, tempfile_for, write_null_sum,
     };
+    use super::{SPARSE_RUN_THRESHOLD, finalize_sparse_length};
+    use crate::adapters::rsync::wire::Flist;
+    use crate::adapters::rsync::wire::MplexReader;
+    use crate::adapters::rsync::wire::MplexWriter;
+    use crate::adapters::rsync::wire::Path;
+    use crate::adapters::rsync::wire::ReceiverApplyOpts;
+    use crate::adapters::rsync::wire::WireSession;
+    use crate::adapters::rsync::wire::receiver::FileHasher;
+    use crate::adapters::rsync::wire::receiver::PathBuf;
+    use crate::adapters::rsync::wire::receiver::apply_file_attrs;
+    use crate::adapters::rsync::wire::receiver::fs;
+    use std::os::unix::fs::PermissionsExt;
+    use tokio::io::AsyncSeekExt;
+    use tokio::io::AsyncWriteExt;
+    use tokio::io::duplex;
     // Only the cfg(unix) attr tests below consume these two symbols.
     #[cfg(unix)]
-    use super::{ReceiverApplyOpts, apply_file_attrs};
-    use crate::adapters::rsync::wire::flist::Flist;
-    use crate::adapters::rsync::wire::hash::FileHasher;
-    use crate::adapters::rsync::wire::io::{MplexReader, MplexWriter};
-    use crate::adapters::rsync::wire::session::WireSession;
-    use std::path::{Path, PathBuf};
-    use tokio::fs;
-    use tokio::io::duplex;
-
     #[test]
     fn iflags_layout_matches_upstream_constants() {
         // upstream rsync.h line 229: ITEM_TRANSFER = 1<<15
@@ -1683,7 +1691,6 @@ mod tests {
     #[cfg(unix)]
     #[tokio::test]
     async fn apply_file_attrs_chmods_when_preserve_perms_set() {
-        use std::os::unix::fs::PermissionsExt;
         let dir = tempfile::tempdir().expect("tempdir");
         let path = dir.path().join("a.txt");
         fs::write(&path, b"hello").await.expect("write");
@@ -1706,7 +1713,6 @@ mod tests {
     #[cfg(unix)]
     #[tokio::test]
     async fn apply_file_attrs_skips_chmod_when_preserve_perms_unset() {
-        use std::os::unix::fs::PermissionsExt;
         let dir = tempfile::tempdir().expect("tempdir");
         let path = dir.path().join("b.txt");
         fs::write(&path, b"hi").await.expect("write");
@@ -1805,9 +1811,6 @@ mod tests {
     #[cfg(unix)]
     #[tokio::test]
     async fn apply_post_attrs_creates_symlinks() {
-        use super::ZeroStats;
-        use super::apply_post_attrs;
-
         let dir = tempfile::tempdir().expect("tempdir");
         let dst_root = dir.path();
         let entries = vec![
@@ -1845,10 +1848,6 @@ mod tests {
     /// A buffer of pure non-zeros must round-trip byte-for-byte.
     #[tokio::test]
     async fn write_literal_sparse_round_trips_nonzero_payload() {
-        use tokio::io::AsyncWriteExt;
-
-        use super::write_literal_sparse;
-
         let dir = tempfile::tempdir().expect("tempdir");
         let out_path = dir.path().join("out.bin");
         let mut out = fs::File::create(&out_path).await.expect("create");
@@ -1870,10 +1869,6 @@ mod tests {
     /// reading the file back yields zeros for the seek-past region.
     #[tokio::test]
     async fn write_literal_sparse_seeks_past_long_zero_run() {
-        use tokio::io::{AsyncSeekExt, AsyncWriteExt};
-
-        use super::{SPARSE_RUN_THRESHOLD, write_literal_sparse};
-
         let dir = tempfile::tempdir().expect("tempdir");
         let out_path = dir.path().join("hole.bin");
         let mut out = fs::File::create(&out_path).await.expect("create");
@@ -1912,10 +1907,6 @@ mod tests {
     /// non-sparse fs (e.g. fat32 mount) sees the expected bytes.
     #[tokio::test]
     async fn write_literal_sparse_writes_short_zero_run_verbatim() {
-        use tokio::io::AsyncWriteExt;
-
-        use super::write_literal_sparse;
-
         let dir = tempfile::tempdir().expect("tempdir");
         let out_path = dir.path().join("short.bin");
         let mut out = fs::File::create(&out_path).await.expect("create");
@@ -1938,8 +1929,6 @@ mod tests {
     /// this test covers the unlink half.
     #[tokio::test]
     async fn cleanup_failed_tempfile_unlinks_when_not_partial() {
-        use super::cleanup_failed_tempfile;
-
         let dir = tempfile::tempdir().expect("tempdir");
         let tmp_path = dir.path().join(".out.uuid.tmp");
         fs::write(&tmp_path, b"partial-bytes").await.expect("write");
@@ -1949,8 +1938,6 @@ mod tests {
 
     #[tokio::test]
     async fn cleanup_failed_tempfile_preserves_when_partial() {
-        use super::cleanup_failed_tempfile;
-
         let dir = tempfile::tempdir().expect("tempdir");
         let tmp_path = dir.path().join(".out.rsync-partial");
         fs::write(&tmp_path, b"partial-bytes").await.expect("write");
@@ -1968,8 +1955,6 @@ mod tests {
     /// [`finalize_sparse_length`] helper extends it.
     #[tokio::test]
     async fn finalize_sparse_length_sets_expected_size() {
-        use super::{SPARSE_RUN_THRESHOLD, finalize_sparse_length};
-
         let dir = tempfile::tempdir().expect("tempdir");
         let out_path = dir.path().join("hole.bin");
         let mut out = fs::File::create(&out_path).await.expect("create");

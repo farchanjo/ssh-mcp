@@ -5,7 +5,7 @@
 //!   env-var parsing across the workspace.
 //! - [`env::EnvConfig`] — production adapter that delegates every
 //!   accessor to the matching [`internal`] helper.
-//! - [`memory::MapConfig`] — deterministic, struct-backed config for tests.
+//! - [`crate::adapters::config::memory::MapConfig`] — deterministic, struct-backed config for tests.
 //!   Compiled only under `#[cfg(test)]` or with the `test-fixtures` feature
 //!   so it never reaches a release binary.
 

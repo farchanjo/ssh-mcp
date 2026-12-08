@@ -6,19 +6,19 @@
 //! `render_cancel_command_noop` — but takes the v4 use case Outcomes
 //! as input.
 
-use serde_json::{Value, json};
-
 use crate::adapters::lifecycle::leak_risk::LeakRiskAlert;
-use crate::application::cancel_command::CancelCommandOutcome;
-use crate::application::execute_command::ExecuteOutcome;
-use crate::application::get_command_output::GetCommandOutputResult;
-use crate::application::list_commands::ListCommandsOutcome;
-use crate::domain::command::{CommandEntity, CommandStatus};
-use crate::domain::ids::AgentId;
+use crate::application::cancel_command_outcome::CancelCommandOutcome;
+use crate::application::execute_outcome::ExecuteOutcome;
+use crate::application::get_command_output_result::GetCommandOutputResult;
+use crate::application::list_commands_outcome::ListCommandsOutcome;
+use crate::domain::agent_id::AgentId;
+use crate::domain::command::CommandEntity;
+use crate::domain::command_status::CommandStatus;
 use crate::infra::mcp::helpers::nonce::generate_nonce;
 use crate::infra::mcp::helpers::output::{render_output_block, sanitize_value, truncate_tail_utf8};
 use crate::infra::mcp::render::connection::{append_leak_warnings, warnings_value};
 use crate::infra::mcp::render::{append_next_line, append_subscribe_hint};
+use serde_json::{Value, json};
 
 /// Default byte cap applied to output blocks when the request did not
 /// supply one. Mirrors the v3 `output_default_bytes` config knob (16
@@ -708,12 +708,17 @@ mod tests {
     use super::{
         cancel_command_render, command_output_render, execute_render, list_commands_render,
     };
-    use crate::application::cancel_command::CancelCommandOutcome;
-    use crate::application::execute_command::ExecuteOutcome;
-    use crate::application::get_command_output::GetCommandOutputResult;
-    use crate::application::list_commands::ListCommandsOutcome;
-    use crate::domain::command::CommandStatus;
-    use crate::domain::ids::{CommandId, SessionId};
+    use super::{commands_warned_json, commands_warned_render};
+    use crate::adapters::lifecycle::leak_risk::LeakRiskSeverity;
+    use crate::application::execute_outcome::ExecuteOutcome;
+    use crate::application::get_command_output_result::GetCommandOutputResult;
+    use crate::application::list_commands_outcome::ListCommandsOutcome;
+    use crate::domain::command_id::CommandId;
+    use crate::domain::command_status::CommandStatus;
+    use crate::domain::ids::SessionId;
+    use crate::infra::mcp::render::execute::CancelCommandOutcome;
+    use crate::infra::mcp::render::execute::LeakRiskAlert;
+    use crate::ports::resource_kind::ResourceKind;
     use bytes::Bytes;
 
     #[test]
@@ -945,10 +950,6 @@ mod tests {
     }
 
     // -- v5 Phase 3 — SUB_LEAK_RISK warnings -----------------------------
-
-    use super::{commands_warned_json, commands_warned_render};
-    use crate::adapters::lifecycle::leak_risk::{LeakRiskAlert, LeakRiskSeverity};
-    use crate::ports::subscriber_registry::ResourceKind;
 
     fn warn_alert(kind: ResourceKind, id: &str, age_ms: u64) -> LeakRiskAlert {
         LeakRiskAlert {

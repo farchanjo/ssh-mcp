@@ -1,4 +1,5 @@
 //! Use case: bulk-disconnect every session owned by a given agent.
+
 //!
 //! Mirrors the v3 `ssh_disconnect_agent_impl` (see
 //! `src/mcp/tools/connection.rs::ssh_disconnect_agent_impl` and the
@@ -45,51 +46,24 @@
 //! case clones small handles (`Arc`) into local bindings before entering
 //! await points, exactly like the H10 canary.
 
-use std::sync::Arc;
-
-use crate::domain::command::CommandStatus;
+use crate::application::disconnect_agent_outcome::DisconnectAgentOutcome;
+use crate::application::disconnect_agent_request::DisconnectAgentRequest;
+use crate::domain::agent_id::AgentId;
+use crate::domain::command_status::CommandStatus;
 use crate::domain::error::DomainError;
-use crate::domain::ids::{AgentId, SessionId};
+use crate::domain::ids::SessionId;
 use crate::domain::subscription::SubId;
-use crate::domain::transfer::TransferStatus;
+use crate::domain::transfer_status::TransferStatus;
 use crate::ports::command_repo::CommandRepository;
+use crate::ports::lane_admin::LaneAdmin;
 use crate::ports::lifecycle_policy::LifecyclePolicyPort;
 use crate::ports::resource_end::ResourceEndSink;
+use crate::ports::resource_kind::ResourceKind;
 use crate::ports::session_repo::SessionRepository;
 use crate::ports::shell_repo::ShellRepository;
 use crate::ports::ssh_client::SshClientPort;
-use crate::ports::subscriber_lane::LaneAdmin;
-use crate::ports::subscriber_registry::ResourceKind;
 use crate::ports::transfer_repo::TransferRepository;
-
-/// Inbound DTO. Built by the rmcp tool wrapper (etapa H16).
-#[derive(Debug, Clone)]
-pub struct DisconnectAgentRequest {
-    /// Identifier of the agent whose sessions must be disconnected. An
-    /// unknown id resolves to a zero-count outcome rather than an error.
-    pub agent_id: AgentId,
-}
-
-/// Outbound DTO surfacing the cleanup tally.
-///
-/// `commands_cancelled` / `transfers_aborted` count only resources that
-/// were still running; terminal rows are removed but already finished, so
-/// they would overstate the interruption. `shells_closed` counts every
-/// removed shell (shell rows do not outlive their close).
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct DisconnectAgentOutcome {
-    /// Echo of the requested agent id so the inbound adapter can render
-    /// the response without the original DTO.
-    pub agent_id: AgentId,
-    /// Number of sessions removed from the repository.
-    pub sessions_disconnected: usize,
-    /// Number of commands flipped to `Cancelled` and removed.
-    pub commands_cancelled: usize,
-    /// Number of shells flipped to `Closed` and removed.
-    pub shells_closed: usize,
-    /// Number of transfers flipped to `Cancelled` and removed.
-    pub transfers_aborted: usize,
-}
+use std::sync::Arc;
 
 /// Bulk disconnect-by-agent use case generic over every adapter
 /// dependency. The composition root pins concrete adapter types per
@@ -357,42 +331,50 @@ struct CleanupCounts {
 
 #[cfg(test)]
 mod tests {
-    use super::{DisconnectAgentOutcome, DisconnectAgentRequest, DisconnectAgentUseCase};
+    use super::DisconnectAgentUseCase;
+    use crate::adapters::clock::system::SystemClock;
+    use crate::adapters::id_generator::uuid::UuidIds;
+    use crate::adapters::lifecycle::cascade::CascadeCoordinator;
+    use crate::adapters::lifecycle::refcount::RefcountedLifecycleAdapter;
     use crate::adapters::repo::dashmap::command::DashMapCommandRepo;
     use crate::adapters::repo::dashmap::session::DashMapSessionRepo;
     use crate::adapters::repo::dashmap::shell::DashMapShellRepo;
     use crate::adapters::repo::dashmap::transfer::DashMapTransferRepo;
     use crate::adapters::ssh::fake::{FakeSshCall, FakeSshClient};
-    use crate::domain::command::CommandEntity;
-    use crate::domain::error::DomainError;
-    use crate::domain::identity::Address;
-    use crate::domain::ids::{AgentId, CommandId, SessionId, ShellId, TransferId};
-    use crate::domain::session::SessionEntity;
-    use crate::domain::shell::{ShellEntity, ShellTerminal};
-    use crate::domain::transfer::{TransferDirection, TransferEntity};
-    use crate::ports::command_repo::CommandRepository;
-    use crate::ports::session_repo::SessionRepository;
-    use crate::ports::shell_repo::ShellRepository;
-    use crate::ports::transfer_repo::TransferRepository;
-    use chrono::{TimeZone, Utc};
-    use std::sync::Arc;
-    use std::time::Duration;
-
-    use crate::adapters::clock::system::SystemClock;
-    use crate::adapters::id_generator::uuid::UuidIds;
-    use crate::adapters::lifecycle::cascade::CascadeCoordinator;
-    use crate::adapters::lifecycle::refcount::RefcountedLifecycleAdapter;
     use crate::adapters::subscription::fake::StubNotifier;
     use crate::adapters::subscription::lane_bridge::install_lane_lifetime;
     use crate::adapters::subscription::memory_registry::MemoryRegistry;
     use crate::adapters::subscription::subscriber_lane::SubscriberLaneAdapter;
+    use crate::application::disconnect_agent_outcome::DisconnectAgentOutcome;
+    use crate::application::disconnect_agent_request::DisconnectAgentRequest;
+    use crate::domain::address::Address;
+    use crate::domain::agent_id::AgentId;
+    use crate::domain::command::CommandEntity;
+    use crate::domain::command_id::CommandId;
+    use crate::domain::error::DomainError;
+    use crate::domain::ids::SessionId;
+    use crate::domain::session::SessionEntity;
+    use crate::domain::shell::ShellEntity;
+    use crate::domain::shell_id::ShellId;
+    use crate::domain::shell_terminal::ShellTerminal;
+    use crate::domain::transfer::TransferEntity;
+    use crate::domain::transfer_direction::TransferDirection;
+    use crate::domain::transfer_id::TransferId;
+    use crate::ports::command_repo::CommandRepository;
+    use crate::ports::lane_admin::LaneAdmin;
+    use crate::ports::lane_policy::LanePolicy;
     use crate::ports::lifecycle_policy::LifecyclePolicyPort;
+    use crate::ports::local_subscriber_lane_async::SubscriberLaneAsync;
     use crate::ports::notifier::DebouncerActivator;
     use crate::ports::resource_end::ResourceEndSink;
-    use crate::ports::subscriber_lane::{
-        LaneAdmin, LanePolicy, SubscriberLaneAsync, SubscriberLanePort,
-    };
-    use crate::ports::subscriber_registry::ResourceKind;
+    use crate::ports::resource_kind::ResourceKind;
+    use crate::ports::session_repo::SessionRepository;
+    use crate::ports::shell_repo::ShellRepository;
+    use crate::ports::subscriber_lane::SubscriberLanePort;
+    use crate::ports::transfer_repo::TransferRepository;
+    use chrono::{TimeZone, Utc};
+    use std::sync::Arc;
+    use std::time::Duration;
 
     /// End sink over the test-local registry.
     #[derive(Debug)]

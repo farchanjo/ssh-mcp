@@ -72,35 +72,6 @@
 //!   struct. If multi-task aggregation is ever required, the writer
 //!   task receives bytes via `tokio::sync::mpsc::channel(N)`.
 
-pub mod blocks;
-pub mod flist;
-pub mod hash;
-pub mod io;
-#[path = "match_.rs"]
-pub mod match_path;
-pub mod ndx;
-pub mod receiver;
-pub mod sender;
-pub mod session;
-pub mod tokens;
-
-use std::fmt;
-use std::io::Cursor;
-use std::mem;
-use std::path::Path;
-use std::sync::Arc;
-use std::time::Duration;
-
-use dashmap::DashMap;
-use russh::ChannelMsg;
-use russh::client::{self, Msg};
-use tokio::io::{AsyncReadExt, AsyncWrite, AsyncWriteExt, BufReader};
-use tokio::sync::Mutex as AsyncMutex;
-use tokio::sync::mpsc::{self, Receiver, Sender};
-use tokio::task::JoinHandle;
-use tokio::time;
-use tokio_util::sync::CancellationToken;
-
 use crate::adapters::rsync::sftp::walker::build_globset;
 use crate::adapters::rsync::types::{RsyncProgressEvent, RsyncTransportKind};
 use crate::adapters::rsync::wire::flist::{
@@ -113,11 +84,40 @@ use crate::adapters::rsync::wire::session::{RSYNC_PROTOCOL, RSYNC_PROTOCOL_MIN, 
 use crate::adapters::sftp::russh_sftp_adapter::SshHandleRegistry;
 use crate::adapters::ssh::internal::session::SshClientHandler;
 use crate::domain::error::DomainError;
-use crate::domain::rsync::RsyncStats;
 use crate::domain::rsync_ids::RsyncId;
-use crate::ports::rsync_transport::{
-    RsyncDirection, RsyncStartOutcome, RsyncStartRequest, RsyncTransportPort,
-};
+use crate::domain::rsync_stats::RsyncStats;
+use crate::ports::rsync_direction::RsyncDirection;
+use crate::ports::rsync_start_outcome::RsyncStartOutcome;
+use crate::ports::rsync_start_request::RsyncStartRequest;
+use crate::ports::rsync_transport::RsyncTransportPort;
+use dashmap::DashMap;
+use russh::ChannelMsg;
+use russh::client::{self, Msg};
+use std::fmt;
+use std::io::Cursor;
+use std::mem;
+use std::path::Path;
+use std::sync::Arc;
+use std::time::Duration;
+use tokio::io::{AsyncReadExt, AsyncWrite, AsyncWriteExt, BufReader};
+use tokio::sync::Mutex as AsyncMutex;
+use tokio::sync::mpsc;
+use tokio::sync::mpsc::{Receiver, Sender};
+use tokio::task::JoinHandle;
+use tokio::time;
+use tokio_util::sync::CancellationToken;
+
+pub mod blocks;
+pub mod flist;
+pub mod hash;
+pub mod io;
+#[path = "match_.rs"]
+pub mod match_path;
+pub mod ndx;
+pub mod receiver;
+pub mod sender;
+pub mod session;
+pub mod tokens;
 
 /// Default lane capacity for the per-session progress mpsc.
 const DEFAULT_LANE_CAPACITY: usize = 256;
@@ -1015,7 +1015,9 @@ mod tests {
     use crate::domain::error::DomainError;
     use crate::domain::ids::SessionId;
     use crate::domain::rsync_ids::RsyncId;
-    use crate::ports::rsync_transport::{RsyncDirection, RsyncStartRequest, RsyncTransportPort};
+    use crate::ports::rsync_direction::RsyncDirection;
+    use crate::ports::rsync_start_request::RsyncStartRequest;
+    use crate::ports::rsync_transport::RsyncTransportPort;
 
     fn start_request() -> RsyncStartRequest {
         RsyncStartRequest {

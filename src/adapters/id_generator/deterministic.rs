@@ -18,10 +18,13 @@
 //! Compiled only under `#[cfg(test)]` or with the `test-fixtures`
 //! feature so it never reaches a release binary.
 
-use std::sync::atomic::{AtomicU64, Ordering};
-
-use crate::domain::ids::{CommandId, ForwardId, SessionId, ShellId, TransferId};
+use crate::domain::command_id::CommandId;
+use crate::domain::forward_id::ForwardId;
+use crate::domain::ids::SessionId;
+use crate::domain::shell_id::ShellId;
+use crate::domain::transfer_id::TransferId;
 use crate::ports::id_generator::IdGeneratorPort;
+use std::sync::atomic::{AtomicU64, Ordering};
 
 /// Deterministic id generator for tests and fixtures.
 ///
@@ -69,6 +72,9 @@ impl IdGeneratorPort for SequentialIds {
 mod tests {
     use super::SequentialIds;
     use crate::ports::id_generator::IdGeneratorPort;
+    use std::collections::HashSet;
+    use std::sync::Arc;
+    use std::thread;
 
     #[test]
     fn sequential_ids_is_dyn_safe() {
@@ -130,10 +136,6 @@ mod tests {
 
     #[test]
     fn parallel_threads_yield_unique_ids_per_kind() {
-        use std::collections::HashSet;
-        use std::sync::Arc;
-        use std::thread;
-
         const THREADS: usize = 8;
         const PER_THREAD: usize = 64;
 

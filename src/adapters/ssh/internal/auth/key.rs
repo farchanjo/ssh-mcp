@@ -1,15 +1,12 @@
 //! Private key file SSH authentication.
 
+use crate::adapters::sftp::internal::sftp::expand_tilde;
+use crate::adapters::ssh::internal::auth::traits::AuthStrategy;
+use crate::adapters::ssh::internal::session::SshClientHandler;
+use russh::{client, keys};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-
-use russh::{client, keys};
 use tracing::debug;
-
-use crate::adapters::sftp::internal::sftp::expand_tilde;
-use crate::adapters::ssh::internal::session::SshClientHandler;
-
-use crate::adapters::ssh::internal::auth::traits::AuthStrategy;
 
 /// Private key file authentication strategy.
 ///

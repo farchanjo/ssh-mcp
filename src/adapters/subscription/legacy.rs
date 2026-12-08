@@ -29,35 +29,31 @@
 //!   Subscribers see one notification per window regardless of producer
 //!   chatter; `resources/read` does the actual coalescing of bytes.
 
-use std::array;
-use std::collections::HashSet;
-use std::fmt;
-use std::sync::Arc;
-use std::sync::LazyLock;
-use std::sync::atomic::{AtomicU64, Ordering};
-
-use arc_swap::ArcSwap;
-
-use crate::ports::notifier::ProducerForwarder;
-use crate::ports::subscriber_registry::ResourceKind as PortResourceKind;
-use std::time::Duration;
-
-use dashmap::DashMap;
-use rmcp::Peer;
-use rmcp::RoleServer;
-use rmcp::model::ResourceUpdatedNotificationParam;
-use tokio::sync::Notify;
-use tokio::task::JoinHandle;
-use tokio::time::{self, Instant, MissedTickBehavior, interval};
-use tokio_util::sync::CancellationToken;
-use tracing::debug;
-
 use crate::adapters::capability::registry::CapabilityRegistry;
 use crate::adapters::config::internal::{
     flush_now_ms, force_flush_ms, notify_debounce_ms, notify_flush_bytes, notify_keepalive_secs,
 };
 use crate::adapters::notifier::rmcp_peer::PeerTable;
 use crate::adapters::subscription::flush_state::FlushState;
+use crate::ports::notifier::ProducerForwarder;
+use crate::ports::resource_kind::ResourceKind as PortResourceKind;
+use arc_swap::ArcSwap;
+use dashmap::DashMap;
+use rmcp::Peer;
+use rmcp::RoleServer;
+use rmcp::model::ResourceUpdatedNotificationParam;
+use std::array;
+use std::collections::HashSet;
+use std::fmt;
+use std::sync::Arc;
+use std::sync::LazyLock;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::time::Duration;
+use tokio::sync::Notify;
+use tokio::task::JoinHandle;
+use tokio::time::{self, Instant, MissedTickBehavior, interval};
+use tokio_util::sync::CancellationToken;
+use tracing::debug;
 
 /// Resource scheme handled by the subscription registry.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -825,7 +821,7 @@ async fn broadcast_updated(uri: &str, bytes_added: usize) {
 /// `capabilities` is the ADR 0012 Phase 3
 /// [`CapabilityRegistry`] holding per-peer experimental client
 /// capability flags (`experimental.ssh_inline_push`, ...). When supplied
-/// the GC pass calls `forget_peer` for every evicted [`PeerId`] so the
+/// the GC pass calls `forget_peer` for every evicted [`crate::domain::peer_id::PeerId`] so the
 /// capability registry never out-lives the peer's transport.
 #[must_use]
 pub fn spawn_peer_gc(
@@ -987,7 +983,12 @@ mod tests {
     }
 
     mod e15_extra {
-        use super::*;
+        use crate::adapters::subscription::legacy::ResourceKind;
+        use crate::adapters::subscription::legacy::SubscriptionRegistry;
+        use crate::adapters::subscription::legacy::format_uri;
+        use crate::adapters::subscription::legacy::parse_uri;
+        use std::sync::Arc;
+        use std::sync::atomic::Ordering;
 
         #[test]
         fn next_seq_each_kind_independent() {
@@ -1112,13 +1113,14 @@ mod tests {
 
     /// Dirty-gate, cooldown and keepalive acceptance tests.
     mod pacing {
+        use crate::adapters::subscription::legacy::DELIVERIES;
+        use crate::adapters::subscription::legacy::FlushState;
+        use crate::adapters::subscription::legacy::ResourceKind;
+        use crate::adapters::subscription::legacy::SubscriptionRegistry;
+        use crate::adapters::subscription::legacy::format_uri;
         use std::sync::Arc;
         use std::time::Duration;
-
         use tokio::sync::Notify;
-
-        use super::*;
-        use crate::adapters::subscription::flush_state::FlushState;
 
         fn spawn(
             reg: &SubscriptionRegistry,
@@ -1353,24 +1355,28 @@ mod tests {
     /// Peer-GC tick: closed-peer lanes close and the hexagonal registry is
     /// pruned.
     mod gc {
-        use std::sync::Arc;
-        use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
-
-        use super::super::SubscriptionRegistry;
         use crate::adapters::id_generator::uuid::UuidIds;
         use crate::adapters::subscription::fake::StubNotifier;
-        use crate::adapters::subscription::lane_bridge::{LaneFanoutBridge, install_lane_lifetime};
+        use crate::adapters::subscription::lane_bridge::LaneFanoutBridge;
+        use crate::adapters::subscription::lane_bridge::install_lane_lifetime;
+        use crate::adapters::subscription::legacy::PortResourceKind;
+        use crate::adapters::subscription::legacy::SubscriptionRegistry;
         use crate::adapters::subscription::memory_registry::MemoryRegistry;
         use crate::adapters::subscription::subscriber_lane::SubscriberLaneAdapter;
-        use crate::domain::ids::PeerId;
-        use crate::domain::subscription::{FilterRule, LagPolicy, SubId, SubscriptionLifetime};
-        use crate::ports::notifier::{
-            DebouncerActivator, LaneNotifierBridge, PeerHandle, ProducerForwarder,
-        };
-        use crate::ports::subscriber_lane::{LanePolicy, SubscriberLaneAsync};
-        use crate::ports::subscriber_registry::{
-            ResourceKind as PortResourceKind, SubscriberRegistryPort,
-        };
+        use crate::domain::filter_rule::FilterRule;
+        use crate::domain::lag_policy::LagPolicy;
+        use crate::domain::peer_id::PeerId;
+        use crate::domain::subscription::SubId;
+        use crate::domain::subscription_lifetime::SubscriptionLifetime;
+        use crate::ports::lane_policy::LanePolicy;
+        use crate::ports::local_subscriber_lane_async::SubscriberLaneAsync;
+        use crate::ports::notifier::DebouncerActivator;
+        use crate::ports::notifier::LaneNotifierBridge;
+        use crate::ports::notifier::PeerHandle;
+        use crate::ports::notifier::ProducerForwarder;
+        use crate::ports::subscriber_registry::SubscriberRegistryPort;
+        use std::sync::Arc;
+        use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
         #[derive(Debug)]
         struct StubPeer {
@@ -1572,14 +1578,13 @@ mod tests {
 
     /// Head-truncation compensation reaches the hexagonal registry.
     mod compensation {
-        use std::sync::Arc;
-
-        use super::super::SubscriptionRegistry;
         use crate::adapters::subscription::fake::StubNotifier;
+        use crate::adapters::subscription::legacy::SubscriptionRegistry;
         use crate::adapters::subscription::memory_registry::MemoryRegistry;
-        use crate::domain::ids::PeerId;
+        use crate::domain::peer_id::PeerId;
         use crate::ports::notifier::ProducerForwarder;
         use crate::ports::subscriber_registry::SubscriberRegistryPort;
+        use std::sync::Arc;
 
         #[test]
         fn compensate_truncation_reaches_the_hexagonal_cursor_sync() {

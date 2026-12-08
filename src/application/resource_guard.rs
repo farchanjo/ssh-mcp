@@ -5,18 +5,17 @@
 //! so `SubscribeUseCase` keeps its shape. No adapter implements the trait, so
 //! it lives here rather than in `ports`.
 
+use crate::application::subscribe_resource::ensure_exists;
+use crate::domain::error::DomainError;
+use crate::ports::command_repo::CommandRepository;
+use crate::ports::resource_kind::ResourceKind;
+use crate::ports::session_repo::SessionRepository;
+use crate::ports::shell_repo::ShellRepository;
+use crate::ports::transfer_repo::TransferRepository;
 use std::fmt;
 use std::future::Future;
 use std::pin::Pin;
 use std::sync::Arc;
-
-use crate::application::subscribe_resource::ensure_exists;
-use crate::domain::error::DomainError;
-use crate::ports::command_repo::CommandRepository;
-use crate::ports::session_repo::SessionRepository;
-use crate::ports::shell_repo::ShellRepository;
-use crate::ports::subscriber_registry::ResourceKind;
-use crate::ports::transfer_repo::TransferRepository;
 
 /// Boxed future so the guard stays dyn-safe.
 pub type GuardFuture<'a> = Pin<Box<dyn Future<Output = Result<(), DomainError>> + Send + 'a>>;

@@ -7,9 +7,8 @@
 //! module wraps the marker construction so the use case never has to
 //! know the wire shape of the event.
 
-use crate::domain::error::DomainError;
-
 use crate::adapters::subscription::subscriber_lane::LaneMsg;
+use crate::domain::error::DomainError;
 
 /// Build a [`LaneMsg::Snapshot`] for the given cursor.
 ///

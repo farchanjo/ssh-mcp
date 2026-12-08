@@ -29,19 +29,17 @@
 //!   [`tokio::sync::broadcast::Receiver`] cloned from the leak
 //!   watcher's broadcast `Sender`; no `Mutex` on the hot path.
 
+use crate::adapters::lifecycle::leak_risk::{LeakRiskAlert, LeakRiskSeverity, alert_canonical_uri};
+use crate::adapters::lifecycle::leak_watcher::LeakWatcher;
+use crate::infra::mcp::progress::ProgressEmitter;
 use std::sync::Arc;
 use std::time::Duration;
-
 use tokio::sync::broadcast;
 use tokio::task::JoinHandle;
 use tokio_util::sync::CancellationToken;
 use tracing::trace;
 
-use crate::adapters::lifecycle::leak_risk::{LeakRiskAlert, LeakRiskSeverity, alert_canonical_uri};
-use crate::adapters::lifecycle::leak_watcher::LeakWatcher;
-use crate::infra::mcp::progress::ProgressEmitter;
-
-/// Bundled handle for a spawned [`LeakWarnBridge`]. Cancelling the
+/// Bundled handle for a spawned [`crate::infra::mcp::leak_warn_bridge::LeakWarnBridge`]. Cancelling the
 /// token + awaiting the task is the canonical shutdown procedure.
 #[derive(Debug)]
 pub struct LeakWarnBridgeHandle {
@@ -207,7 +205,7 @@ mod tests {
     use crate::adapters::lifecycle::leak_risk::{LeakRiskAlert, LeakRiskSeverity};
     use crate::adapters::lifecycle::leak_watcher::LEAK_BROADCAST_CAPACITY;
     use crate::infra::mcp::progress::ProgressEmitter;
-    use crate::ports::subscriber_registry::ResourceKind;
+    use crate::ports::resource_kind::ResourceKind;
     use tokio::sync::broadcast;
 
     fn sample_alert(severity: LeakRiskSeverity) -> LeakRiskAlert {

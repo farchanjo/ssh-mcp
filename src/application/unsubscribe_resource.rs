@@ -17,29 +17,14 @@
 //! peer that is not subscribed is not an error. The use case therefore
 //! never returns `Err` for unknown URIs (apart from parse errors).
 
-use std::sync::Arc;
-
-use crate::application::read_resource::{canonical_uri, parse_uri};
+use crate::application::read_resource::canonical_uri;
+use crate::application::read_resource::parse_uri;
+use crate::application::unsubscribe_resource_outcome::UnsubscribeResourceOutcome;
+use crate::application::unsubscribe_resource_request::UnsubscribeResourceRequest;
 use crate::domain::error::DomainError;
-use crate::domain::ids::PeerId;
 use crate::ports::lifecycle_policy::LifecyclePolicyPort;
-use crate::ports::subscriber_registry::SubscriberRegistryAsync;
-
-/// Inbound DTO.
-#[derive(Debug, Clone)]
-pub struct UnsubscribeResourceRequest {
-    /// Caller-supplied URI.
-    pub uri: String,
-    /// Peer id (must match the id used at subscribe time).
-    pub peer_id: PeerId,
-}
-
-/// Outbound DTO surfacing the canonical URI.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct UnsubscribeResourceOutcome {
-    /// Canonical URI used as the registry key.
-    pub uri: String,
-}
+use crate::ports::local_subscriber_registry_async::SubscriberRegistryAsync;
+use std::sync::Arc;
 
 /// Unsubscribe-resource use case.
 #[derive(Debug)]
@@ -103,28 +88,38 @@ where
 
 #[cfg(test)]
 mod tests {
-    use super::{UnsubscribeResourceRequest, UnsubscribeResourceUseCase};
+    use super::UnsubscribeResourceUseCase;
+    use crate::adapters::clock::fake::FakeClock;
     use crate::adapters::id_generator::uuid::UuidIds;
+    use crate::adapters::lifecycle::cascade::CascadeCoordinator;
+    use crate::adapters::lifecycle::refcount::RefcountedLifecycleAdapter;
     use crate::adapters::repo::dashmap::command::DashMapCommandRepo;
     use crate::adapters::repo::dashmap::session::DashMapSessionRepo;
     use crate::adapters::repo::dashmap::shell::DashMapShellRepo;
     use crate::adapters::repo::dashmap::transfer::DashMapTransferRepo;
     use crate::adapters::subscription::memory_registry::MemoryRegistry;
     use crate::adapters::subscription::subscriber_lane::SubscriberLaneAdapter;
-    use crate::application::subscribe_resource::{
-        SubscribeResourceRequest, SubscribeResourceUseCase,
-    };
+    use crate::application::subscribe_resource::SubscribeResourceUseCase;
+    use crate::application::subscribe_resource_request::SubscribeResourceRequest;
+    use crate::application::unsubscribe_resource_request::UnsubscribeResourceRequest;
     use crate::domain::error::DomainError;
-    use crate::domain::ids::{PeerId, SessionId, ShellId};
-    use crate::domain::lifecycle::LifecyclePolicy;
-    use crate::domain::shell::{ShellEntity, ShellTerminal};
+    use crate::domain::ids::SessionId;
+    use crate::domain::lifecycle::LifecycleState;
+    use crate::domain::lifecycle_policy::LifecyclePolicy;
+    use crate::domain::peer_id::PeerId;
+    use crate::domain::shell::ShellEntity;
+    use crate::domain::shell_id::ShellId;
+    use crate::domain::shell_terminal::ShellTerminal;
+    use crate::ports::lane_policy::LanePolicy;
     use crate::ports::lifecycle_policy::LifecyclePolicyPort;
+    use crate::ports::local_subscriber_lane_async::SubscriberLaneAsync;
+    use crate::ports::local_subscriber_registry_async::SubscriberRegistryAsync;
     use crate::ports::notifier::{NotifierPort, PeerHandle};
+    use crate::ports::resource_kind::ResourceKind;
     use crate::ports::shell_repo::ShellRepository;
-    use crate::ports::subscriber_lane::{LanePolicy, SubscriberLaneAsync, SubscriberLanePort};
-    use crate::ports::subscriber_registry::{
-        ResourceKind, SubscriberRegistryAsync, SubscriberRegistryPort, SubscriberSnapshot,
-    };
+    use crate::ports::subscriber_lane::SubscriberLanePort;
+    use crate::ports::subscriber_registry::SubscriberRegistryPort;
+    use crate::ports::subscriber_snapshot::SubscriberSnapshot;
     use chrono::{TimeZone, Utc};
     use std::sync::Arc;
     use std::sync::Mutex;
@@ -174,8 +169,9 @@ mod tests {
             _resource_id: String,
             _uri: String,
             _peer: Arc<dyn PeerHandle>,
-        ) -> Result<crate::ports::subscriber_registry::SubscribeDisposition, DomainError> {
-            Ok(crate::ports::subscriber_registry::SubscribeDisposition::Created)
+        ) -> Result<crate::ports::subscribe_disposition::SubscribeDisposition, DomainError>
+        {
+            Ok(crate::ports::subscribe_disposition::SubscribeDisposition::Created)
         }
         async fn unsubscribe(&self, peer_id: &PeerId, uri: &str) -> bool {
             if let Ok(mut g) = self.unsubs.lock() {
@@ -309,15 +305,6 @@ mod tests {
         // `on_unsubscribe` only stamps the deadline). Before the fix the
         // resource stayed stuck in Releasing forever (session-refcount
         // leak).
-        use std::time::Duration;
-
-        use crate::adapters::clock::fake::FakeClock;
-        use crate::adapters::lifecycle::cascade::CascadeCoordinator;
-        use crate::adapters::lifecycle::refcount::RefcountedLifecycleAdapter;
-        use crate::domain::ids::SessionId;
-        use crate::domain::lifecycle::{LifecyclePolicy, LifecycleState};
-        use crate::ports::lifecycle_policy::LifecyclePolicyPort;
-        use crate::ports::subscriber_registry::ResourceKind;
 
         let registry = Arc::new(RecordingRegistry::default());
         let cascade = CascadeCoordinator::new();

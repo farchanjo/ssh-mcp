@@ -6,41 +6,21 @@
 //! result that the v3 adapter (etapa H6) translates from the underlying
 //! transport errors.
 
-use std::time::Duration;
-
-use bytes::Bytes;
-
-use crate::domain::command::{CommandEntity, CommandRequest};
+use crate::domain::address::Address;
+use crate::domain::command_id::CommandId;
+use crate::domain::command_request::CommandRequest;
+use crate::domain::credentials::Credentials;
 use crate::domain::error::DomainError;
-use crate::domain::identity::{Address, Credentials};
-use crate::domain::ids::{CommandId, SessionId, ShellId};
+use crate::domain::ids::SessionId;
 use crate::domain::session::SessionEntity;
-use crate::domain::shell::{ShellEntity, ShellTerminal};
-
-/// One-shot result of a synchronous SSH command (no streaming).
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct CommandOutcome {
-    /// Captured exit code (`None` when the command did not yield a status).
-    pub exit_code: Option<i32>,
-    /// Concatenated stdout bytes.
-    pub stdout: Bytes,
-    /// Concatenated stderr bytes.
-    pub stderr: Bytes,
-    /// Whether the command exited because the configured timeout fired.
-    pub timed_out: bool,
-}
-
-/// Streaming handle returned by `execute_async`.
-///
-/// Use cases consume both the snapshot entity and a stream of
-/// [`OutputChunk`] frames; the concrete stream type is opaque (the use
-/// case adapter holds it) so the port stays `Send`-bounded without
-/// leaking tokio.
-#[derive(Debug)]
-pub struct CommandHandle {
-    /// Initial entity snapshot (status starts as `Running`).
-    pub entity: CommandEntity,
-}
+use crate::domain::shell::ShellEntity;
+use crate::domain::shell_id::ShellId;
+use crate::domain::shell_terminal::ShellTerminal;
+use crate::ports::command_handle::CommandHandle;
+use crate::ports::command_outcome::CommandOutcome;
+use crate::ports::forward_handle::ForwardHandle;
+use bytes::Bytes;
+use std::time::Duration;
 
 /// SSH client port. Implementations are async (network I/O + handshake).
 #[trait_variant::make(SshClientPort: Send)]
@@ -149,7 +129,7 @@ pub trait LocalSshClientPort: Sync {
     /// for every accepted connection. Returns once the listener is
     /// bound and accepting; per-connection lifetimes are independent.
     ///
-    /// `forward_id` is the already-minted [`crate::domain::ids::ForwardId`]
+    /// `forward_id` is the already-minted [`crate::domain::forward_id::ForwardId`]
     /// (as a plain `String` to keep this port free of the domain-id
     /// newtype) so the adapter can drive `forward://<id>/events` push
     /// notifications for accept / channel-open / close lifecycle events.
@@ -178,22 +158,4 @@ pub trait LocalSshClientPort: Sync {
     /// Returns [`DomainError::Transport`] when the underlying cancel
     /// signal cannot be delivered.
     async fn close_forward(&self, local_port: u16) -> Result<(), DomainError>;
-}
-
-/// Live handle returned by [`SshClientPort::open_forward`].
-///
-/// The adapter owns the listener + per-connection tasks; the handle
-/// exists so the use case can persist `bound_addr` for diagnostics
-/// without depending on the concrete adapter type.
-#[derive(Debug, Clone)]
-pub struct ForwardHandle {
-    /// Address the listener actually bound to (e.g. `0.0.0.0:8080`).
-    pub bound_addr: String,
-}
-
-#[cfg(test)]
-mod tests {
-    use super::SshClientPort;
-
-    fn _assert_port<T: SshClientPort>() {}
 }

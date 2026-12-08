@@ -5,9 +5,8 @@
 //! clock without touching the production adapter. The port is sync and
 //! dyn-safe; runtime types live entirely in `std::time`.
 
-use std::time::Instant;
-
 use chrono::{DateTime, Utc};
+use std::time::Instant;
 
 /// Wall-clock + monotonic-clock port.
 pub trait ClockPort: Send + Sync + 'static {

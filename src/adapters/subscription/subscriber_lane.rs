@@ -1,13 +1,13 @@
 //! Per-`SubId` lane adapter (v5 Phase 2 — Channel Mux + `SubId`).
 //!
 //! Implements [`crate::ports::subscriber_lane::SubscriberLanePort`] and
-//! [`crate::ports::subscriber_lane::SubscriberLaneAsync`]. Each lane
+//! [`crate::ports::local_subscriber_lane_async::SubscriberLaneAsync`]. Each lane
 //! owns:
 //!
 //! - A bounded `tokio::sync::mpsc::Sender<NotifyMsg>` (capacity from
 //!   `SSH_LANE_BUFFER`, default 1024).
-//! - Live atomic counters mirroring [`crate::domain::subscription::SubscriberStats`].
-//! - An [`arc_swap::ArcSwap`] holding the active [`crate::domain::subscription::LagPolicy`]
+//! - Live atomic counters mirroring [`crate::domain::subscriber_stats::SubscriberStats`].
+//! - An [`arc_swap::ArcSwap`] holding the active [`crate::domain::lag_policy::LagPolicy`]
 //!   so producers can swap policy without any blocking.
 //! - An `AtomicBool` pause flag that throttles the consumer task.
 //! - An `AtomicU64` byte cursor for replay anchoring.
@@ -20,34 +20,37 @@
 //! See [ADR 0004](../docs/adr/0004-channel-mux-fairness.md) and
 //! [ADR 0006](../docs/adr/0006-backpressure-policies.md) for the spec.
 
+use crate::domain::error::DomainError;
+use crate::domain::filter_rule::FilterRule;
+use crate::domain::lag_policy::LagPolicy;
+use crate::domain::peer_id::PeerId;
+use crate::domain::subscriber_stats::SubscriberStats;
+use crate::domain::subscription::SubId;
+use crate::domain::subscription_lifetime::SubscriptionLifetime;
+use crate::ports::id_generator::IdGeneratorPort;
+use crate::ports::inline_lane_counters::InlineLaneCounters;
+use crate::ports::lane_admin::LaneAdmin;
+use crate::ports::lane_admin::LaneFuture;
+use crate::ports::lane_policy::LanePolicy;
+use crate::ports::local_subscriber_lane_async::SubscriberLaneAsync;
+use crate::ports::notifier::PeerHandle;
+use crate::ports::resource_kind::ResourceKind;
+use crate::ports::sub_summary::SubSummary;
+use crate::ports::subscriber_lane::SubscriberLanePort;
+use arc_swap::ArcSwap;
+use dashmap::DashMap;
+use regex::Regex;
 use std::fmt;
 use std::str;
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, OnceLock, Weak};
 use std::time::Duration;
-
-use arc_swap::ArcSwap;
-use dashmap::DashMap;
-use regex::Regex;
 use tokio::sync::Mutex as AsyncMutex;
 use tokio::sync::mpsc;
 use tokio::sync::mpsc::error::TrySendError;
 use tokio::task::JoinHandle;
 use tokio::time;
 use tokio_util::sync::CancellationToken;
-
-use crate::domain::error::DomainError;
-use crate::domain::ids::PeerId;
-use crate::domain::subscription::{
-    FilterRule, LagPolicy, SubId, SubscriberStats, SubscriptionLifetime,
-};
-use crate::ports::id_generator::IdGeneratorPort;
-use crate::ports::notifier::PeerHandle;
-use crate::ports::subscriber_lane::{
-    InlineLaneCounters, LaneAdmin, LaneFuture, LanePolicy, SubSummary, SubscriberLaneAsync,
-    SubscriberLanePort,
-};
-use crate::ports::subscriber_registry::ResourceKind;
 
 /// Live message pushed into a lane mpsc.
 ///
@@ -414,7 +417,7 @@ impl LaneState {
 }
 
 /// Default lane mpsc capacity when the caller passes `0`.
-const DEFAULT_LANE_BUFFER: usize = 1024;
+pub const DEFAULT_LANE_BUFFER: usize = 1024;
 
 /// In-process [`SubscriberLanePort`] / [`SubscriberLaneAsync`]
 /// adapter.
@@ -1166,16 +1169,20 @@ impl<I: IdGeneratorPort> SubscriberLaneAsync for SubscriberLaneAdapter<I> {
     reason = "tests use unwrap for brevity per AGENTS.md test policy"
 )]
 mod tests {
-    use std::sync::Arc;
-
     use super::{FilterPipeline, LaneMsg, SubscriberLaneAdapter};
     use crate::adapters::id_generator::uuid::UuidIds;
+    use crate::adapters::subscription::subscriber_lane::ResourceKind;
     use crate::domain::error::DomainError;
-    use crate::domain::subscription::{FilterRule, LagPolicy, SubId, SubscriptionLifetime};
-    use crate::ports::subscriber_lane::{
-        LaneAdmin, LanePolicy, SubscriberLaneAsync, SubscriberLanePort,
-    };
-    use crate::ports::subscriber_registry::ResourceKind;
+    use crate::domain::filter_rule::FilterRule;
+    use crate::domain::lag_policy::LagPolicy;
+    use crate::domain::subscription::SubId;
+    use crate::domain::subscription_lifetime::SubscriptionLifetime;
+    use crate::ports::lane_admin::LaneAdmin;
+    use crate::ports::lane_policy::LanePolicy;
+    use crate::ports::local_subscriber_lane_async::SubscriberLaneAsync;
+    use crate::ports::subscriber_lane::SubscriberLanePort;
+    use std::sync::Arc;
+    use std::sync::Mutex;
 
     fn adapter() -> Arc<SubscriberLaneAdapter<UuidIds>> {
         SubscriberLaneAdapter::new(Arc::new(UuidIds), 16, 8, 64)
@@ -1601,7 +1608,6 @@ mod tests {
 
     #[tokio::test(flavor = "multi_thread")]
     async fn rx_sink_receives_receiver_on_open() {
-        use std::sync::Mutex;
         let a = adapter();
         let captured: Arc<Mutex<Vec<SubId>>> = Arc::new(Mutex::new(Vec::new()));
         let captured_clone = Arc::clone(&captured);
@@ -1756,9 +1762,7 @@ mod tests {
 
     #[test]
     fn level_filter_is_passthrough_in_phase_2() {
-        let f = FilterPipeline::new(FilterRule::Level(
-            crate::domain::subscription::LogLevel::Warn,
-        ));
+        let f = FilterPipeline::new(FilterRule::Level(crate::domain::log_level::LogLevel::Warn));
         // Phase 2 short-circuits `Level` to passthrough; Phase 3 wires
         // structured filtering once events carry a level field.
         assert!(f.passes(&data(b"anything")));

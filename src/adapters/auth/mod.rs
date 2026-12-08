@@ -7,7 +7,7 @@
 //! strategy in turn, returning on the first
 //! [`crate::domain::auth::AuthOutcome::Authenticated`] response, propagating
 //! the first hard error, or surfacing
-//! [`crate::domain::auth::AuthError::Exhausted`] when every strategy
+//! [`crate::domain::auth_error::AuthError::Exhausted`] when every strategy
 //! returned `Rejected`.
 //!
 //! ## Layering vs. v3

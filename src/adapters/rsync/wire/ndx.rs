@@ -27,11 +27,10 @@
 //! `&mut`. Never wrapped in `Arc<Mutex<...>>`. Reader and writer ends
 //! own their own [`NdxState`] — there is no cross-task sharing.
 
-use tokio::io::{AsyncRead, AsyncWrite};
-
 use crate::adapters::rsync::wire::io::{MplexReader, MplexWriter};
 use crate::adapters::rsync::wire::session::WireSession;
 use crate::domain::error::DomainError;
+use tokio::io::{AsyncRead, AsyncWrite};
 
 /// "Phase done" sentinel. Mirrors upstream rsync's `rsync.h` line 284
 /// `#define NDX_DONE -1`. On the wire (protocol >= 30) it collapses to
@@ -292,8 +291,9 @@ fn write_long_diff(buf: &mut [u8; 6], cnt: usize, ndx: i32) -> usize {
 )]
 mod tests {
     use super::{NDX_DONE, NdxState, read_ndx, write_ndx};
-    use crate::adapters::rsync::wire::io::{MplexReader, MplexWriter};
-    use crate::adapters::rsync::wire::session::WireSession;
+    use crate::adapters::rsync::wire::MplexReader;
+    use crate::adapters::rsync::wire::MplexWriter;
+    use crate::adapters::rsync::wire::WireSession;
     use tokio::io::duplex;
 
     #[test]

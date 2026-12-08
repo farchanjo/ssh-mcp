@@ -15,10 +15,9 @@
 //! See [ADR 0012](../docs/adr/0012-inline-push-notifications.md) for the
 //! design rationale, capability handshake, and per-lane gating.
 
+use crate::domain::subscription::SubId;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
-
-use crate::domain::subscription::SubId;
 
 /// Coalesced byte window destined for a single inline-push lane.
 ///

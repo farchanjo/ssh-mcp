@@ -12,7 +12,7 @@
 //!
 //! - [`types`] — value objects + push-lane projections shared by every
 //!   transport (replaces the deleted `ssh-mcp-rsync-proto` crate).
-//! - [`fake`] — deterministic in-memory adapters used by use-case
+//! - [`crate::adapters::rsync::fake`] — deterministic in-memory adapters used by use-case
 //!   tests (gated behind `#[cfg(any(test, feature = "test-fixtures"))]`).
 //! - [`wire`] — wire-compat client speaking rsync protocol v31 against
 //!   a remote `rsync --server` process. Stub today; real

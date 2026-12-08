@@ -11,20 +11,17 @@
 //! so [`AgentAuth`] and its identity loop live here rather than in a
 //! module of their own.
 
-use std::path::PathBuf;
-
-use russh::{client, keys};
-use tokio::io::{AsyncRead, AsyncWrite};
-#[cfg(unix)]
-use tokio::net::UnixStream;
-use tracing::{debug, info};
-
-use crate::adapters::ssh::internal::session::SshClientHandler;
-
 use crate::adapters::ssh::internal::auth::key::KeyAuth;
 use crate::adapters::ssh::internal::auth::password::PasswordAuth;
 use crate::adapters::ssh::internal::auth::traits::AuthStrategy;
+use crate::adapters::ssh::internal::session::SshClientHandler;
+use russh::{client, keys};
+use std::path::PathBuf;
+use tokio::io::{AsyncRead, AsyncWrite};
+use tokio::net::UnixStream;
+use tracing::{debug, info};
 
+#[cfg(unix)]
 /// Statically dispatched russh-handshake strategy variant.
 ///
 /// AFIT is not dyn-safe, so heterogeneous strategies cannot be stored

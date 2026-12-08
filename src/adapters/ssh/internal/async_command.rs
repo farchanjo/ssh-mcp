@@ -20,18 +20,17 @@
 //!   `SSH_COMMAND_BROADCAST_CAP`).
 //! - Completed commands are automatically cleaned up when session disconnects.
 
+use crate::adapters::config::internal::command_broadcast_cap;
+use crate::adapters::ssh::internal::chunked::ChunkedBytes;
+use crate::adapters::ssh::internal::types::AsyncCommandInfo;
+use crate::adapters::ssh::internal::types::AsyncCommandStatus;
+use arc_swap::ArcSwap;
+use bytes::Bytes;
 use std::mem;
 use std::sync::Arc;
 use std::sync::atomic::AtomicBool;
-
-use arc_swap::ArcSwap;
-use bytes::Bytes;
 use tokio::sync::{OnceCell, broadcast, watch};
 use tokio_util::sync::CancellationToken;
-
-use crate::adapters::config::internal::command_broadcast_cap;
-use crate::adapters::ssh::internal::chunked::ChunkedBytes;
-use crate::adapters::ssh::internal::types::{AsyncCommandInfo, AsyncCommandStatus};
 
 /// Output buffer for collecting command output.
 ///
@@ -183,10 +182,9 @@ impl RunningCommand {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
 
     mod output_buffer {
-        use super::*;
+        use crate::domain::ringbuffer::OutputBuffer;
 
         #[test]
         fn test_default() {
@@ -320,7 +318,16 @@ mod tests {
     }
 
     mod running_command {
-        use super::*;
+        use crate::adapters::ssh::internal::async_command::OutputChunk;
+        use crate::adapters::ssh::internal::async_command::RunningCommand;
+        use crate::adapters::ssh::internal::types::AsyncCommandInfo;
+        use crate::adapters::ssh::internal::types::AsyncCommandStatus;
+        use crate::domain::ringbuffer::OutputBuffer;
+        use arc_swap::ArcSwap;
+        use bytes::Bytes;
+        use std::sync::Arc;
+        use std::sync::atomic::AtomicBool;
+        use tokio_util::sync::CancellationToken;
 
         #[tokio::test]
         async fn test_cancellation_token() {

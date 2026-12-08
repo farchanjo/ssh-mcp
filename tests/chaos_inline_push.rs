@@ -66,15 +66,21 @@ use ssh_mcp::adapters::config::internal::INLINE_PUSH_DAEMON_RELAY_ENV_VAR;
 use ssh_mcp::adapters::id_generator::uuid::UuidIds;
 use ssh_mcp::adapters::subscription::lane_bridge::LaneFanoutBridge;
 use ssh_mcp::adapters::subscription::subscriber_lane::{LaneState, SubscriberLaneAdapter};
-use ssh_mcp::application::subscription_admin::subscribe::{SubscribeRequest, SubscribeUseCase};
+use ssh_mcp::application::subscription_admin::subscribe::SubscribeUseCase;
+use ssh_mcp::application::subscription_admin::subscribe_request::SubscribeRequest;
 use ssh_mcp::domain::error::DomainError;
-use ssh_mcp::domain::ids::PeerId;
+use ssh_mcp::domain::filter_rule::FilterRule;
 use ssh_mcp::domain::inline_payload::InlinePayload;
-use ssh_mcp::domain::subscription::{FilterRule, LagPolicy, SubId, SubscriptionLifetime};
+use ssh_mcp::domain::lag_policy::LagPolicy;
+use ssh_mcp::domain::peer_id::PeerId;
+use ssh_mcp::domain::subscription::SubId;
+use ssh_mcp::domain::subscription_lifetime::SubscriptionLifetime;
 use ssh_mcp::embed::event_mux::INLINE_PUSH_BAD_PARAMS_CODE;
+use ssh_mcp::ports::lane_admin::LaneAdmin;
+use ssh_mcp::ports::lane_policy::LanePolicy;
+use ssh_mcp::ports::local_subscriber_lane_async::SubscriberLaneAsync;
 use ssh_mcp::ports::notifier::{NotifierPort, PeerHandle};
-use ssh_mcp::ports::subscriber_lane::{LaneAdmin, LanePolicy, SubscriberLaneAsync};
-use ssh_mcp::ports::subscriber_registry::ResourceKind;
+use ssh_mcp::ports::resource_kind::ResourceKind;
 use tokio::task::JoinSet;
 
 // ---------------------------------------------------------------------------

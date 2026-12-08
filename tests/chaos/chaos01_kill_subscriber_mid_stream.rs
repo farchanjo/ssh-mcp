@@ -10,9 +10,13 @@ use std::sync::Arc;
 use ssh_mcp::adapters::id_generator::uuid::UuidIds;
 use ssh_mcp::adapters::subscription::subscriber_lane::{LaneMsg, SubscriberLaneAdapter};
 use ssh_mcp::domain::error::DomainError;
-use ssh_mcp::domain::subscription::{FilterRule, LagPolicy, SubscriptionLifetime};
-use ssh_mcp::ports::subscriber_lane::{LanePolicy, SubscriberLaneAsync, SubscriberLanePort};
-use ssh_mcp::ports::subscriber_registry::ResourceKind;
+use ssh_mcp::domain::filter_rule::FilterRule;
+use ssh_mcp::domain::lag_policy::LagPolicy;
+use ssh_mcp::domain::subscription_lifetime::SubscriptionLifetime;
+use ssh_mcp::ports::lane_policy::LanePolicy;
+use ssh_mcp::ports::local_subscriber_lane_async::SubscriberLaneAsync;
+use ssh_mcp::ports::resource_kind::ResourceKind;
+use ssh_mcp::ports::subscriber_lane::SubscriberLanePort;
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn chaos01_close_lane_mid_stream_drops_state_cleanly() {

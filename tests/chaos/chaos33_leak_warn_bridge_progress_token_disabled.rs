@@ -17,9 +17,9 @@ use ssh_mcp::adapters::lifecycle::leak_risk::{LeakWatcherProbe, alert_canonical_
 use ssh_mcp::adapters::lifecycle::leak_watcher::{LeakWatcher, LeakWatcherConfig};
 use ssh_mcp::adapters::lifecycle::refcount::RefcountedLifecycleAdapter;
 use ssh_mcp::domain::ids::SessionId;
-use ssh_mcp::domain::lifecycle::LifecyclePolicy;
+use ssh_mcp::domain::lifecycle_policy::LifecyclePolicy;
 use ssh_mcp::ports::lifecycle_policy::LifecyclePolicyPort;
-use ssh_mcp::ports::subscriber_registry::ResourceKind;
+use ssh_mcp::ports::resource_kind::ResourceKind;
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn chaos33_probe_surface_independent_of_progress_token() {

@@ -10,12 +10,10 @@
 //! happen lazily on every `take` call instead of via a background ticker
 //! so cancellation is free (no orphan ticker task to drop).
 
+use crate::adapters::rsync::sftp::CHUNK_BYTES;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
-
 use tokio::time::{Instant, sleep};
-
-use crate::adapters::rsync::sftp::CHUNK_BYTES;
 
 /// Token-bucket rate limiter sized in bytes.
 #[derive(Debug)]
@@ -136,11 +134,10 @@ impl TokenBucket {
 
 #[cfg(test)]
 mod tests {
+    use crate::adapters::rsync::sftp::CHUNK_BYTES;
+    use crate::adapters::rsync::sftp::TokenBucket;
     use std::time::Duration;
-
     use tokio::time::timeout;
-
-    use super::{CHUNK_BYTES, TokenBucket};
 
     #[tokio::test]
     async fn take_returns_immediately_when_under_capacity() {

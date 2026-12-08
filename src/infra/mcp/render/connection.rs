@@ -5,22 +5,21 @@
 //! `render_disconnect_agent` — but takes the v4 use case Outcomes as
 //! input.
 
-use std::collections::HashMap;
-use std::time::Duration;
-
-use chrono::{DateTime, Utc};
-use serde_json::{Value, json};
-
-use crate::adapters::lifecycle::leak_risk::{LeakRiskAlert, LeakRiskSeverity, alert_canonical_uri};
-use crate::application::connect_session::ConnectOutcome;
-use crate::application::disconnect_agent::DisconnectAgentOutcome;
-use crate::application::disconnect_session::DisconnectOutcome;
-use crate::application::list_sessions::ListSessionsOutcome;
-use crate::domain::ids::AgentId;
+use crate::adapters::lifecycle::leak_risk::alert_canonical_uri;
+use crate::adapters::lifecycle::leak_risk::{LeakRiskAlert, LeakRiskSeverity};
+use crate::application::connect_outcome::ConnectOutcome;
+use crate::application::disconnect_agent_outcome::DisconnectAgentOutcome;
+use crate::application::disconnect_outcome::DisconnectOutcome;
+use crate::application::list_sessions_outcome::ListSessionsOutcome;
+use crate::domain::agent_id::AgentId;
 use crate::domain::session::SessionEntity;
 use crate::infra::mcp::helpers::output::sanitize_value;
 use crate::infra::mcp::render::append_next_line;
-use crate::ports::subscriber_registry::ResourceKind;
+use crate::ports::resource_kind::ResourceKind;
+use chrono::{DateTime, Utc};
+use serde_json::{Value, json};
+use std::collections::HashMap;
+use std::time::Duration;
 
 /// Threshold (per-agent session count) above which the list-sessions
 /// renderer appends an anti-leak HINT line nudging the LLM toward
@@ -843,18 +842,25 @@ pub fn disconnect_many(entries: &[DisconnectManyEntry]) -> Value {
 
 #[cfg(test)]
 mod tests {
+    use super::DisconnectManyEntry;
     use super::{
         ANTI_LEAK_HINT_THRESHOLD, connect_render, disconnect_agent_render, disconnect_render,
         list_sessions_render,
     };
-    use crate::application::connect_session::ConnectOutcome;
-    use crate::application::disconnect_agent::DisconnectAgentOutcome;
-    use crate::application::disconnect_session::DisconnectOutcome;
-    use crate::application::list_sessions::ListSessionsOutcome;
-    use crate::domain::identity::Address;
-    use crate::domain::ids::{AgentId, SessionId};
-    use crate::domain::session::SessionEntity;
-    use chrono::{TimeZone, Utc};
+    use super::{list_sessions_structured, sessions_warned_json, sessions_warned_render};
+    use crate::adapters::lifecycle::leak_risk::LeakRiskSeverity;
+    use crate::application::disconnect_agent_outcome::DisconnectAgentOutcome;
+    use crate::application::disconnect_outcome::DisconnectOutcome;
+    use crate::application::list_sessions_outcome::ListSessionsOutcome;
+    use crate::domain::address::Address;
+    use crate::domain::agent_id::AgentId;
+    use crate::domain::ids::SessionId;
+    use crate::infra::mcp::render::connection::ConnectOutcome;
+    use crate::infra::mcp::render::connection::LeakRiskAlert;
+    use crate::infra::mcp::render::connection::ResourceKind;
+    use crate::infra::mcp::render::connection::SessionEntity;
+    use chrono::TimeZone;
+    use chrono::Utc;
     use std::time::Duration;
 
     fn sample_session(id: &str, agent: Option<&str>) -> SessionEntity {
@@ -1038,7 +1044,6 @@ mod tests {
 
     #[test]
     fn disconnect_many_render_emits_per_id_block() {
-        use super::DisconnectManyEntry;
         let entries = vec![
             DisconnectManyEntry::ok("sess-a".to_string()),
             DisconnectManyEntry::error(
@@ -1059,7 +1064,6 @@ mod tests {
 
     #[test]
     fn disconnect_many_mirrors_render() {
-        use super::DisconnectManyEntry;
         let entries = vec![
             DisconnectManyEntry::ok("sess-a".to_string()),
             DisconnectManyEntry::error(
@@ -1084,10 +1088,6 @@ mod tests {
     }
 
     // -- v5 Phase 3 — SUB_LEAK_RISK warnings -----------------------------
-
-    use super::{list_sessions_structured, sessions_warned_json, sessions_warned_render};
-    use crate::adapters::lifecycle::leak_risk::{LeakRiskAlert, LeakRiskSeverity};
-    use crate::ports::subscriber_registry::ResourceKind;
 
     fn warn_alert(kind: ResourceKind, id: &str, age_ms: u64) -> LeakRiskAlert {
         LeakRiskAlert {

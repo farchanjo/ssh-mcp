@@ -16,7 +16,7 @@
 //!    [`DomainError::MaxCommandsExceeded`] with the configured limit echoed
 //!    so the inbound adapter can render it on the canonical error block.
 //! 3. Mint a fresh [`CommandId`] via [`IdGeneratorPort::new_command_id`].
-//! 4. Build a [`CommandEntity`] in [`crate::domain::command::CommandStatus::Running`]
+//! 4. Build a [`CommandEntity`] in [`crate::domain::command_status::CommandStatus::Running`]
 //!    with `started_at` from [`ClockPort::utc_now`] and persist it via
 //!    [`CommandRepository::insert`]. Persistence happens *before* the
 //!    SSH-side spawn so the repository is always authoritative; if the
@@ -42,51 +42,23 @@
 //! (the underlying russh driver is spawned by the adapter), so the use
 //! case itself never blocks on the running command.
 
-use std::sync::Arc;
-use std::time::Duration;
-
-use crate::domain::command::{CommandEntity, CommandRequest};
+use crate::application::execute_outcome::ExecuteOutcome;
+use crate::application::execute_request::ExecuteRequest;
+use crate::domain::command::CommandEntity;
+use crate::domain::command_id::CommandId;
+use crate::domain::command_request::CommandRequest;
 use crate::domain::error::DomainError;
-use crate::domain::ids::{AgentId, CommandId, SessionId};
-use crate::domain::lifecycle::LifecyclePolicy;
+use crate::domain::ids::SessionId;
 use crate::ports::clock::ClockPort;
 use crate::ports::command_repo::CommandRepository;
 use crate::ports::config::ConfigPort;
 use crate::ports::id_generator::IdGeneratorPort;
 use crate::ports::lifecycle_policy::{LifecyclePolicyPort, NoopLifecycle};
+use crate::ports::resource_kind::ResourceKind;
 use crate::ports::session_repo::SessionRepository;
 use crate::ports::ssh_client::SshClientPort;
-use crate::ports::subscriber_registry::{ResourceKind, SubscriberRegistryPort};
-
-/// Inbound DTO. Built by the rmcp tool wrapper (etapa H16).
-#[derive(Debug, Clone)]
-pub struct ExecuteRequest {
-    /// Session that hosts the spawned channel.
-    pub session_id: SessionId,
-    /// Verbatim shell command line.
-    pub command: String,
-    /// Optional override for the per-command timeout. Falls back to
-    /// [`ConfigPort::command_timeout`] when absent.
-    pub timeout: Option<Duration>,
-    /// Whether the channel must allocate a PTY.
-    pub use_pty: bool,
-    /// v5 Phase 3 — optional lifecycle policy override.
-    pub lifecycle_policy: Option<LifecyclePolicy>,
-}
-
-/// Outbound DTO surfacing the freshly minted command id and the metadata
-/// the rmcp tool wrapper renders on the success block.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct ExecuteOutcome {
-    /// Command id minted by [`IdGeneratorPort::new_command_id`].
-    pub command_id: CommandId,
-    /// Owning session.
-    pub session_id: SessionId,
-    /// Agent grouping inherited from the session, if any.
-    pub agent_id: Option<AgentId>,
-    /// RFC 3339 wall-clock timestamp the command was started.
-    pub started_at: String,
-}
+use crate::ports::subscriber_registry::SubscriberRegistryPort;
+use std::sync::Arc;
 
 /// Execute-command use case generic over every adapter dependency. The
 /// composition root pins concrete adapter types per binary; tests inject
@@ -261,23 +233,27 @@ where
 
 #[cfg(test)]
 mod tests {
-    use super::{ExecuteCommandUseCase, ExecuteRequest};
+    use super::ExecuteCommandUseCase;
     use crate::adapters::clock::fake::FakeClock;
     use crate::adapters::config::memory::MapConfig;
     use crate::adapters::id_generator::deterministic::SequentialIds;
     use crate::adapters::repo::dashmap::command::DashMapCommandRepo;
     use crate::adapters::repo::dashmap::session::DashMapSessionRepo;
     use crate::adapters::ssh::fake::{FakeSshCall, FakeSshClient};
-    use crate::domain::command::{CommandEntity, CommandStatus};
+    use crate::application::execute_request::ExecuteRequest;
+    use crate::domain::address::Address;
+    use crate::domain::agent_id::AgentId;
+    use crate::domain::command::CommandEntity;
+    use crate::domain::command_id::CommandId;
+    use crate::domain::command_status::CommandStatus;
     use crate::domain::error::DomainError;
-    use crate::domain::identity::Address;
-    use crate::domain::ids::{AgentId, CommandId, SessionId};
+    use crate::domain::ids::SessionId;
     use crate::domain::session::SessionEntity;
     use crate::ports::command_repo::CommandRepository;
+    use crate::ports::resource_kind::ResourceKind;
     use crate::ports::session_repo::SessionRepository;
-    use crate::ports::subscriber_registry::{
-        ResourceKind, SubscriberRegistryPort, SubscriberSnapshot,
-    };
+    use crate::ports::subscriber_registry::SubscriberRegistryPort;
+    use crate::ports::subscriber_snapshot::SubscriberSnapshot;
     use chrono::Utc;
     use std::sync::Arc;
     use std::sync::Mutex;
@@ -325,13 +301,13 @@ mod tests {
             Vec::new()
         }
 
-        fn peer_byte_cursor(&self, _peer_id: &crate::domain::ids::PeerId, _uri: &str) -> u64 {
+        fn peer_byte_cursor(&self, _peer_id: &crate::domain::peer_id::PeerId, _uri: &str) -> u64 {
             0
         }
 
         fn advance_peer_cursor(
             &self,
-            _peer_id: &crate::domain::ids::PeerId,
+            _peer_id: &crate::domain::peer_id::PeerId,
             _uri: &str,
             target: u64,
         ) -> u64 {

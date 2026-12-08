@@ -7,7 +7,7 @@
 //! The [`UseCases`] container is the single point of cohesion the
 //! `infra::mcp` tool layer (etapa H16) consumes — every rmcp tool fn is a
 //! one-liner that maps the inbound DTO onto the matching `*UseCase::execute`
-//! call. Adapter wiring lives in [`prod`] (production) and [`fixtures`]
+//! call. Adapter wiring lives in [`prod`] (production) and [`crate::composition::fixtures`]
 //! (test harness).
 //!
 //! ## `port_forward` feature gating
@@ -21,15 +21,6 @@
 //! repository stays empty when the feature is disabled, so the wiring is
 //! inert. This single shape lets the inbound `infra::mcp` tool and resource
 //! handlers compile as one impl block instead of two mirrored copies.
-
-pub mod embed;
-pub mod fixtures;
-pub mod id_lister;
-pub mod prod;
-pub mod resource_end;
-pub mod status_sinks;
-
-use std::sync::Arc;
 
 use crate::application::cancel_command::CancelCommandUseCase;
 use crate::application::close_shell::CloseShellUseCase;
@@ -52,13 +43,14 @@ use crate::application::read_shell::ReadShellUseCase;
 use crate::application::rsync_sync::RsyncSyncUseCase;
 use crate::application::send_key::SendKeyUseCase;
 use crate::application::subscribe_resource::SubscribeResourceUseCase;
+use crate::application::subscription_admin::daemon_stats_use_case::DaemonStatsUseCase;
 use crate::application::subscription_admin::filter::SetFilterUseCase;
-use crate::application::subscription_admin::query::{
-    DaemonStatsUseCase, ListSubsUseCase, SubStatsUseCase,
-};
+use crate::application::subscription_admin::query::ListSubsUseCase;
 use crate::application::subscription_admin::replay::ReplaySubUseCase;
+use crate::application::subscription_admin::resume_sub_use_case::ResumeSubUseCase;
+use crate::application::subscription_admin::sub_stats_use_case::SubStatsUseCase;
 use crate::application::subscription_admin::subscribe::SubscribeUseCase;
-use crate::application::subscription_admin::toggle::{PauseSubUseCase, ResumeSubUseCase};
+use crate::application::subscription_admin::toggle::PauseSubUseCase;
 use crate::application::subscription_admin::unsubscribe::UnsubscribeUseCase;
 use crate::application::unsubscribe_resource::UnsubscribeResourceUseCase;
 use crate::application::upload_file::UploadFileUseCase;
@@ -72,6 +64,7 @@ use crate::ports::connect_flight::ConnectFlightPort;
 use crate::ports::forward_repo::ForwardRepository;
 use crate::ports::id_generator::IdGeneratorPort;
 use crate::ports::lifecycle_policy::LifecyclePolicyPort;
+use crate::ports::local_subscriber_registry_async::SubscriberRegistryAsync;
 use crate::ports::notifier::NotifierPort;
 use crate::ports::output_stream::OutputStreamPort;
 use crate::ports::rsync_repo::RsyncRepository;
@@ -81,13 +74,21 @@ use crate::ports::session_repo::SessionRepository;
 use crate::ports::sftp_client::SftpClientPort;
 use crate::ports::shell_repo::ShellRepository;
 use crate::ports::ssh_client::SshClientPort;
-use crate::ports::subscriber_registry::{SubscriberRegistryAsync, SubscriberRegistryPort};
+use crate::ports::subscriber_registry::SubscriberRegistryPort;
 use crate::ports::transfer_repo::TransferRepository;
+use std::sync::Arc;
+
+pub mod embed;
+pub mod fixtures;
+pub mod id_lister;
+pub mod prod;
+pub mod resource_end;
+pub mod status_sinks;
 
 /// Generic container holding every use case the v4 server exposes.
 ///
 /// Each type parameter constrains an adapter type. Concrete instantiation
-/// happens in [`prod`] (production) and [`fixtures`] (tests). The
+/// happens in [`prod`] (production) and [`crate::composition::fixtures`] (tests). The
 /// container is free of any rmcp / russh / dashmap reference — it only
 /// holds `Arc` handles to use cases parameterised by the port traits.
 ///

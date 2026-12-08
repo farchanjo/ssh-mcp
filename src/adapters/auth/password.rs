@@ -11,8 +11,9 @@
 //! only) lets use cases compose strategies generically while delegating the
 //! transport handshake to the single owner of the russh handle.
 
-use crate::domain::auth::{AuthError, AuthOutcome};
-use crate::domain::identity::Credentials;
+use crate::domain::auth::AuthOutcome;
+use crate::domain::auth_error::AuthError;
+use crate::domain::credentials::Credentials;
 use crate::ports::auth_strategy::AuthStrategyPort;
 
 /// Password authentication strategy adapter.
@@ -46,8 +47,10 @@ impl AuthStrategyPort for PasswordAuth {
 #[cfg(test)]
 mod tests {
     use super::PasswordAuth;
-    use crate::domain::auth::{AuthError, AuthOutcome};
-    use crate::domain::identity::{AgentSocketPath, Credentials};
+    use crate::domain::agent_socket_path::AgentSocketPath;
+    use crate::domain::auth::AuthOutcome;
+    use crate::domain::auth_error::AuthError;
+    use crate::domain::credentials::Credentials;
     use crate::ports::auth_strategy::AuthStrategyPort;
     use std::path::PathBuf;
 

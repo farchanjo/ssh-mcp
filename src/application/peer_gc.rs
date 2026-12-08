@@ -18,21 +18,11 @@
 //! decide whether to fan out per-peer asynchronous probes inside the
 //! port impl rather than escaping into the use case.
 
-use std::sync::Arc;
-
+use crate::application::peer_gc_outcome::PeerGcOutcome;
+use crate::application::peer_gc_request::PeerGcRequest;
 use crate::domain::error::DomainError;
 use crate::ports::subscriber_registry::SubscriberRegistryPort;
-
-/// Inbound DTO. Empty by design — the GC pass takes no parameters.
-#[derive(Debug, Default, Clone, Copy)]
-pub struct PeerGcRequest;
-
-/// Outbound DTO carrying the scan tally.
-#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
-pub struct PeerGcOutcome {
-    /// Number of peers whose transport had closed and were dropped.
-    pub peers_dropped: usize,
-}
+use std::sync::Arc;
 
 /// Peer-GC use case generic over the subscriber registry port.
 #[derive(Debug)]
@@ -73,14 +63,16 @@ where
 
 #[cfg(test)]
 mod tests {
-    use super::{PeerGcRequest, PeerGcUseCase};
+    use super::PeerGcUseCase;
     use crate::adapters::subscription::memory_registry::MemoryRegistry;
+    use crate::application::peer_gc_request::PeerGcRequest;
     use crate::domain::error::DomainError;
-    use crate::domain::ids::PeerId;
+    use crate::domain::peer_id::PeerId;
+    use crate::ports::local_subscriber_registry_async::SubscriberRegistryAsync;
     use crate::ports::notifier::{NotifierPort, PeerHandle};
-    use crate::ports::subscriber_registry::{
-        ResourceKind, SubscriberRegistryAsync, SubscriberRegistryPort, SubscriberSnapshot,
-    };
+    use crate::ports::resource_kind::ResourceKind;
+    use crate::ports::subscriber_registry::SubscriberRegistryPort;
+    use crate::ports::subscriber_snapshot::SubscriberSnapshot;
     use std::sync::Arc;
     use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 

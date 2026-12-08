@@ -22,19 +22,17 @@
 //! - Commands requiring PTY allocation (sudo, top, htop)
 //! - Persistent shell sessions for multi-step workflows
 
-use std::sync::Arc;
-use std::sync::atomic::AtomicU64;
-use std::time::{SystemTime, UNIX_EPOCH};
-
+use crate::adapters::config::internal::shell_broadcast_cap;
+use crate::adapters::ssh::internal::chunked::ChunkedBytes;
 use arc_swap::ArcSwap;
 use bytes::Bytes;
 use russh::ChannelWriteHalf;
 use russh::client;
+use std::sync::Arc;
+use std::sync::atomic::AtomicU64;
+use std::time::{SystemTime, UNIX_EPOCH};
 use tokio::sync::{Notify, broadcast};
 use tokio_util::sync::CancellationToken;
-
-use crate::adapters::config::internal::shell_broadcast_cap;
-use crate::adapters::ssh::internal::chunked::ChunkedBytes;
 
 /// Write handle for sending input to a shell channel.
 ///
@@ -197,10 +195,9 @@ pub fn now_ms() -> u64 {
     reason = "test assertions may use unwrap on infallible mpsc / broadcast / watch operations"
 )]
 mod tests {
-    use super::*;
 
     mod constants {
-        use super::*;
+        use crate::adapters::ssh::internal::shell::MAX_SHELLS_PER_SESSION;
 
         #[test]
         fn test_shell_limit() {
@@ -215,9 +212,16 @@ mod tests {
     }
 
     mod running_shell {
-        use super::*;
+        use crate::adapters::ssh::internal::shell::RunningShell;
+        use crate::adapters::ssh::internal::shell::WriteRequest;
+        use crate::domain::ringbuffer::RingBuffer;
+        use arc_swap::ArcSwap;
+        use bytes::Bytes;
+        use std::sync::Arc;
         use std::sync::atomic::Ordering;
+        use tokio::sync::Notify;
         use tokio::sync::mpsc;
+        use tokio_util::sync::CancellationToken;
 
         #[tokio::test]
         async fn test_cancellation_token() {
@@ -325,7 +329,7 @@ mod tests {
     }
 
     mod helpers {
-        use super::*;
+        use crate::adapters::ssh::internal::shell::now_ms;
 
         #[test]
         fn test_now_ms_is_monotonically_increasing_or_equal() {
@@ -336,7 +340,10 @@ mod tests {
     }
 
     mod ring_buffer {
-        use super::*;
+        use crate::domain::ringbuffer::RingBuffer;
+        use arc_swap::ArcSwap;
+        use bytes::Bytes;
+        use std::sync::Arc;
 
         #[test]
         fn default_is_empty() {

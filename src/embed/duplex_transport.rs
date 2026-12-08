@@ -6,12 +6,12 @@
 //! client. Both halves share the same tokio runtime so no IPC syscall
 //! is involved — the protocol bytes never leave the process.
 //!
-//! The composition root in [`crate::composition::embed::wire`] returns
+//! The composition root in [`crate::composition::embed::wire_embed_transport`] returns
 //! an [`EmbedHandle`] that owns the server task, the client service,
 //! and a [`tokio_util::sync::CancellationToken`] for graceful shutdown.
 
-use std::sync::Arc;
-
+use crate::composition::prod::ProdUseCases;
+use crate::infra::mcp::server::McpSshServer;
 use rmcp::ServiceExt as _;
 use rmcp::model::{
     ClientCapabilities, ClientConfig, ExperimentalCapabilities, Implementation, JsonObject,
@@ -19,13 +19,11 @@ use rmcp::model::{
 };
 use rmcp::service::{RoleClient, RunningService, Service};
 use rmcp::transport::async_rw::AsyncRwTransport;
+use std::sync::Arc;
 use thiserror::Error;
 use tokio::io::{DuplexStream, duplex, split};
 use tokio::task::JoinHandle;
 use tokio_util::sync::CancellationToken;
-
-use crate::composition::prod::ProdUseCases;
-use crate::infra::mcp::server::McpSshServer;
 
 /// Protocol revision the embedded daemon client asks for, written out so
 /// that an SDK default cannot move it.
@@ -42,7 +40,7 @@ pub enum EmbedError {
     ClientInit(String),
 }
 
-/// Live handle returned by [`crate::composition::embed::wire`].
+/// Live handle returned by [`crate::composition::embed::wire_embed_transport`].
 ///
 /// Owns the embedded server task plus the running client service so
 /// the daemon main loop can drive `tools/call` / subscribe / read on

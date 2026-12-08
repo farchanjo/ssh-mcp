@@ -1,8 +1,9 @@
 //! Shell repository port.
 
 use crate::domain::error::DomainError;
-use crate::domain::ids::{SessionId, ShellId};
+use crate::domain::ids::SessionId;
 use crate::domain::shell::ShellEntity;
+use crate::domain::shell_id::ShellId;
 
 /// Shell repository port.
 #[trait_variant::make(ShellRepository: Send)]

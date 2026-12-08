@@ -22,11 +22,10 @@
 //! caller; this module only borrows mutably for the duration of one
 //! file's signature exchange.
 
-use tokio::io::{AsyncRead, AsyncWrite};
-
 use crate::adapters::rsync::wire::io::{MplexReader, MplexWriter};
 use crate::adapters::rsync::wire::session::WireSession;
 use crate::domain::error::DomainError;
+use tokio::io::{AsyncRead, AsyncWrite};
 
 /// Maximum chunk of literal file data the sender may emit per token.
 ///
@@ -383,8 +382,9 @@ mod tests {
     use super::{
         BlockSet, BlockSig, CSUM_LENGTH_PHASE2, MAX_CHUNK, read_blockset, write_blockset_header,
     };
-    use crate::adapters::rsync::wire::io::{MplexReader, MplexWriter};
-    use crate::adapters::rsync::wire::session::WireSession;
+    use crate::adapters::rsync::wire::MplexReader;
+    use crate::adapters::rsync::wire::MplexWriter;
+    use crate::adapters::rsync::wire::WireSession;
     use tokio::io::duplex;
 
     #[test]

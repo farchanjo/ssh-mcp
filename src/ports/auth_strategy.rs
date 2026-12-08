@@ -5,8 +5,9 @@
 //! them sequentially until one returns [`AuthOutcome::Authenticated`] or
 //! the chain is exhausted.
 
-use crate::domain::auth::{AuthError, AuthOutcome};
-use crate::domain::identity::Credentials;
+use crate::domain::auth::AuthOutcome;
+use crate::domain::auth_error::AuthError;
+use crate::domain::credentials::Credentials;
 
 /// SSH authentication strategy port.
 #[trait_variant::make(AuthStrategyPort: Send)]

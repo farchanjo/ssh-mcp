@@ -15,12 +15,10 @@
 //! The `client::Handle<SshClientHandler>` is wrapped in `Arc<>` in storage because it's not
 //! `Clone`, and we need to share it across multiple async operations (execute, forward, etc.).
 
-use std::path::PathBuf;
-
-use russh::{client, keys};
-use tracing::{info, warn};
-
 use crate::adapters::config::internal::{known_hosts_path, skip_hostkey_check};
+use russh::{client, keys};
+use std::path::PathBuf;
+use tracing::{info, warn};
 
 /// Client handler for russh performing TOFU host-key verification.
 ///
@@ -143,10 +141,12 @@ impl client::Handler for SshClientHandler {
 
 #[cfg(test)]
 mod tests {
+    use super::SshClientHandler;
+    use russh::client::Handler;
+    use russh::keys::PublicKeyOrCertificate;
+    use russh::keys::ssh_key::certificate::{Builder, CertType};
     use russh::keys::ssh_key::{Algorithm, PrivateKey};
     use tempfile::tempdir;
-
-    use super::SshClientHandler;
 
     fn make_handler(
         host: &str,
@@ -237,10 +237,6 @@ mod tests {
 
     #[tokio::test]
     async fn certificate_is_rejected_and_not_recorded() -> Result<(), Box<dyn std::error::Error>> {
-        use russh::client::Handler as _;
-        use russh::keys::PublicKeyOrCertificate;
-        use russh::keys::ssh_key::certificate::{Builder, CertType};
-
         let dir = tempdir()?;
         let known_hosts_path = dir.path().join("known_hosts");
         let authority = PrivateKey::random(&mut rand::rng(), Algorithm::Ed25519)?;

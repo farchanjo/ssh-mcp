@@ -1,74 +1,17 @@
 //! Subscription registry port.
 //!
-//! Split into a sync half (`SubscriberRegistryPort`) for read-only access
-//! and a sync-only mutation surface used by use cases that subscribe /
-//! unsubscribe peers, plus `SubscriberRegistryAsync` for any operation that
-//! must `await` (e.g. spawning the debouncer task).
+//! Sync half (`SubscriberRegistryPort`) for read-only access and a
+//! sync-only mutation surface used by use cases that subscribe /
+//! unsubscribe peers. Operations that must `await` (e.g. spawning the
+//! debouncer task) live in
+//! [`crate::ports::local_subscriber_registry_async::LocalSubscriberRegistryAsync`].
 //!
 //! All sequence allocation and snapshot reads stay sync so the v3 lock-free
 //! registry semantics carry over unchanged.
 
-use std::sync::Arc;
-
-use crate::domain::error::DomainError;
-use crate::domain::ids::PeerId;
-
-use crate::ports::notifier::PeerHandle;
-
-/// Resource scheme handled by the registry. Mirrors the v3
-/// [`crate::adapters::subscription::legacy::ResourceKind`] but lives in the port layer
-/// to avoid leaking adapter types.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub enum ResourceKind {
-    /// `shell://<id>/output`
-    Shell,
-    /// `command://<id>/output`
-    Command,
-    /// `transfer://<id>/progress`
-    Transfer,
-    /// `session://<id>/health`
-    Session,
-    /// `forward://<id>/events`
-    Forward,
-    /// `serial://<id>/output` — UART / TTY / COM serial-port output
-    /// (v5.2; ADR 0009).
-    Serial,
-    /// `rsync://<id>/progress` — rsync hybrid-transport sync progress
-    /// (v7.0; ADR 0011).
-    Rsync,
-}
-
-impl ResourceKind {
-    /// Number of resource kinds, i.e. the length of a per-kind array.
-    pub const COUNT: usize = 7;
-
-    /// Dense array index for this kind.
-    #[must_use]
-    pub const fn index(self) -> usize {
-        match self {
-            Self::Shell => 0,
-            Self::Command => 1,
-            Self::Transfer => 2,
-            Self::Session => 3,
-            Self::Forward => 4,
-            Self::Serial => 5,
-            Self::Rsync => 6,
-        }
-    }
-}
-
-/// Snapshot of a single subscription record returned by the registry.
-#[derive(Debug, Clone)]
-pub struct SubscriberSnapshot {
-    /// Stable peer identifier.
-    pub peer_id: PeerId,
-    /// Subscribed URI (e.g. `shell://abc/output`).
-    pub uri: String,
-    /// Resource scheme.
-    pub kind: ResourceKind,
-    /// Resource id portion of the URI.
-    pub resource_id: String,
-}
+use crate::domain::peer_id::PeerId;
+use crate::ports::resource_kind::ResourceKind;
+use crate::ports::subscriber_snapshot::SubscriberSnapshot;
 
 /// Sync, dyn-safe slice of the subscription registry.
 ///
@@ -163,102 +106,12 @@ pub trait SubscriberRegistryPort: Send + Sync + 'static {
     fn sweep_peers(&self) -> usize;
 }
 
-/// What a [`LocalSubscriberRegistryAsync::subscribe`] call did to the
-/// `(peer, uri)` entry: it created one or refreshed an existing one.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum SubscribeDisposition {
-    /// The pair had no entry; one was created.
-    Created,
-    /// The pair already had an entry; it was replaced in place.
-    Refreshed,
-}
-
-/// Async slice of the subscription registry. `subscribe` may spawn a
-/// debouncer task on the runtime and is therefore async.
-#[trait_variant::make(SubscriberRegistryAsync: Send)]
-pub trait LocalSubscriberRegistryAsync: Sync {
-    /// Register `peer` as a subscriber to `uri`.
-    ///
-    /// Returns whether the `(peer, uri)` entry was created or refreshed, so
-    /// the caller can keep the lifecycle refcount per entry.
-    ///
-    /// # Errors
-    ///
-    /// Returns `DomainError::Storage` when the registry refuses the
-    /// subscription (capacity exhaustion, internal lock poison, etc).
-    async fn subscribe(
-        &self,
-        kind: ResourceKind,
-        resource_id: String,
-        uri: String,
-        peer: Arc<dyn PeerHandle>,
-    ) -> Result<SubscribeDisposition, DomainError>;
-
-    /// Unregister `peer_id` from `uri`.
-    ///
-    /// Returns `true` when the peer was actually subscribed and has now been
-    /// removed; `false` when the `(peer_id, uri)` pair was not found in the
-    /// registry (idempotent no-op). Callers that drive lifecycle refcount
-    /// bookkeeping MUST only call
-    /// [`crate::ports::lifecycle_policy::LifecyclePolicyPort::on_unsubscribe`]
-    /// when this returns `true` — calling it unconditionally causes a
-    /// `sub_count` underflow on repeated unsubscribe.
-    async fn unsubscribe(&self, peer_id: &PeerId, uri: &str) -> bool;
-
-    /// Drop every subscription owned by `peer_id` across all URIs.
-    async fn drop_peer(&self, peer_id: &PeerId);
-}
-
 #[cfg(test)]
 mod tests {
-    use super::{
-        ResourceKind, SubscriberRegistryAsync, SubscriberRegistryPort, SubscriberSnapshot,
-    };
+    use super::SubscriberRegistryPort;
+    use crate::ports::local_subscriber_registry_async::SubscriberRegistryAsync;
 
     fn _assert_sync_dyn_safe(_p: &dyn SubscriberRegistryPort) {}
 
     fn _assert_async_port<T: SubscriberRegistryAsync>() {}
-
-    #[test]
-    fn snapshot_struct_round_trip() {
-        let snap = SubscriberSnapshot {
-            peer_id: crate::domain::ids::PeerId::new("p".to_string()),
-            uri: "shell://abc/output".to_string(),
-            kind: ResourceKind::Shell,
-            resource_id: "abc".to_string(),
-        };
-        assert_eq!(snap.peer_id.as_str(), "p");
-        assert_eq!(snap.kind, ResourceKind::Shell);
-    }
-
-    #[test]
-    fn resource_kind_is_hashable() {
-        let mut set = std::collections::HashSet::new();
-        set.insert(ResourceKind::Shell);
-        set.insert(ResourceKind::Shell);
-        set.insert(ResourceKind::Command);
-        assert_eq!(set.len(), 2);
-    }
-
-    #[test]
-    fn resource_kind_index_is_dense_and_unique() {
-        let kinds = [
-            ResourceKind::Shell,
-            ResourceKind::Command,
-            ResourceKind::Transfer,
-            ResourceKind::Session,
-            ResourceKind::Forward,
-            ResourceKind::Serial,
-            ResourceKind::Rsync,
-        ];
-        let mut seen = [false; ResourceKind::COUNT];
-        for kind in kinds {
-            let index = kind.index();
-            assert!(index < ResourceKind::COUNT, "index out of range");
-            assert!(!seen[index], "duplicate index {index}");
-            seen[index] = true;
-        }
-        assert_eq!(kinds.len(), ResourceKind::COUNT);
-        assert!(seen.iter().all(|slot| *slot));
-    }
 }

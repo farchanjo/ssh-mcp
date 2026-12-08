@@ -1,9 +1,10 @@
 //! Command repository port.
 
 use crate::domain::command::CommandEntity;
+use crate::domain::command_id::CommandId;
+use crate::domain::command_status_filter::CommandStatusFilter;
 use crate::domain::error::DomainError;
-use crate::domain::ids::{CommandId, SessionId};
-use crate::domain::policy::CommandStatusFilter;
+use crate::domain::ids::SessionId;
 
 /// Command repository port.
 #[trait_variant::make(CommandRepository: Send)]

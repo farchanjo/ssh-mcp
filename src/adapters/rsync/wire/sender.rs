@@ -23,7 +23,7 @@
 //! 4. Re-emit the four-field blockset header (`count, len, csum, rem`).
 //! 5. Open the local source file, read it whole into memory (slice 3
 //!    simplification), emit the literal/EOF token stream + 16-byte MD4
-//!    digest trailer via [`tokens::emit_whole_tokens`].
+//!    digest trailer via [`crate::adapters::rsync::wire::tokens::emit_whole_tokens`].
 //! 6. Push a [`RsyncProgressEvent::FileCompleted`] beacon onto the
 //!    progress lane.
 //! 7. Loop back to (1).
@@ -47,23 +47,23 @@
 //! - The progress `mpsc::Sender` is the only cross-task hook; receive
 //!   side is the lane consumer in `super::WireRsyncTransport`.
 
-use std::path::Path;
-
-use tokio::fs;
-use tokio::io::{AsyncRead, AsyncWrite};
-use tokio::sync::mpsc::Sender;
-use tokio_util::sync::CancellationToken;
-
 use crate::adapters::rsync::types::{RsyncProgressEvent, SkipReason};
-use crate::adapters::rsync::wire::blocks::{read_blockset, write_blockset_header};
-use crate::adapters::rsync::wire::flist::Flist;
-use crate::adapters::rsync::wire::io::{MplexReader, MplexWriter};
+use crate::adapters::rsync::wire::Flist;
+use crate::adapters::rsync::wire::MplexReader;
+use crate::adapters::rsync::wire::blocks::read_blockset;
+use crate::adapters::rsync::wire::blocks::write_blockset_header;
+use crate::adapters::rsync::wire::io::MplexWriter;
 use crate::adapters::rsync::wire::match_path::BlockHashtable;
 use crate::adapters::rsync::wire::ndx::{NDX_DONE, NdxState, read_ndx, write_ndx};
 use crate::adapters::rsync::wire::session::WireSession;
 use crate::adapters::rsync::wire::tokens::emit_token_stream;
 use crate::domain::error::DomainError;
-use crate::domain::rsync::RsyncStats;
+use crate::domain::rsync_stats::RsyncStats;
+use std::path::Path;
+use tokio::fs;
+use tokio::io::{AsyncRead, AsyncWrite};
+use tokio::sync::mpsc::Sender;
+use tokio_util::sync::CancellationToken;
 
 /// Group of per-session channel-half + cancel + progress refs the
 /// sender state machine threads through every helper. Bundling them
@@ -720,22 +720,29 @@ impl ZeroStats {
     clippy::too_many_lines,
     reason = "test code uses unwrap/expect for brevity per project convention; longer table-driven tests document the wire shape verbatim"
 )]
+#[cfg(test)]
 mod tests {
     use super::drive_sender;
+    use crate::adapters::rsync::wire::Flist;
+    use crate::adapters::rsync::wire::MplexReader;
+    use crate::adapters::rsync::wire::MplexWriter;
+    use crate::adapters::rsync::wire::RsyncProgressEvent;
+    use crate::adapters::rsync::wire::WireSession;
+    use crate::adapters::rsync::wire::sender::NdxState;
+    use crate::adapters::rsync::wire::sender::SkipReason;
+    use crate::adapters::rsync::wire::sender::read_blockset;
+    use crate::adapters::rsync::wire::sender::read_ndx;
+    use crate::adapters::rsync::wire::sender::write_ndx;
+    use tokio_util::sync::CancellationToken;
     /// Local alias for the proto-27 phase-end sentinel (`-1`) used by
     /// the synthetic generator tests below. The slice-4 ndx codec
     /// emits a single `0x00` byte at protocol 30+, but the tests pin
     /// `sess_sender.negotiated = 0` so the codec falls back to the
     /// proto-27 plain `read_int` / `write_int` shape.
     const PHASE_END_SENTINEL: i32 = -1;
-    use crate::adapters::rsync::types::{RsyncProgressEvent, SkipReason};
-    use crate::adapters::rsync::wire::flist::Flist;
-    use crate::adapters::rsync::wire::io::{MplexReader, MplexWriter};
-    use crate::adapters::rsync::wire::session::WireSession;
     use std::path::PathBuf;
     use tokio::io::duplex;
     use tokio::sync::mpsc;
-    use tokio_util::sync::CancellationToken;
 
     /// Drive `drive_sender` against a synthetic generator running on a
     /// `tokio::io::duplex` pair. The generator simulates a single-file
@@ -1076,7 +1083,6 @@ mod tests {
 
         let payload_for_task = payload.to_vec();
         let server_task = tokio::spawn(async move {
-            use crate::adapters::rsync::wire::ndx::{NdxState, read_ndx, write_ndx};
             let mut sess_srv = WireSession::new();
             sess_srv.negotiated = 31;
             // Per-direction NDX codec state — server writes via its
@@ -1215,7 +1221,6 @@ mod tests {
     /// `read_blockset` accepts strong_len=0 only when block_count=0.
     #[tokio::test]
     async fn null_sum_with_strong_len_zero_is_accepted() {
-        use super::super::blocks::read_blockset;
         let (left, right) = duplex(64);
         let (lr, lw) = tokio::io::split(left);
         let (rr, _rw) = tokio::io::split(right);

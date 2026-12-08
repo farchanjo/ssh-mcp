@@ -4,9 +4,8 @@
 //! tool surfaces failures through the same `TOOL: ERROR / REASON: [CODE]
 //! description / DETAIL: ...` block layout.
 
-use serde_json::{Value, json};
-
 use crate::infra::mcp::helpers::output::{sanitize_value, truncate_head_utf8};
+use serde_json::{Value, json};
 
 /// Default maximum bytes allowed in an error DETAIL field. Mirrors v3
 /// `DEFAULT_ERROR_DETAIL_MAX_BYTES` so the cap stays binary-compatible.

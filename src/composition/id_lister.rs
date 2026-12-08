@@ -10,10 +10,6 @@
 //! lists (and a `debug!` trace) so the suggestion plumbing never blows
 //! up the user-visible response.
 
-use std::sync::Arc;
-
-use tracing::debug;
-
 use crate::adapters::repo::dashmap::command::DashMapCommandRepo;
 #[cfg(feature = "port_forward")]
 use crate::adapters::repo::dashmap::forward::DashMapForwardRepo;
@@ -27,6 +23,8 @@ use crate::ports::forward_repo::ForwardRepository;
 use crate::ports::session_repo::SessionRepository;
 use crate::ports::shell_repo::ShellRepository;
 use crate::ports::transfer_repo::TransferRepository;
+use std::sync::Arc;
+use tracing::debug;
 
 /// Production [`IdLister`] backed by the production repositories.
 #[derive(Debug)]

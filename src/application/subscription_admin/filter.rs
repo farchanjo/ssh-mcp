@@ -1,28 +1,10 @@
 //! `sub_filter` use case: hot-swap a lane filter.
 
-use std::sync::Arc;
-
+use crate::application::subscription_admin::set_filter_outcome::SetFilterOutcome;
+use crate::application::subscription_admin::set_filter_request::SetFilterRequest;
 use crate::domain::error::DomainError;
-use crate::domain::subscription::{FilterRule, SubId};
-use crate::ports::subscriber_lane::LaneAdmin;
-
-/// Inbound DTO for `sub_filter`.
-#[derive(Debug, Clone)]
-pub struct SetFilterRequest {
-    /// Lane id whose filter is changing.
-    pub sub_id: SubId,
-    /// New filter rule.
-    pub filter: FilterRule,
-}
-
-/// Outbound DTO for `sub_filter`.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct SetFilterOutcome {
-    /// Affected lane id.
-    pub sub_id: SubId,
-    /// New filter rule.
-    pub filter: FilterRule,
-}
+use crate::ports::lane_admin::LaneAdmin;
+use std::sync::Arc;
 
 /// `sub_filter` use case.
 #[derive(Debug, Clone)]
@@ -61,12 +43,17 @@ impl SetFilterUseCase {
     reason = "tests use unwrap for brevity per AGENTS.md test policy"
 )]
 mod tests {
-    use super::{SetFilterRequest, SetFilterUseCase};
+    use super::SetFilterUseCase;
     use crate::application::subscription_admin::query::tests::{lane_admin, lane_admin_concrete};
+    use crate::application::subscription_admin::set_filter_request::SetFilterRequest;
     use crate::domain::error::DomainError;
-    use crate::domain::subscription::{FilterRule, SubId, SubscriptionLifetime};
-    use crate::ports::subscriber_lane::{LaneAdmin, LanePolicy, SubscriberLaneAsync};
-    use crate::ports::subscriber_registry::ResourceKind;
+    use crate::domain::filter_rule::FilterRule;
+    use crate::domain::subscription::SubId;
+    use crate::domain::subscription_lifetime::SubscriptionLifetime;
+    use crate::ports::lane_admin::LaneAdmin;
+    use crate::ports::lane_policy::LanePolicy;
+    use crate::ports::local_subscriber_lane_async::SubscriberLaneAsync;
+    use crate::ports::resource_kind::ResourceKind;
     use std::sync::Arc;
 
     #[tokio::test(flavor = "multi_thread")]
@@ -144,7 +131,7 @@ mod tests {
                 ResourceKind::Shell,
                 "clear".to_string(),
                 LanePolicy {
-                    lag_policy: crate::domain::subscription::LagPolicy::Snapshot,
+                    lag_policy: crate::domain::lag_policy::LagPolicy::Snapshot,
                     lifetime: SubscriptionLifetime::Manual,
                     filter: FilterRule::Regex("ERR".to_string()),
                     buffer_size: 16,

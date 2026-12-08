@@ -1,9 +1,8 @@
 //! Markdown + structured renderers for the serial transport (v5.2; ADR 0009).
 
-use serde_json::{Value, json};
-
 use crate::adapters::serial::state::SerialPortState;
 use crate::infra::mcp::results::{SerialOpenEntry, SerialOpenResult};
+use serde_json::{Value, json};
 
 /// Append a `NEXT:` advisory.
 fn next_line(out: &mut String, hint: &str) {

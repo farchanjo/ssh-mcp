@@ -3,7 +3,7 @@
 //! `crate::adapters::sftp::internal::types`).
 //!
 //! These carriers feed the lock-free transfer state in
-//! [`super::transfer::RunningTransfer`] and the streaming chunk loop in
+//! [`crate::adapters::sftp::internal::sftp::RunningTransfer`] and the streaming chunk loop in
 //! [`super::sftp`].
 
 /// Live transition event broadcast by `RunningTransfer`. Subscribers consume

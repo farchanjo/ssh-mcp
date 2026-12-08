@@ -4,12 +4,16 @@
 //! HTTP / stdio responders can render a stable error code per case without
 //! string parsing.
 
-use thiserror::Error;
-
-use crate::domain::auth::AuthError;
-use crate::domain::ids::{CommandId, ForwardId, SerialId, SessionId, ShellId, TransferId};
+use crate::domain::auth_error::AuthError;
+use crate::domain::command_id::CommandId;
+use crate::domain::forward_id::ForwardId;
+use crate::domain::ids::SessionId;
 use crate::domain::lifecycle::LifecycleState;
+use crate::domain::serial_id::SerialId;
+use crate::domain::shell_id::ShellId;
 use crate::domain::subscription::SubId;
+use crate::domain::transfer_id::TransferId;
+use thiserror::Error;
 
 /// Top-level error variant produced by use cases.
 #[derive(Debug, Clone, PartialEq, Eq, Error)]
@@ -185,8 +189,8 @@ pub enum DomainError {
         capacity: usize,
     },
 
-    /// Lane lost events under [`crate::domain::subscription::LagPolicy::DropOldest`]
-    /// or [`crate::domain::subscription::LagPolicy::DropNewest`]. Wire
+    /// Lane lost events under [`crate::domain::lag_policy::LagPolicy::DropOldest`]
+    /// or [`crate::domain::lag_policy::LagPolicy::DropNewest`]. Wire
     /// code: `LAG_DETECTED` (POLICY — recover on receipt of next
     /// snapshot).
     #[error("lag detected on sub {sub_id}: {dropped} events dropped")]

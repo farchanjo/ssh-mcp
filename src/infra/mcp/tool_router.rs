@@ -12,97 +12,123 @@
 //! parameter is forwarded as-is; the test harness (H18) builds a
 //! `UseCases<Fakes...>` instance with the exact same shape.
 
-use core::future::Future;
-use core::pin::{Pin, pin};
-use std::borrow::Cow;
-use std::sync::Arc;
-use std::time::Duration;
-
-use bytes::Bytes;
-use rmcp::ErrorData as McpError;
-use rmcp::handler::server::common::schema_for_type;
-use rmcp::handler::server::wrapper::Parameters;
-use rmcp::model::{
-    CallToolResult, ExperimentalCapabilities, GetPromptRequestParams, GetPromptResponse, Icon,
-    Implementation, InitializeRequestParams, InitializeResult, JsonObject, ListPromptsResult,
-    ListResourceTemplatesResult, ListResourcesResult, PaginatedRequestParams, ProtocolVersion,
-    ReadResourceRequestParams, ReadResourceResponse, ReadResourceResult, ServerCapabilities,
-    ServerConfig, SubscribeRequestParams, UnsubscribeRequestParams,
-};
-use rmcp::service::RequestContext;
-use serde_json::Value as JsonValue;
-
-use rmcp::handler::server::router::tool::ToolRouter;
-use rmcp::{RoleServer, ServerHandler, tool, tool_handler, tool_router};
-use tokio::sync::Notify;
-use tokio::time::{Instant, MissedTickBehavior, interval};
-
 use crate::adapters::capability::registry::{CapabilityFlag, CapabilityRegistry};
 use crate::adapters::lifecycle::leak_watcher::LeakWatcher;
-use crate::application::cancel_command::CancelCommandRequest;
-use crate::application::close_shell::CloseShellRequest;
-use crate::application::connect_session::{ConnectOutcome, ConnectRequest, ConnectSessionUseCase};
-use crate::application::disconnect_agent::DisconnectAgentRequest;
-use crate::application::disconnect_session::{DisconnectRequest, DisconnectSessionUseCase};
-use crate::application::download_file::DownloadRequest;
-use crate::application::execute_command::{ExecuteCommandUseCase, ExecuteRequest};
+use crate::adapters::serial::state::{
+    self, SERIAL_REGISTRY, SerialConfig, SerialFlowControl, SerialOpenError, SerialParity,
+    SerialStopBits, SerialWriteError,
+};
+use crate::application::cancel_command_request::CancelCommandRequest;
+use crate::application::close_shell_request::CloseShellRequest;
+use crate::application::connect_outcome::ConnectOutcome;
+use crate::application::connect_request::ConnectRequest;
+use crate::application::connect_session::ConnectSessionUseCase;
+use crate::application::disconnect_agent_request::DisconnectAgentRequest;
+use crate::application::disconnect_request::DisconnectRequest;
+use crate::application::disconnect_session::DisconnectSessionUseCase;
+use crate::application::download_request::DownloadRequest;
+use crate::application::execute_command::ExecuteCommandUseCase;
+use crate::application::execute_request::ExecuteRequest;
 #[cfg(feature = "port_forward")]
-use crate::application::forward_port::ForwardPortRequest;
-use crate::application::get_command_output::{
-    GetCommandOutputRequest, GetCommandOutputResult, GetCommandOutputUseCase,
-};
-use crate::application::get_transfer_progress::{
-    GetTransferProgressRequest, GetTransferProgressResult, GetTransferProgressUseCase,
-};
-use crate::application::list_commands::ListCommandsRequest;
-use crate::application::list_sessions::ListSessionsRequest;
-use crate::application::open_shell::OpenShellRequest;
-use crate::application::read_shell::ReadShellRequest;
-use crate::application::rsync_sync::{
-    RsyncStartedOutcome, RsyncSyncRequest, RsyncSyncUseCase, RsyncTransportPicked,
-    RsyncTransportSelection,
-};
-use crate::application::send_key::SendKeyRequest;
-use crate::application::subscription_admin::filter::{SetFilterRequest, SetFilterUseCase};
-use crate::application::subscription_admin::query::{
-    DaemonStatsUseCase, ListSubsRequest, ListSubsUseCase, SubStatsRequest, SubStatsUseCase,
-};
-use crate::application::subscription_admin::replay::{ReplayRequest, ReplaySubUseCase};
-use crate::application::subscription_admin::subscribe::{SubscribeRequest, SubscribeUseCase};
-use crate::application::subscription_admin::toggle::{
-    PauseSubUseCase, ResumeSubUseCase, SubToggleRequest,
-};
-use crate::application::subscription_admin::unsubscribe::{UnsubscribeRequest, UnsubscribeUseCase};
-use crate::application::upload_file::UploadRequest;
-use crate::application::wait_for_pattern::{
-    WaitForPatternOutcome, WaitForPatternRequest, WaitForPatternUseCase,
-};
-use crate::application::write_shell::WriteShellRequest;
+use crate::application::forward_port_request::ForwardPortRequest;
+use crate::application::get_command_output::GetCommandOutputUseCase;
+use crate::application::get_command_output_request::GetCommandOutputRequest;
+use crate::application::get_command_output_result::GetCommandOutputResult;
+use crate::application::get_transfer_progress::GetTransferProgressUseCase;
+use crate::application::get_transfer_progress_request::GetTransferProgressRequest;
+use crate::application::get_transfer_progress_result::GetTransferProgressResult;
+use crate::application::list_commands_request::ListCommandsRequest;
+use crate::application::list_sessions_request::ListSessionsRequest;
+use crate::application::open_shell_request::OpenShellRequest;
+use crate::application::read_shell_request::ReadShellRequest;
+use crate::application::rsync_started_outcome::RsyncStartedOutcome;
+use crate::application::rsync_sync::RsyncSyncUseCase;
+use crate::application::rsync_sync_request::RsyncSyncRequest;
+use crate::application::rsync_transport_picked::RsyncTransportPicked;
+use crate::application::rsync_transport_selection::RsyncTransportSelection;
+use crate::application::send_key_request::SendKeyRequest;
+use crate::application::subscription_admin::daemon_stats_use_case::DaemonStatsUseCase;
+use crate::application::subscription_admin::filter::SetFilterUseCase;
+use crate::application::subscription_admin::list_subs_request::ListSubsRequest;
+use crate::application::subscription_admin::query::ListSubsUseCase;
+use crate::application::subscription_admin::replay::ReplaySubUseCase;
+use crate::application::subscription_admin::replay_request::ReplayRequest;
+use crate::application::subscription_admin::resume_sub_use_case::ResumeSubUseCase;
+use crate::application::subscription_admin::set_filter_request::SetFilterRequest;
+use crate::application::subscription_admin::sub_stats_request::SubStatsRequest;
+use crate::application::subscription_admin::sub_stats_use_case::SubStatsUseCase;
+use crate::application::subscription_admin::sub_toggle_request::SubToggleRequest;
+use crate::application::subscription_admin::subscribe::SubscribeUseCase;
+use crate::application::subscription_admin::subscribe_request::SubscribeRequest;
+use crate::application::subscription_admin::toggle::PauseSubUseCase;
+use crate::application::subscription_admin::unsubscribe::UnsubscribeUseCase;
+use crate::application::subscription_admin::unsubscribe_request::UnsubscribeRequest;
+use crate::application::upload_request::UploadRequest;
+use crate::application::wait_for_pattern::WaitForPatternUseCase;
+use crate::application::wait_for_pattern_outcome::WaitForPatternOutcome;
+use crate::application::wait_for_pattern_request::WaitForPatternRequest;
+use crate::application::write_shell_request::WriteShellRequest;
 use crate::composition::UseCases;
-use crate::domain::command::CommandStatus;
+use crate::domain::address::Address;
+use crate::domain::agent_id::AgentId;
+use crate::domain::command_id::CommandId;
+use crate::domain::command_status::CommandStatus;
+use crate::domain::credentials::Credentials;
 use crate::domain::error::DomainError;
-use crate::domain::identity::{Address, Credentials};
-use crate::domain::ids::{AgentId, CommandId, PeerId, SessionId, ShellId, TransferId};
-use crate::domain::keys::KeyModifiers;
-use crate::domain::lifecycle::LifecyclePolicy;
+use crate::domain::filter_rule::FilterRule;
+use crate::domain::ids::SessionId;
+use crate::domain::key_modifiers::KeyModifiers;
+use crate::domain::lag_policy::LagPolicy;
+use crate::domain::lifecycle_policy::LifecyclePolicy;
+use crate::domain::peer_id::PeerId;
 use crate::domain::policy::ReusePolicy as DomainReusePolicy;
 use crate::domain::rsync_ids::RsyncId;
-use crate::domain::subscription::{FilterRule, LagPolicy, SubId, SubscriptionLifetime};
+use crate::domain::serial_id::SerialId;
+use crate::domain::shell_id::ShellId;
+use crate::domain::subscription::SubId;
+use crate::domain::subscription_lifetime::SubscriptionLifetime;
+use crate::domain::transfer_id::TransferId;
+use crate::infra::mcp::args::connection::{
+    SshConnectArgs, SshDisconnectAgentArgs, SshDisconnectArgs, SshDisconnectManyArgs,
+    SshSessionsArgs, connect_input_schema,
+};
+use crate::infra::mcp::args::execute::SshRunArgs;
+use crate::infra::mcp::args::execute::{
+    SshCommandsArgs, SshExecArgs, SshExecBatchArgs, SshExecCancelArgs, SshExecOutputArgs,
+};
+#[cfg(feature = "port_forward")]
+use crate::infra::mcp::args::forward::SshForwardArgs;
+use crate::infra::mcp::args::rsync::{
+    RsyncTransportArg, SshRsyncArgs, SshRsyncCancelArgs, SshRsyncStatsArgs,
+};
 use crate::infra::mcp::args::serial::{
     SerialCloseArgs, SerialListOpenArgs, SerialListPortsArgs, SerialOpenArgs, SerialPressArgs,
     SerialWriteArgs,
 };
+use crate::infra::mcp::args::sftp::{SshDownloadArgs, SshTransferProgressArgs, SshUploadArgs};
+use crate::infra::mcp::args::shell::{
+    SshShellCloseArgs, SshShellOpenArgs, SshShellPressArgs, SshShellReadArgs, SshShellWaitForArgs,
+    SshShellWriteArgs,
+};
+use crate::infra::mcp::args::subscription::{
+    LifetimeKind, SubCloseArgs, SubFilterArgs, SubListArgs, SubOpenArgs, SubPauseArgs,
+    SubReplayArgs, SubResumeArgs, SubStatsAllArgs, SubStatsArgs,
+};
 use crate::infra::mcp::error_detail;
 use crate::infra::mcp::helpers::error::{format_error, format_error_structured};
-use crate::infra::mcp::helpers::structured::{error_text_structured, ok_text_structured};
+use crate::infra::mcp::helpers::structured::error_text_structured;
+use crate::infra::mcp::helpers::structured::ok_text_structured;
 use crate::infra::mcp::idempotency::{
     ClaimGuard, ClaimOutcome, IDEMPOTENCY_KEY_MAX_BYTES, IdempotencyCache, IdempotencyOutcome,
     KeyOutcome, extract_idempotency_key, fingerprint_args, replay,
 };
 use crate::infra::mcp::leak_warn_bridge::{LeakWarnBridgeHandle, spawn_bridge};
+use crate::infra::mcp::peer_handle::{PeerTable, RmcpPeerHandle};
 use crate::infra::mcp::progress::{COMMAND_TICK, ProgressEmitter, WAIT_FOR_TICK};
 use crate::infra::mcp::prompts;
 use crate::infra::mcp::render;
+use crate::infra::mcp::render::serial as render_serial;
+use crate::infra::mcp::resource_handlers;
 use crate::infra::mcp::resource_templates;
 #[cfg(feature = "port_forward")]
 use crate::infra::mcp::results::SshForwardResult;
@@ -117,6 +143,7 @@ use crate::infra::mcp::results::{
     SshShellOpenResult, SshShellPressResult, SshShellReadResult, SshShellWaitForResult,
     SshShellWriteResult, SshTransferProgressResult, SshUploadResult,
 };
+use crate::infra::mcp::server::McpSshServer;
 use crate::infra::mcp::suggestions::{closest_ids, render_closest_matches};
 use crate::ports::auth_strategy::AuthStrategyPort;
 use crate::ports::clock::ClockPort;
@@ -125,6 +152,7 @@ use crate::ports::config::ConfigPort;
 use crate::ports::connect_flight::ConnectFlightPort;
 use crate::ports::forward_repo::ForwardRepository;
 use crate::ports::id_generator::IdGeneratorPort;
+use crate::ports::local_subscriber_registry_async::SubscriberRegistryAsync;
 use crate::ports::notifier::{NotifierPort, PeerHandle};
 use crate::ports::output_stream::OutputStreamPort;
 use crate::ports::rsync_repo::RsyncRepository;
@@ -134,34 +162,34 @@ use crate::ports::session_repo::SessionRepository;
 use crate::ports::sftp_client::SftpClientPort;
 use crate::ports::shell_repo::ShellRepository;
 use crate::ports::ssh_client::SshClientPort;
-use crate::ports::subscriber_registry::{SubscriberRegistryAsync, SubscriberRegistryPort};
+use crate::ports::subscriber_registry::SubscriberRegistryPort;
 use crate::ports::transfer_repo::TransferRepository;
-
-use crate::infra::mcp::args::connection::{
-    SshConnectArgs, SshDisconnectAgentArgs, SshDisconnectArgs, SshDisconnectManyArgs,
-    SshSessionsArgs, connect_input_schema,
+use bytes::Bytes;
+use core::future::Future;
+use core::pin::{Pin, pin};
+use rmcp::ErrorData as McpError;
+use rmcp::handler::server::common::schema_for_type;
+use rmcp::handler::server::router::tool::ToolRouter;
+use rmcp::handler::server::wrapper::Parameters;
+use rmcp::model::CallToolResult;
+use rmcp::model::ProtocolVersion;
+use rmcp::model::{
+    ExperimentalCapabilities, GetPromptRequestParams, GetPromptResponse, Icon, Implementation,
+    InitializeRequestParams, InitializeResult, JsonObject, ListPromptsResult,
+    ListResourceTemplatesResult, ListResourcesResult, PaginatedRequestParams,
+    ReadResourceRequestParams, ReadResourceResponse, ReadResourceResult, ServerCapabilities,
+    ServerConfig, SubscribeRequestParams, UnsubscribeRequestParams,
 };
-use crate::infra::mcp::args::execute::{
-    SshCommandsArgs, SshExecArgs, SshExecBatchArgs, SshExecCancelArgs, SshExecOutputArgs,
-    SshRunArgs,
-};
-#[cfg(feature = "port_forward")]
-use crate::infra::mcp::args::forward::SshForwardArgs;
-use crate::infra::mcp::args::rsync::{
-    RsyncTransportArg, SshRsyncArgs, SshRsyncCancelArgs, SshRsyncStatsArgs,
-};
-use crate::infra::mcp::args::sftp::{SshDownloadArgs, SshTransferProgressArgs, SshUploadArgs};
-use crate::infra::mcp::args::shell::{
-    SshShellCloseArgs, SshShellOpenArgs, SshShellPressArgs, SshShellReadArgs, SshShellWaitForArgs,
-    SshShellWriteArgs,
-};
-use crate::infra::mcp::args::subscription::{
-    LifetimeKind, SubCloseArgs, SubFilterArgs, SubListArgs, SubOpenArgs, SubPauseArgs,
-    SubReplayArgs, SubResumeArgs, SubStatsAllArgs, SubStatsArgs,
-};
-use crate::infra::mcp::peer_handle::{PeerTable, RmcpPeerHandle};
-use crate::infra::mcp::resource_handlers;
-use crate::infra::mcp::server::McpSshServer;
+use rmcp::service::RequestContext;
+use rmcp::{RoleServer, ServerHandler, tool, tool_handler, tool_router};
+use serde_json::Value as JsonValue;
+use std::borrow::Cow;
+use std::env;
+use std::sync::Arc;
+use std::time::Duration;
+use tokio::sync::Notify;
+use tokio::time::sleep;
+use tokio::time::{Instant, MissedTickBehavior, interval};
 
 // ---------------------------------------------------------------------------
 // Shared helpers
@@ -1220,7 +1248,6 @@ const SSH_SHELL_OPEN_INITIAL_BUFFER_MAX_BYTES_ENV: &str = "SSH_SHELL_OPEN_INITIA
 
 /// Resolve the snapshot peek window in milliseconds.
 fn peek_budget_ms() -> u64 {
-    use std::env;
     env::var(SSH_SHELL_OPEN_INITIAL_PEEK_MS_ENV)
         .ok()
         .and_then(|v| v.parse::<u64>().ok())
@@ -1230,7 +1257,6 @@ fn peek_budget_ms() -> u64 {
 
 /// Resolve the per-tick sleep budget in milliseconds.
 fn peek_tick_ms() -> u64 {
-    use std::env;
     env::var(SSH_SHELL_OPEN_INITIAL_PEEK_TICK_MS_ENV)
         .ok()
         .and_then(|v| v.parse::<u64>().ok())
@@ -1240,7 +1266,6 @@ fn peek_tick_ms() -> u64 {
 
 /// Resolve the rendered `INITIAL_BUFFER` head-cap.
 fn peek_buffer_cap() -> usize {
-    use std::env;
     env::var(SSH_SHELL_OPEN_INITIAL_BUFFER_MAX_BYTES_ENV)
         .ok()
         .and_then(|v| v.parse::<usize>().ok())
@@ -1268,7 +1293,6 @@ pub async fn peek_shell_buffer<OS>(streams: &OS, shell_id: &ShellId) -> Option<I
 where
     OS: OutputStreamPort,
 {
-    use tokio::time::{Instant, sleep};
     let budget = Duration::from_millis(peek_budget_ms());
     let tick = Duration::from_millis(peek_tick_ms());
     let cap = peek_buffer_cap();
@@ -2865,23 +2889,31 @@ where
 // ---------------------------------------------------------------------------
 
 mod serial_tool_helpers {
-    use crate::adapters::serial::state::{
-        self, SERIAL_REGISTRY, SerialConfig, SerialFlowControl, SerialOpenError, SerialParity,
-        SerialStopBits, SerialWriteError,
-    };
-    use crate::domain::ids::SerialId;
-    use crate::infra::mcp::args::serial::{
-        SerialCloseArgs, SerialListOpenArgs, SerialListPortsArgs, SerialOpenArgs, SerialPressArgs,
-        SerialWriteArgs,
-    };
-    use crate::infra::mcp::helpers::structured::ok_text_structured;
-    use crate::infra::mcp::render::serial as render_serial;
-    use crate::infra::mcp::results::{
-        SerialCloseResult, SerialListOpenResult, SerialListPortsResult, SerialOpenResult,
-        SerialPressResult, SerialWriteResult,
-    };
-    use crate::infra::mcp::tool_router::CallToolResult;
+    use crate::infra::mcp::tool_router::SERIAL_REGISTRY;
+    use crate::infra::mcp::tool_router::SerialCloseArgs;
+    use crate::infra::mcp::tool_router::SerialCloseResult;
+    use crate::infra::mcp::tool_router::SerialConfig;
+    use crate::infra::mcp::tool_router::SerialFlowControl;
+    use crate::infra::mcp::tool_router::SerialId;
+    use crate::infra::mcp::tool_router::SerialListOpenArgs;
+    use crate::infra::mcp::tool_router::SerialListOpenResult;
+    use crate::infra::mcp::tool_router::SerialListPortsArgs;
+    use crate::infra::mcp::tool_router::SerialListPortsResult;
+    use crate::infra::mcp::tool_router::SerialOpenArgs;
+    use crate::infra::mcp::tool_router::SerialOpenError;
+    use crate::infra::mcp::tool_router::SerialOpenResult;
+    use crate::infra::mcp::tool_router::SerialParity;
+    use crate::infra::mcp::tool_router::SerialPressArgs;
+    use crate::infra::mcp::tool_router::SerialPressResult;
+    use crate::infra::mcp::tool_router::SerialStopBits;
+    use crate::infra::mcp::tool_router::SerialWriteArgs;
+    use crate::infra::mcp::tool_router::SerialWriteError;
+    use crate::infra::mcp::tool_router::SerialWriteResult;
+    use crate::infra::mcp::tool_router::ok_text_structured;
+    use crate::infra::mcp::tool_router::render_serial;
+    use crate::infra::mcp::tool_router::state;
     use bytes::Bytes;
+    use rmcp::model::CallToolResult;
     use serde_json::json;
     use std::str::FromStr;
     use std::time::Duration;
@@ -4051,7 +4083,7 @@ pub(crate) const EXPERIMENTAL_INLINE_PUSH_KEY: &str = "ssh_inline_push";
 ///
 /// - [`record_inline_cap`] — adapter entry consumed by
 ///   the [`ServerHandler::initialize`] override; resolves the
-///   [`crate::domain::ids::PeerId`] through the shared
+///   [`crate::domain::peer_id::PeerId`] through the shared
 ///   [`PeerTable`] and delegates.
 /// - [`record_inline_peer`] — pure side-effect on the
 ///   capability registry. Tests instantiate a stand-alone registry,
@@ -4332,11 +4364,87 @@ where
     reason = "Rust 2024 requires unsafe for env::set_var; the env-mutating tests run --test-threads=1 so the global env stays serialised"
 )]
 mod tests {
-    use super::{
-        classify_error, filter_from_str, lifecycle_from_args, lifetime_from_args, parse_address,
-        parse_human_bytes,
-    };
-    use crate::domain::error::DomainError;
+    use crate::adapters::clock::fake::FakeClock;
+    use crate::adapters::config::memory::MapConfig;
+    use crate::adapters::connect_flight::ConnectFlightAdapter;
+    use crate::adapters::id_generator::deterministic::SequentialIds;
+    use crate::adapters::id_generator::uuid::UuidIds;
+    use crate::adapters::repo::dashmap::command::DashMapCommandRepo;
+    use crate::adapters::repo::dashmap::session::DashMapSessionRepo;
+    use crate::adapters::repo::dashmap::shell::DashMapShellRepo;
+    use crate::adapters::repo::dashmap::transfer::DashMapTransferRepo;
+    use crate::adapters::ssh::fake::FakeSshCall;
+    use crate::adapters::ssh::fake::FakeSshClient;
+    use crate::adapters::subscription::subscriber_lane::SubscriberLaneAdapter;
+    use crate::application::execute_outcome::ExecuteOutcome;
+    use crate::application::open_shell_outcome::OpenShellOutcome;
+    use crate::application::resource_guard::RepositoryGuard;
+    use crate::application::resource_guard::ResourceGuard;
+    use crate::domain::error::DomainError as DomErr;
+    use crate::domain::session::SessionEntity;
+    use crate::domain::shell::ShellEntity;
+    use crate::domain::shell_terminal::ShellTerminal;
+    use crate::infra::mcp::render;
+    use crate::infra::mcp::tool_router::Address;
+    use crate::infra::mcp::tool_router::CapabilityFlag;
+    use crate::infra::mcp::tool_router::CapabilityRegistry;
+    use crate::infra::mcp::tool_router::CommandId;
+    use crate::infra::mcp::tool_router::ConnectOutcome;
+    use crate::infra::mcp::tool_router::ConnectSessionUseCase;
+    use crate::infra::mcp::tool_router::DisconnectSessionUseCase;
+    use crate::infra::mcp::tool_router::DomainError;
+    use crate::infra::mcp::tool_router::EXPERIMENTAL_INLINE_PUSH_KEY;
+    use crate::infra::mcp::tool_router::ExecuteCommandUseCase;
+    use crate::infra::mcp::tool_router::GetCommandOutputUseCase;
+    use crate::infra::mcp::tool_router::IdFuture;
+    use crate::infra::mcp::tool_router::IdLister;
+    use crate::infra::mcp::tool_router::IdempotencyCache;
+    use crate::infra::mcp::tool_router::KeyOutcome;
+    use crate::infra::mcp::tool_router::NoopIdLister;
+    use crate::infra::mcp::tool_router::PeerId;
+    use crate::infra::mcp::tool_router::SessionId;
+    use crate::infra::mcp::tool_router::ShellId;
+    use crate::infra::mcp::tool_router::SshRunArgs;
+    use crate::infra::mcp::tool_router::SubscribeUseCase;
+    use crate::infra::mcp::tool_router::classify_error;
+    use crate::infra::mcp::tool_router::experimental_caps;
+    use crate::infra::mcp::tool_router::filter_from_str;
+    use crate::infra::mcp::tool_router::lifecycle_from_args;
+    use crate::infra::mcp::tool_router::lifetime_from_args;
+    use crate::infra::mcp::tool_router::ok_text_structured;
+    use crate::infra::mcp::tool_router::parse_address;
+    use crate::infra::mcp::tool_router::parse_human_bytes;
+    use crate::infra::mcp::tool_router::peek_shell_buffer;
+    use crate::infra::mcp::tool_router::protocol_versions;
+    use crate::infra::mcp::tool_router::record_inline_peer;
+    use crate::infra::mcp::tool_router::render_error;
+    use crate::infra::mcp::tool_router::render_error_suggestions;
+    use crate::infra::mcp::tool_router::*;
+    use crate::ports::lane_admin::LaneAdmin;
+    use crate::ports::output_stream::OutputSnapshot;
+    use crate::ports::output_stream::OutputStreamPort;
+    use crate::ports::session_repo::SessionRepository;
+    use crate::ports::shell_repo::ShellRepository;
+    use crate::ports::subscriber_snapshot::SubscriberSnapshot;
+    use bytes::Bytes;
+    use chrono::TimeZone;
+    use chrono::Utc;
+    use futures::executor::block_on;
+    use rmcp::ErrorData as McpError;
+    use rmcp::model::CallToolResult;
+    use rmcp::model::ClientCapabilities;
+    use rmcp::model::ContentBlock;
+    use rmcp::model::ExperimentalCapabilities;
+    use rmcp::model::Implementation;
+    use rmcp::model::InitializeRequestParams;
+    use rmcp::model::JsonObject;
+    use rmcp::model::ProtocolVersion;
+    use rmcp::service::select_protocol_version;
+    use serde_json::json;
+    use std::sync::Arc;
+    use std::sync::atomic::AtomicUsize;
+    use std::sync::atomic::Ordering;
+    use std::time::Duration;
 
     #[test]
     fn lifecycle_from_args_returns_none_when_both_unset() {
@@ -4370,11 +4478,11 @@ mod tests {
     fn filter_from_str_none_for_empty() {
         assert_eq!(
             filter_from_str(None),
-            crate::domain::subscription::FilterRule::None
+            crate::domain::filter_rule::FilterRule::None
         );
         assert_eq!(
             filter_from_str(Some("")),
-            crate::domain::subscription::FilterRule::None
+            crate::domain::filter_rule::FilterRule::None
         );
     }
 
@@ -4383,7 +4491,7 @@ mod tests {
         let r = filter_from_str(Some("abc"));
         assert_eq!(
             r,
-            crate::domain::subscription::FilterRule::Regex("abc".to_string())
+            crate::domain::filter_rule::FilterRule::Regex("abc".to_string())
         );
     }
 
@@ -4392,7 +4500,7 @@ mod tests {
         let lt = lifetime_from_args(None, None, None);
         assert_eq!(
             lt,
-            crate::domain::subscription::SubscriptionLifetime::Manual
+            crate::domain::subscription_lifetime::SubscriptionLifetime::Manual
         );
     }
 
@@ -4401,7 +4509,9 @@ mod tests {
         let lt = lifetime_from_args(Some(super::LifetimeKind::AutoClose), Some(1_500), None);
         assert_eq!(
             lt,
-            crate::domain::subscription::SubscriptionLifetime::AutoClose { grace_ms: 1_500 }
+            crate::domain::subscription_lifetime::SubscriptionLifetime::AutoClose {
+                grace_ms: 1_500
+            }
         );
     }
 
@@ -4410,7 +4520,7 @@ mod tests {
         let lt = lifetime_from_args(Some(super::LifetimeKind::Lease), None, Some(60));
         assert_eq!(
             lt,
-            crate::domain::subscription::SubscriptionLifetime::Lease { ttl_secs: 60 }
+            crate::domain::subscription_lifetime::SubscriptionLifetime::Lease { ttl_secs: 60 }
         );
     }
 
@@ -4597,19 +4707,6 @@ mod tests {
     // shell_read, get_transfer_progress).
     // ---------------------------------------------------------------
 
-    use super::render_error;
-    use crate::application::connect_session::ConnectOutcome;
-    use crate::application::execute_command::ExecuteOutcome;
-    use crate::application::open_shell::OpenShellOutcome;
-    use crate::domain::identity::Address;
-    use crate::domain::ids::{CommandId, SessionId, ShellId};
-    use crate::domain::session::SessionEntity;
-    use crate::domain::shell::{ShellEntity, ShellTerminal};
-    use crate::infra::mcp::helpers::structured::ok_text_structured;
-    use crate::infra::mcp::render;
-    use chrono::{TimeZone, Utc};
-    use std::time::Duration;
-
     fn sample_session(id: &str) -> SessionEntity {
         SessionEntity {
             id: SessionId::new(id.to_string()),
@@ -4727,9 +4824,6 @@ mod tests {
     // v4.7-step6 — closest-match suggestions on NOT_FOUND
     // ---------------------------------------------------------------
 
-    use super::{IdFuture, IdLister, NoopIdLister, render_error_suggestions};
-    use futures::executor::block_on;
-
     /// Test lister that returns a fixed list of session ids.
     struct FixedSessionLister(Vec<String>);
 
@@ -4799,11 +4893,6 @@ mod tests {
     // ---------------------------------------------------------------
     // v4.7-step7 — INITIAL_BUFFER on ssh_shell_open
     // ---------------------------------------------------------------
-
-    use super::peek_shell_buffer;
-    use crate::domain::error::DomainError as DomErr;
-    use crate::ports::output_stream::{OutputSnapshot, OutputStreamPort};
-    use bytes::Bytes;
 
     /// Output-stream fake that yields a fixed shell snapshot.
     struct FixedShellOutput(Bytes);
@@ -4902,15 +4991,6 @@ mod tests {
 
     #[test]
     fn idempotency_replay_does_not_invoke_callback() {
-        use crate::infra::mcp::idempotency::{IdempotencyCache, KeyOutcome};
-        use rmcp::ErrorData as McpError;
-        use rmcp::model::CallToolResult;
-        use rmcp::model::ContentBlock;
-        use serde_json::json;
-        use std::sync::Arc;
-        use std::sync::atomic::{AtomicUsize, Ordering};
-        use std::time::Duration;
-
         let rt = tokio::runtime::Runtime::new().expect("rt");
         let cache = IdempotencyCache::new(Duration::from_secs(60), 16);
         let calls = Arc::new(AtomicUsize::new(0));
@@ -4968,14 +5048,6 @@ mod tests {
 
     #[test]
     fn idempotency_absent_key_runs_callback_every_time() {
-        use crate::infra::mcp::idempotency::{IdempotencyCache, KeyOutcome};
-        use rmcp::ErrorData as McpError;
-        use rmcp::model::CallToolResult;
-        use rmcp::model::ContentBlock;
-        use std::sync::Arc;
-        use std::sync::atomic::{AtomicUsize, Ordering};
-        use std::time::Duration;
-
         let rt = tokio::runtime::Runtime::new().expect("rt");
         let cache = IdempotencyCache::new(Duration::from_secs(60), 16);
         let calls = Arc::new(AtomicUsize::new(0));
@@ -5008,13 +5080,6 @@ mod tests {
         // cached so the LLM can retry after fixing the input. Lock that
         // contract here so an accidental "always cache" regression
         // surfaces as a unit-test failure.
-        use crate::infra::mcp::idempotency::{IdempotencyCache, KeyOutcome};
-        use rmcp::ErrorData as McpError;
-        use rmcp::model::CallToolResult;
-        use rmcp::model::ContentBlock;
-        use std::sync::Arc;
-        use std::sync::atomic::{AtomicUsize, Ordering};
-        use std::time::Duration;
 
         let rt = tokio::runtime::Runtime::new().expect("rt");
         let cache = IdempotencyCache::new(Duration::from_secs(60), 16);
@@ -5048,8 +5113,6 @@ mod tests {
 
     #[test]
     fn supported_versions_stop_at_2025_11_25() {
-        use super::protocol_versions;
-        use rmcp::model::ProtocolVersion;
         assert_eq!(
             protocol_versions(),
             &[
@@ -5063,9 +5126,6 @@ mod tests {
 
     #[test]
     fn a_newer_client_is_negotiated_down_to_2025_11_25() {
-        use super::protocol_versions;
-        use rmcp::model::ProtocolVersion;
-        use rmcp::service::select_protocol_version;
         assert_eq!(
             select_protocol_version(
                 &[ProtocolVersion::V_2025_11_25, ProtocolVersion::V_2025_06_18],
@@ -5088,7 +5148,6 @@ mod tests {
 
     #[test]
     fn capability_set_is_the_frozen_one() {
-        use super::server_capabilities;
         let caps = serde_json::to_value(server_capabilities()).expect("capabilities serialise");
         assert_eq!(
             caps,
@@ -5103,7 +5162,6 @@ mod tests {
 
     #[test]
     fn initialize_advertises_experimental_ssh_inline_push() {
-        use super::{EXPERIMENTAL_INLINE_PUSH_KEY, server_capabilities};
         let caps = server_capabilities();
         let experimental = caps
             .experimental
@@ -5121,7 +5179,6 @@ mod tests {
 
     #[test]
     fn experimental_capabilities_carry_version_field() {
-        use super::experimental_caps;
         let map = experimental_caps();
         assert_eq!(map.len(), 1, "exactly one experimental entry");
         let entry = map
@@ -5136,7 +5193,6 @@ mod tests {
 
     #[test]
     fn server_capabilities_still_advertises_tools_and_resources() {
-        use super::server_capabilities;
         let caps = server_capabilities();
         assert!(caps.tools.is_some(), "tools capability must remain");
         assert!(caps.resources.is_some(), "resources capability must remain");
@@ -5144,22 +5200,12 @@ mod tests {
 
     #[test]
     fn server_capabilities_keeps_prompts_capability() {
-        use super::server_capabilities;
         let caps = server_capabilities();
         assert!(caps.prompts.is_some(), "prompts capability must remain");
     }
 
     #[test]
     fn initialize_with_client_echo_records_capability() {
-        use super::record_inline_peer;
-        use crate::adapters::capability::registry::{CapabilityFlag, CapabilityRegistry};
-        use crate::domain::ids::PeerId;
-        use rmcp::model::{
-            ClientCapabilities, ExperimentalCapabilities, Implementation, InitializeRequestParams,
-            JsonObject,
-        };
-        use std::sync::Arc;
-
         let registry = Arc::new(CapabilityRegistry::new());
         let peer = PeerId::new("peer-echoes-flag".to_string());
         let mut experimental = ExperimentalCapabilities::new();
@@ -5178,12 +5224,6 @@ mod tests {
 
     #[test]
     fn initialize_without_client_echo_does_not_record() {
-        use super::record_inline_peer;
-        use crate::adapters::capability::registry::{CapabilityFlag, CapabilityRegistry};
-        use crate::domain::ids::PeerId;
-        use rmcp::model::{ClientCapabilities, Implementation, InitializeRequestParams};
-        use std::sync::Arc;
-
         let registry = Arc::new(CapabilityRegistry::new());
         let peer = PeerId::new("peer-silent-client".to_string());
         // ClientCapabilities::default() leaves `experimental` at None.
@@ -5205,15 +5245,6 @@ mod tests {
 
     #[test]
     fn initialize_with_unknown_experimental_keys_ignored() {
-        use super::record_inline_peer;
-        use crate::adapters::capability::registry::{CapabilityFlag, CapabilityRegistry};
-        use crate::domain::ids::PeerId;
-        use rmcp::model::{
-            ClientCapabilities, ExperimentalCapabilities, Implementation, InitializeRequestParams,
-            JsonObject,
-        };
-        use std::sync::Arc;
-
         let registry = Arc::new(CapabilityRegistry::new());
         let peer = PeerId::new("peer-mixed-flags".to_string());
         let mut experimental = ExperimentalCapabilities::new();
@@ -5256,17 +5287,6 @@ mod tests {
     }
 
     fn guarded_lane() -> crate::application::subscription_admin::subscribe::SubscribeUseCase {
-        use std::sync::Arc;
-
-        use crate::adapters::id_generator::uuid::UuidIds;
-        use crate::adapters::repo::dashmap::command::DashMapCommandRepo;
-        use crate::adapters::repo::dashmap::session::DashMapSessionRepo;
-        use crate::adapters::repo::dashmap::shell::DashMapShellRepo;
-        use crate::adapters::repo::dashmap::transfer::DashMapTransferRepo;
-        use crate::adapters::subscription::subscriber_lane::SubscriberLaneAdapter;
-        use crate::application::resource_guard::{RepositoryGuard, ResourceGuard};
-        use crate::ports::subscriber_lane::LaneAdmin;
-
         let lane: Arc<dyn LaneAdmin> = SubscriberLaneAdapter::new(Arc::new(UuidIds), 16, 8, 64);
         let guard: Arc<dyn ResourceGuard> = Arc::new(RepositoryGuard::new(
             Arc::new(DashMapShellRepo::new()),
@@ -5319,15 +5339,19 @@ mod tests {
     fn sub_open_refusal_renders_per_kind_code() {
         for (err, code) in [
             (
-                DomainError::ShellNotFound(crate::domain::ids::ShellId::new("x".to_string())),
+                DomainError::ShellNotFound(crate::domain::shell_id::ShellId::new("x".to_string())),
                 "SHELL_NOT_FOUND",
             ),
             (
-                DomainError::CommandNotFound(crate::domain::ids::CommandId::new("x".to_string())),
+                DomainError::CommandNotFound(crate::domain::command_id::CommandId::new(
+                    "x".to_string(),
+                )),
                 "COMMAND_NOT_FOUND",
             ),
             (
-                DomainError::TransferNotFound(crate::domain::ids::TransferId::new("x".to_string())),
+                DomainError::TransferNotFound(crate::domain::transfer_id::TransferId::new(
+                    "x".to_string(),
+                )),
                 "TRANSFER_NOT_FOUND",
             ),
             (
@@ -5353,24 +5377,6 @@ mod tests {
 
     #[tokio::test(flavor = "multi_thread")]
     async fn refused_sub_open_is_not_cached_under_its_idempotency_key() {
-        use std::sync::Arc;
-        use std::time::Duration;
-
-        use crate::adapters::id_generator::uuid::UuidIds;
-        use crate::adapters::repo::dashmap::command::DashMapCommandRepo;
-        use crate::adapters::repo::dashmap::session::DashMapSessionRepo;
-        use crate::adapters::repo::dashmap::shell::DashMapShellRepo;
-        use crate::adapters::repo::dashmap::transfer::DashMapTransferRepo;
-        use crate::adapters::subscription::subscriber_lane::SubscriberLaneAdapter;
-        use crate::application::resource_guard::{RepositoryGuard, ResourceGuard};
-        use crate::application::subscription_admin::subscribe::SubscribeUseCase;
-        use crate::domain::ids::{SessionId, ShellId};
-        use crate::domain::shell::{ShellEntity, ShellTerminal};
-        use crate::infra::mcp::idempotency::{IdempotencyCache, KeyOutcome};
-        use crate::ports::shell_repo::ShellRepository;
-        use crate::ports::subscriber_lane::LaneAdmin;
-        use chrono::{TimeZone, Utc};
-
         let shells = Arc::new(DashMapShellRepo::new());
         let guard: Arc<dyn ResourceGuard> = Arc::new(RepositoryGuard::new(
             Arc::clone(&shells),
@@ -5422,9 +5428,6 @@ mod tests {
     // 010 FR-006 / FR-007 — ssh_run keeps a session it reused
     // ---------------------------------------------------------------
 
-    use crate::infra::mcp::args::execute::SshRunArgs;
-    use crate::ports::subscriber_registry::SubscriberSnapshot;
-
     /// Registry stub: `ssh_run` only pokes it, so every sync method is a
     /// benign default.
     #[derive(Debug, Default)]
@@ -5433,30 +5436,29 @@ mod tests {
     impl crate::ports::subscriber_registry::SubscriberRegistryPort for NoopRegistry {
         fn next_seq(
             &self,
-            _kind: crate::ports::subscriber_registry::ResourceKind,
+            _kind: crate::ports::resource_kind::ResourceKind,
             _resource_id: &str,
         ) -> u64 {
             0
         }
         fn current_seq(
             &self,
-            _kind: crate::ports::subscriber_registry::ResourceKind,
+            _kind: crate::ports::resource_kind::ResourceKind,
             _resource_id: &str,
         ) -> u64 {
             0
         }
-        fn poke(&self, _kind: crate::ports::subscriber_registry::ResourceKind, _resource_id: &str) {
-        }
+        fn poke(&self, _kind: crate::ports::resource_kind::ResourceKind, _resource_id: &str) {}
         fn compensate_truncation(&self, _uri: &str, _bytes_dropped: u64) {}
         fn snapshot_subscribers(&self, _uri: &str) -> Vec<SubscriberSnapshot> {
             Vec::new()
         }
-        fn peer_byte_cursor(&self, _peer_id: &crate::domain::ids::PeerId, _uri: &str) -> u64 {
+        fn peer_byte_cursor(&self, _peer_id: &crate::domain::peer_id::PeerId, _uri: &str) -> u64 {
             0
         }
         fn advance_peer_cursor(
             &self,
-            _peer_id: &crate::domain::ids::PeerId,
+            _peer_id: &crate::domain::peer_id::PeerId,
             _uri: &str,
             target: u64,
         ) -> u64 {
@@ -5502,22 +5504,6 @@ mod tests {
         std::sync::Arc<crate::adapters::ssh::fake::FakeSshClient>,
         std::sync::Arc<crate::adapters::repo::dashmap::session::DashMapSessionRepo>,
     ) {
-        use std::sync::Arc;
-
-        use crate::adapters::clock::fake::FakeClock;
-        use crate::adapters::config::memory::MapConfig;
-        use crate::adapters::connect_flight::ConnectFlightAdapter;
-        use crate::adapters::id_generator::deterministic::SequentialIds;
-        use crate::adapters::repo::dashmap::command::DashMapCommandRepo;
-        use crate::adapters::repo::dashmap::session::DashMapSessionRepo;
-        use crate::adapters::repo::dashmap::shell::DashMapShellRepo;
-        use crate::adapters::repo::dashmap::transfer::DashMapTransferRepo;
-        use crate::adapters::ssh::fake::FakeSshClient;
-        use crate::application::connect_session::ConnectSessionUseCase;
-        use crate::application::disconnect_session::DisconnectSessionUseCase;
-        use crate::application::execute_command::ExecuteCommandUseCase;
-        use crate::application::get_command_output::GetCommandOutputUseCase;
-
         let ssh = Arc::new(FakeSshClient::new());
         let sessions = Arc::new(DashMapSessionRepo::new());
         let commands = Arc::new(DashMapCommandRepo::new());
@@ -5573,9 +5559,6 @@ mod tests {
     }
 
     fn reused_session() -> crate::domain::session::SessionEntity {
-        use crate::domain::identity::Address;
-        use crate::domain::ids::SessionId;
-
         crate::domain::session::SessionEntity {
             id: SessionId::new("sess-reused".to_string()),
             name: None,
@@ -5607,10 +5590,6 @@ mod tests {
 
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
     async fn run_reused_session_stays_connected() {
-        use crate::adapters::ssh::fake::FakeSshCall;
-        use crate::domain::ids::SessionId;
-        use crate::ports::session_repo::SessionRepository;
-
         let (connect, execute, output, disconnect, ssh, sessions) = build_run_wiring();
         sessions
             .insert(reused_session())
@@ -5642,9 +5621,6 @@ mod tests {
 
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
     async fn run_created_session_disconnects() {
-        use crate::adapters::ssh::fake::FakeSshCall;
-        use crate::ports::session_repo::SessionRepository;
-
         let (connect, execute, output, disconnect, ssh, sessions) = build_run_wiring();
         let result = super::run_one_shot(&connect, &execute, &output, &disconnect, run_args(None))
             .await
@@ -5670,8 +5646,6 @@ mod tests {
 
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
     async fn run_reused_session_renders_disconnected_false() {
-        use crate::ports::session_repo::SessionRepository;
-
         let (connect, execute, output, disconnect, _ssh, sessions) = build_run_wiring();
         sessions
             .insert(reused_session())

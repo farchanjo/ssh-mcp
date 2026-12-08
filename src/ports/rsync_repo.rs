@@ -12,12 +12,11 @@
 //! are stored behind [`Arc`] — clones share the same atomic counters
 //! so the producer's `record` is observed by the read-side snapshot.
 
-use std::sync::Arc;
-
 use crate::domain::error::DomainError;
 use crate::domain::ids::SessionId;
 use crate::domain::rsync::RsyncSession;
 use crate::domain::rsync_ids::RsyncId;
+use std::sync::Arc;
 
 /// Rsync session repository port. AFIT first; the `Send`-bounded alias
 /// `RsyncRepository` is the surface use cases consume.

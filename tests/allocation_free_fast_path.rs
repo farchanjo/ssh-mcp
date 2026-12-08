@@ -91,9 +91,13 @@ mod tests {
     use ssh_mcp::adapters::subscription::lane_bridge::LaneFanoutBridge;
     use ssh_mcp::adapters::subscription::memory_registry::MemoryRegistry;
     use ssh_mcp::adapters::subscription::subscriber_lane::SubscriberLaneAdapter;
-    use ssh_mcp::domain::subscription::{FilterRule, LagPolicy, SubscriptionLifetime};
-    use ssh_mcp::ports::subscriber_lane::{LanePolicy, SubscriberLaneAsync};
-    use ssh_mcp::ports::subscriber_registry::{ResourceKind, SubscriberRegistryPort};
+    use ssh_mcp::domain::filter_rule::FilterRule;
+    use ssh_mcp::domain::lag_policy::LagPolicy;
+    use ssh_mcp::domain::subscription_lifetime::SubscriptionLifetime;
+    use ssh_mcp::ports::lane_policy::LanePolicy;
+    use ssh_mcp::ports::local_subscriber_lane_async::SubscriberLaneAsync;
+    use ssh_mcp::ports::resource_kind::ResourceKind;
+    use ssh_mcp::ports::subscriber_registry::SubscriberRegistryPort;
 
     use super::{StubNotifier, allocations};
 

@@ -28,16 +28,14 @@
 //! - The peer-GC pump removes closed peers via
 //!   [`crate::adapters::notifier::rmcp_peer::PeerTable::drop_by_id`].
 
-use std::sync::Arc;
-
+use crate::adapters::notifier::rmcp_peer::PeerTable;
+use crate::domain::peer_id::PeerId;
+use crate::ports::notifier::PeerHandle;
 use axum::http::request::Parts as HttpParts;
 use rmcp::Peer;
 use rmcp::RoleServer;
 use rmcp::service::RequestContext;
-
-use crate::adapters::notifier::rmcp_peer::PeerTable;
-use crate::domain::ids::PeerId;
-use crate::ports::notifier::PeerHandle;
+use std::sync::Arc;
 
 /// Stable transport-level identity used to derive a single [`PeerId`]
 /// across every rmcp call mounted on the same connection.

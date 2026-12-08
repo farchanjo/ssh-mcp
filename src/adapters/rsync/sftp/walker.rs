@@ -17,14 +17,13 @@
 //! File-list cap: refuse with [`DomainError::RsyncFileListTooLarge`]
 //! once the gathered list grows beyond `file_list_limit` entries.
 
-use std::sync::Arc;
-
-use globset::GlobSet;
-
 use crate::adapters::rsync::types::FileKind;
 use crate::domain::error::DomainError;
 use crate::domain::ids::SessionId;
-use crate::ports::rsync_sftp_fs::{RemoteDirEntry, RsyncSftpFsPort};
+use crate::ports::remote_dir_entry::RemoteDirEntry;
+use crate::ports::rsync_sftp_fs::RsyncSftpFsPort;
+use globset::GlobSet;
+use std::sync::Arc;
 
 /// One entry in the walked tree. The relative path is always
 /// `/`-separated and never starts with a slash; the empty string
