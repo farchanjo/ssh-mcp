@@ -269,12 +269,11 @@ impl FileHasher {
     #[must_use]
     pub fn for_protocol(seed: i32, negotiated: i32) -> Self {
         if negotiated >= VARINT_FLIST_MIN_PROTOCOL {
-            Self::Md5Plain(Md5::new())
-        } else {
-            let mut ctx = Md4::new();
-            ctx.update(seed.to_le_bytes());
-            Self::Md4Seeded(ctx)
+            return Self::Md5Plain(Md5::new());
         }
+        let mut ctx = Md4::new();
+        ctx.update(seed.to_le_bytes());
+        Self::Md4Seeded(ctx)
     }
 
     /// Initialise the legacy MD4-with-seed hasher unconditionally.

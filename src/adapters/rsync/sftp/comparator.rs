@@ -175,10 +175,9 @@ fn push_delete_actions(
 
 fn depth(path: &str) -> usize {
     if path.is_empty() {
-        0
-    } else {
-        path.chars().filter(|c| *c == '/').count() + 1
+        return 0;
     }
+    path.chars().filter(|c| *c == '/').count() + 1
 }
 
 const fn needs_setstat(

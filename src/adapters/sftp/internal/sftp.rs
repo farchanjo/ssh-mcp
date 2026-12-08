@@ -100,36 +100,58 @@ pub fn classify_transfer_error(operation: &str, raw_error: &str) -> String {
 
 /// Match a lowercased error string to a structured error code and detail message.
 fn match_error_pattern<'a>(lower: &str, operation: &str) -> (&'a str, &'a str) {
+    if let Some(found) = match_io_error(lower) {
+        return found;
+    }
+    if let Some(found) = match_path_error(lower, operation) {
+        return found;
+    }
+    ("IO_ERROR", "I/O error")
+}
+
+/// I/O and transport fragments of [`match_error_pattern`].
+fn match_io_error(lower: &str) -> Option<(&'static str, &'static str)> {
     if lower.contains("read-only file system") || lower.contains("read only file system") {
-        ("READ_ONLY_FS", "target filesystem is read-only")
-    } else if lower.contains("no space left on device") {
-        ("DISK_FULL", "no space left on device")
-    } else if lower.contains("permission denied") {
-        ("PERMISSION_DENIED", "insufficient permissions")
-    } else if lower.contains("broken pipe")
+        return Some(("READ_ONLY_FS", "target filesystem is read-only"));
+    }
+    if lower.contains("no space left on device") {
+        return Some(("DISK_FULL", "no space left on device"));
+    }
+    if lower.contains("permission denied") {
+        return Some(("PERMISSION_DENIED", "insufficient permissions"));
+    }
+    if lower.contains("broken pipe")
         || lower.contains("connection reset")
         || lower.contains("connection refused")
         || lower.contains("network is unreachable")
         || lower.contains("no route to host")
     {
-        ("CONNECTION_LOST", "SSH connection lost during transfer")
-    } else if lower.contains("timed out") || lower.contains("timeout") {
-        ("TIMEOUT", "operation timed out")
-    } else if (lower.contains("no such file") && operation.contains("create"))
+        return Some(("CONNECTION_LOST", "SSH connection lost during transfer"));
+    }
+    if lower.contains("timed out") || lower.contains("timeout") {
+        return Some(("TIMEOUT", "operation timed out"));
+    }
+    None
+}
+
+/// Path and protocol fragments of [`match_error_pattern`].
+fn match_path_error(lower: &str, operation: &str) -> Option<(&'static str, &'static str)> {
+    if (lower.contains("no such file") && operation.contains("create"))
         || (lower.contains("not a directory") && operation.contains("create"))
     {
-        ("REMOTE_DIR_NOT_FOUND", "parent directory does not exist")
-    } else if lower.contains("no such file") || lower.contains("not found") {
-        ("FILE_NOT_FOUND", "file does not exist")
-    } else if lower.contains("channel")
+        return Some(("REMOTE_DIR_NOT_FOUND", "parent directory does not exist"));
+    }
+    if lower.contains("no such file") || lower.contains("not found") {
+        return Some(("FILE_NOT_FOUND", "file does not exist"));
+    }
+    if lower.contains("channel")
         || lower.contains("subsystem")
         || lower.contains("sftp")
         || lower.contains("session")
     {
-        ("SFTP_PROTOCOL", "SFTP protocol/channel error")
-    } else {
-        ("IO_ERROR", "I/O error")
+        return Some(("SFTP_PROTOCOL", "SFTP protocol/channel error"));
     }
+    None
 }
 
 /// Hash buffer block size for the `verify=true` prefix compare. 64 KiB
@@ -287,9 +309,9 @@ fn shell_single_quote(value: &str) -> String {
     for ch in value.chars() {
         if ch == '\'' {
             out.push_str("'\\''");
-        } else {
-            out.push(ch);
+            continue;
         }
+        out.push(ch);
     }
     out.push('\'');
     out
@@ -350,16 +372,15 @@ fn compare_resume_digests(
     remote_digest: &[u8; 32],
 ) -> Result<(), String> {
     if local_digest == remote_digest {
-        Ok(())
-    } else {
-        Err(format!(
-            "[RESUME_MISMATCH] resume prefix sha256 differs (offset={offset}); \
-             local={} remote={}. Re-run with resume=false to overwrite, \
-             or fix the partial file.",
-            hex_encode(local_digest),
-            hex_encode(remote_digest)
-        ))
+        return Ok(());
     }
+    Err(format!(
+        "[RESUME_MISMATCH] resume prefix sha256 differs (offset={offset}); \
+         local={} remote={}. Re-run with resume=false to overwrite, \
+         or fix the partial file.",
+        hex_encode(local_digest),
+        hex_encode(remote_digest)
+    ))
 }
 
 /// Direction tag for [`verify_resume_prefix`] so the helper picks the
@@ -532,13 +553,12 @@ async fn stat_remote_resume(sftp: &SftpSession, remote_path: &str) -> Result<u64
             let raw = err.to_string();
             let lower = raw.to_lowercase();
             if lower.contains("no such file") || lower.contains("not found") {
-                Ok(0)
-            } else {
-                Err(classify_transfer_error(
-                    &format!("preflight remote metadata '{remote_path}'"),
-                    &raw,
-                ))
+                return Ok(0);
             }
+            Err(classify_transfer_error(
+                &format!("preflight remote metadata '{remote_path}'"),
+                &raw,
+            ))
         }
     }
 }
@@ -651,10 +671,9 @@ pub fn resolve_local_path(path: &str) -> PathBuf {
     let expanded = expand_tilde(path);
     let p = Path::new(&expanded);
     if p.is_absolute() {
-        p.to_path_buf()
-    } else {
-        home_dir().unwrap_or_else(|| PathBuf::from(".")).join(p)
+        return p.to_path_buf();
     }
+    home_dir().unwrap_or_else(|| PathBuf::from(".")).join(p)
 }
 
 /// Expand a leading `~` or `~/` to the user's home directory.

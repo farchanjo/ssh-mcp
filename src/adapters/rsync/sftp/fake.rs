@@ -227,10 +227,9 @@ impl FakeRsyncSftpFs {
 
 fn join(parent: &str, child: &str) -> String {
     if parent.ends_with('/') {
-        format!("{parent}{child}")
-    } else {
-        format!("{parent}/{child}")
+        return format!("{parent}{child}");
     }
+    format!("{parent}/{child}")
 }
 
 fn child_name<'a>(parent: &str, candidate: &'a str) -> Option<&'a str> {
@@ -241,10 +240,9 @@ fn child_name<'a>(parent: &str, candidate: &'a str) -> Option<&'a str> {
     };
     let tail = candidate.strip_prefix(&prefix)?;
     if tail.is_empty() || tail.contains('/') {
-        None
-    } else {
-        Some(tail)
+        return None;
     }
+    Some(tail)
 }
 
 /// Merge a setstat payload onto existing node metadata, honouring the `0`

@@ -74,10 +74,9 @@ where
     W: AsyncWrite + Unpin + Send,
 {
     if blockset.is_whole_file() {
-        emit_whole_tokens(writer, sess, blockset, bytes, seed, negotiated).await
-    } else {
-        emit_match_tokens(writer, sess, blockset, bytes, seed, negotiated, table).await
+        return emit_whole_tokens(writer, sess, blockset, bytes, seed, negotiated).await;
     }
+    emit_match_tokens(writer, sess, blockset, bytes, seed, negotiated, table).await
 }
 
 /// Stream a whole local file through the sender token wire format.

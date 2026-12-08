@@ -137,11 +137,10 @@ where
 fn commit_ndx_state(state: &mut NdxState, num: i32, is_negative: bool) -> i32 {
     if is_negative {
         state.prev_negative = num;
-        num.checked_neg().unwrap_or(i32::MIN)
-    } else {
-        state.prev_positive = num;
-        num
+        return num.checked_neg().unwrap_or(i32::MIN);
     }
+    state.prev_positive = num;
+    num
 }
 
 /// Decode the long-form (`0xFE` prefix) variant. Mirrors the

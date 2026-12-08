@@ -14,7 +14,7 @@ F-07 of the roadmap, first half: `calisthenics-code.getter-setter` 28 and
 `calisthenics-code.nesting-depth` 25. ADR 0013 is the accepted policy for the
 renames (noun form; the rmcp `ServerHandler` methods `get_info`/`get_prompt`
 are permanent residuals). Nesting is flattened by early return or extraction.
-`no-else` (158) follows as slice 023 because 211 findings are not one sitting.
+`no-else` (157) follows as slice 023 because 211 findings are not one sitting.
 
 No type moves here, so no `pub mod`/visibility widening. The 020/021 proof set
 applies unchanged.
@@ -145,4 +145,4 @@ Answered on 2026-12-08.
 
 ### Q-1 Why is `no-else` separate?
 
-158 sites; the two rules here are 53 and reviewable together.
+157 sites; the two rules here are 53 and reviewable together.

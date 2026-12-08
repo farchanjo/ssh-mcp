@@ -136,16 +136,14 @@ where
 
 fn join_abs(parent: &str, name: &str) -> String {
     if parent.ends_with('/') {
-        format!("{parent}{name}")
-    } else {
-        format!("{parent}/{name}")
+        return format!("{parent}{name}");
     }
+    format!("{parent}/{name}")
 }
 
 fn join_rel(parent: &str, name: &str) -> String {
     if parent.is_empty() {
-        name.to_string()
-    } else {
-        format!("{parent}/{name}")
+        return name.to_string();
     }
+    format!("{parent}/{name}")
 }

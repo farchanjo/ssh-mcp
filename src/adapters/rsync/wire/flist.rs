@@ -504,20 +504,22 @@ fn assemble_varlong_bytes(
     if let Some(slot) = buf.get_mut(..head_tail.len()) {
         slot.copy_from_slice(head_tail);
     }
-    if extra > 0 {
-        let pos = min_bytes.saturating_sub(1);
-        if let Some(slot) = buf.get_mut(pos..pos.saturating_add(extra)) {
-            let src = tail.get(..extra).unwrap_or(&[]);
-            slot.copy_from_slice(src);
+    if extra == 0 {
+        if let Some(slot) = buf.get_mut(min_bytes.saturating_sub(1)) {
+            *slot = prefix;
         }
-        let bit_index = 8_u32.saturating_sub(u32::try_from(extra).unwrap_or(0));
-        let bit = 1_u8 << bit_index;
-        let head_pos = min_bytes.saturating_add(extra).saturating_sub(1);
-        if let Some(slot) = buf.get_mut(head_pos) {
-            *slot = prefix & bit.wrapping_sub(1);
-        }
-    } else if let Some(slot) = buf.get_mut(min_bytes.saturating_sub(1)) {
-        *slot = prefix;
+        return buf;
+    }
+    let pos = min_bytes.saturating_sub(1);
+    if let Some(slot) = buf.get_mut(pos..pos.saturating_add(extra)) {
+        let src = tail.get(..extra).unwrap_or(&[]);
+        slot.copy_from_slice(src);
+    }
+    let bit_index = 8_u32.saturating_sub(u32::try_from(extra).unwrap_or(0));
+    let bit = 1_u8 << bit_index;
+    let head_pos = min_bytes.saturating_add(extra).saturating_sub(1);
+    if let Some(slot) = buf.get_mut(head_pos) {
+        *slot = prefix & bit.wrapping_sub(1);
     }
     buf
 }
@@ -1761,20 +1763,18 @@ fn pick_mode(metadata: &Metadata, is_directory: bool, preserve: PreserveFlags) -
 /// `0` otherwise.
 fn pick_uid(metadata: &Metadata, preserve: PreserveFlags) -> u32 {
     if preserve.owner {
-        real_uid(metadata)
-    } else {
-        0
+        return real_uid(metadata);
     }
+    0
 }
 
 /// Pick the wire gid — real on-disk gid when `preserve.group` is set,
 /// `0` otherwise.
 fn pick_gid(metadata: &Metadata, preserve: PreserveFlags) -> u32 {
     if preserve.group {
-        real_gid(metadata)
-    } else {
-        0
+        return real_gid(metadata);
     }
+    0
 }
 
 /// Pull the real on-disk mode bits off [`Metadata`]. UNIX-only — on
@@ -1830,10 +1830,9 @@ fn metadata_mtime(metadata: &Metadata) -> i64 {
 /// symlinks get `0o777` per POSIX convention.
 const fn walk_mode_default(is_directory: bool) -> u32 {
     if is_directory {
-        S_IFDIR | 0o755
-    } else {
-        S_IFREG | 0o644
+        return S_IFDIR | 0o755;
     }
+    S_IFREG | 0o644
 }
 
 /// Sort entries lexicographically by their wire-relative path. Mirrors

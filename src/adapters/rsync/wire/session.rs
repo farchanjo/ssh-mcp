@@ -300,14 +300,15 @@ fn log_handshake_complete(sess: &WireSession) {
 /// `io.c::read_varint` for the high-bit-set branch only.
 const fn compat_extra_bytes(prefix: u8) -> usize {
     if prefix & 0xc0 == 0x80 {
-        1
-    } else if prefix & 0xe0 == 0xc0 {
-        2
-    } else if prefix & 0xf0 == 0xe0 {
-        3
-    } else {
-        4
+        return 1;
     }
+    if prefix & 0xe0 == 0xc0 {
+        return 2;
+    }
+    if prefix & 0xf0 == 0xe0 {
+        return 3;
+    }
+    4
 }
 
 #[cfg(test)]

@@ -924,10 +924,9 @@ fn entity_with_plan(
     );
     let offset = resume_plan.start_offset();
     if offset == 0 {
-        entity
-    } else {
-        entity.with_resumed_from(offset)
+        return entity;
     }
+    entity.with_resumed_from(offset)
 }
 
 impl RusshSftpAdapter {

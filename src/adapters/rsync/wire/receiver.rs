@@ -903,9 +903,9 @@ async fn drain_directory_into(
         };
         if meta.is_dir() && !meta.file_type().is_symlink() {
             stack.push(path);
-        } else {
-            files.push(path);
+            continue;
         }
+        files.push(path);
     }
     Ok(())
 }
@@ -1217,7 +1217,8 @@ async fn write_literal_sparse(out: &mut fs::File, buf: &[u8]) -> Result<(), Doma
         let zero_len = idx.saturating_sub(zero_start);
         if zero_len >= SPARSE_RUN_THRESHOLD {
             seek_past_zeros(out, zero_len).await?;
-        } else if zero_len > 0 {
+        }
+        if zero_len > 0 && zero_len < SPARSE_RUN_THRESHOLD {
             // Sub-threshold zero run — write verbatim.
             out.write_all(&buf[zero_start..idx]).await.map_err(|e| {
                 DomainError::RsyncProtocolError(format!("receiver: sparse write zero-run: {e}"))

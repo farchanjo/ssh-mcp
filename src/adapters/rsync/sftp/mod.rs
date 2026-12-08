@@ -1237,12 +1237,12 @@ where
 
 fn join_root(root: &str, rel: &str) -> String {
     if rel.is_empty() {
-        root.to_string()
-    } else if root.ends_with('/') {
-        format!("{root}{rel}")
-    } else {
-        format!("{root}/{rel}")
+        return root.to_string();
     }
+    if root.ends_with('/') {
+        return format!("{root}{rel}");
+    }
+    format!("{root}/{rel}")
 }
 
 /// Drain the bytes a [`Bytes`] hides behind the `Buf` trait. Kept here

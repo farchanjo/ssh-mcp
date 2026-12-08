@@ -759,10 +759,9 @@ fn build_short_flags(request: &RsyncStartRequest) -> String {
 /// server-sender (mirrors a stock `rsync src/ dst/` invocation).
 fn trailing_slash_path(remote_path: &str) -> String {
     if remote_path.ends_with('/') {
-        remote_path.to_string()
-    } else {
-        format!("{remote_path}/")
+        return remote_path.to_string();
     }
+    format!("{remote_path}/")
 }
 
 /// Drive the handshake at the [`ChannelMsg`] level.
@@ -924,14 +923,15 @@ async fn write_lver(channel: &russh::Channel<Msg>) -> Result<(), DomainError> {
 /// the cursor-backed handshake (see `session::compat_extra_bytes`).
 const fn compat_extra_bytes(prefix: u8) -> usize {
     if prefix & 0xc0 == 0x80 {
-        1
-    } else if prefix & 0xe0 == 0xc0 {
-        2
-    } else if prefix & 0xf0 == 0xe0 {
-        3
-    } else {
-        4
+        return 1;
     }
+    if prefix & 0xe0 == 0xc0 {
+        return 2;
+    }
+    if prefix & 0xf0 == 0xe0 {
+        return 3;
+    }
+    4
 }
 
 /// Emit a `tracing::warn!` for an `ExtendedData` (stderr) frame from

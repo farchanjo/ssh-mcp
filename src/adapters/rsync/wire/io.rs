@@ -470,14 +470,14 @@ fn dispatch_oob_frame(tag: MplexTag, body: &[u8]) -> Result<(), DomainError> {
     }
     if tag.is_advisory() {
         tracing::info!(target: "rsync.wire.io", ?tag, msg = %text, "advisory mplex frame");
-    } else {
-        tracing::warn!(
-            target: "rsync.wire.io",
-            ?tag,
-            msg = %text,
-            "non-data mplex frame (semantic)"
-        );
+        return Ok(());
     }
+    tracing::warn!(
+        target: "rsync.wire.io",
+        ?tag,
+        msg = %text,
+        "non-data mplex frame (semantic)"
+    );
     Ok(())
 }
 
