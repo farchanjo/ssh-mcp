@@ -605,7 +605,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn blank_lines_are_skipped() {
+    async fn blank_lines_skipped() {
         let mut r = reader("\n\n   \n{\"op\":\"shutdown\"}\n");
         assert!(matches!(
             r.next().await,
@@ -637,7 +637,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn subscribe_with_full_payload() {
+    async fn subscribe_full_payload() {
         let mut r = reader(
             "{\"op\":\"subscribe\",\"uri\":\"command://x/output\",\"lifetime\":\"auto-close\",\"grace_ms\":2000,\"lag_policy\":\"snapshot\",\"filter\":\"ERROR\",\"start_cursor\":42,\"id\":\"s1\"}\n",
         );

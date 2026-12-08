@@ -368,7 +368,7 @@ mod tests {
     }
 
     #[test]
-    fn parse_daemon_with_overrides() {
+    fn parse_daemon_overrides() {
         let cli = Cli::parse_argv(argv(&[
             "daemon",
             "--line-max",
@@ -440,7 +440,7 @@ mod tests {
     }
 
     #[test]
-    fn parse_shell_with_dimensions() {
+    fn parse_shell_dimensions() {
         let cli = Cli::parse_argv(argv(&[
             "shell", "--host", "h", "--user", "u", "--cols", "120", "--rows", "30",
         ]))

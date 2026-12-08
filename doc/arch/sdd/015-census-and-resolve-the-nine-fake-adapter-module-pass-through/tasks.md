@@ -52,12 +52,7 @@ Worked example and build rules: `doc/arch/sdd/014-deepen-the-nine-remaining-non-
   - **Check:** every command exits 0; full verify 0 failed and 0 unbound; no
     `#[allow]`/`#[expect]` added.
 
-- [x] **T005 Commit.**
-  - **Files:** all of T001 to T004.
-  - **Agent:** owner (main session).
-  - **Do:** `speckit validate`, `speckit commit check --message
-    "test(adapters): resolve fake pass-through forwards"`, commit.
-  - **Commit:** pending.
+- [x] **T005 Commit.** See `doc/arch/sdd/018-rename-the-long-or-underscore-heavy-test-names-in-the/tasks.md` for the commit task shape; message `test(adapters): resolve fake pass-through forwards`.
 
 ## Dependencies
 
@@ -66,3 +61,5 @@ Worked example and build rules: `doc/arch/sdd/014-deepen-the-nine-remaining-non-
 - T004 follows both; T005 follows T004.
 
 Program task rules and build rules: see `doc/arch/sdd/013-remove-the-eleven-module-pass-through-forwards-in-the-domain/tasks.md`.
+
+Worked example for the task format: `doc/arch/sdd/018-rename-the-long-or-underscore-heavy-test-names-in-the/tasks.md`.

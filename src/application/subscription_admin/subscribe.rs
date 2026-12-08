@@ -386,7 +386,7 @@ mod tests {
     }
 
     #[tokio::test(flavor = "multi_thread")]
-    async fn subscribe_command_uri_succeeds() {
+    async fn command_uri_succeeds() {
         let uc = SubscribeUseCase::new(lane_admin());
         let outcome = uc
             .execute(SubscribeRequest {
@@ -403,7 +403,7 @@ mod tests {
     }
 
     #[tokio::test(flavor = "multi_thread")]
-    async fn subscribe_transfer_uri_succeeds() {
+    async fn transfer_uri_succeeds() {
         let uc = SubscribeUseCase::new(lane_admin());
         let outcome = uc
             .execute(SubscribeRequest {
@@ -420,7 +420,7 @@ mod tests {
     }
 
     #[tokio::test(flavor = "multi_thread")]
-    async fn subscribe_session_uri_succeeds() {
+    async fn session_uri_succeeds() {
         let uc = SubscribeUseCase::new(lane_admin());
         let outcome = uc
             .execute(SubscribeRequest {
@@ -437,7 +437,7 @@ mod tests {
     }
 
     #[tokio::test(flavor = "multi_thread")]
-    async fn subscribe_forward_uri_succeeds() {
+    async fn forward_uri_succeeds() {
         let uc = SubscribeUseCase::new(lane_admin());
         let outcome = uc
             .execute(SubscribeRequest {

@@ -288,7 +288,7 @@ pub(crate) mod tests {
     }
 
     #[tokio::test(flavor = "multi_thread")]
-    async fn sub_stats_returns_snapshot() {
+    async fn sub_stats_snapshot() {
         let adapter = lane_admin_concrete();
         let lane: Arc<dyn LaneAdmin> = Arc::clone(&adapter) as Arc<dyn LaneAdmin>;
         let sub_id = adapter

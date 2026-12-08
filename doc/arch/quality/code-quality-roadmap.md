@@ -43,7 +43,7 @@ to accept that or to inline a contract.
 | `module.special-general-mix` | 0 | 0 | 0 | 0 |
 | `module.pass-through` | 13 | 13 | 0 | 9 |
 | `module.shallow` | 55 | 55 | 0 | 55 |
-| `name.hard-to-describe` | 887 | 11 | 877 | 186 |
+| `name.hard-to-describe` | 878 | 11 | 867 | 186 |
 | `calisthenics-code.one-type-per-file` | 110 | 110 | 0 | 110 |
 | `calisthenics-code.getter-setter` | 36 | 23 | 13 | 16 |
 | `calisthenics-code.nesting-depth` | 26 | 23 | 3 | 9 |
@@ -139,7 +139,7 @@ amendment of 2026-12-08.
 | ID | Rule | Scope | Wire | Port | Risk | Proof |
 | --- | --- | --- | --- | --- | --- | --- |
 | F-04 | `module.shallow` | 60 -> 55; 6 folds, 16 residuals, 39 group residuals | no | no | medium | closed; `special-general-mix` stays 0, `one-type-per-file` 110 -> 109 (two retired, one new at `notifier/rmcp_peer.rs:186`) for F-06 |
-| F-05 | `name.hard-to-describe` | production done (11 residuals); adapter tests 637 -> 602 (35 kept, 602 residuals); non-adapter tests in 019 | no | no | medium | mechanical test rule: same words/order, filler or module prefix only; total 1,279 -> 887 |
+| F-05 | `name.hard-to-describe` | closed: production 362 -> 11; tests 921 -> 867; 878 residuals total | no | no | medium | mechanical test rule; total 1,279 -> 878; residuals stay open by policy |
 
 ADR number 0020 was retired unused with 015; F-05 uses 0021.
 
