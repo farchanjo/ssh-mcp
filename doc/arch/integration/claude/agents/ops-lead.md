@@ -13,14 +13,7 @@ Keeps the build loop, the CI pipelines, the integration harness and the runbooks
 
 ## Scope
 
-- `.github/**`
-- `.config/**`, `.cargo/**`
-- `scripts/**`
-- `doc/arch/runbooks/**`
-- `docs/OPERATIONS.md`, `CI.md`, `Dockerfile`, `Makefile`
-- `.gitignore`, `.dockerignore`, `.env.example`, `.gitlab-ci.yml`
-- `clippy.toml`, `rust-toolchain.toml`, `pytest.ini`
-- `assets/**`, `com.farchanjo.ssh-mcp.plist`
+Build, CI, integration harness and operations surface: the GitHub and GitLab pipelines, cargo and nextest configuration, Dockerfile, Makefile, scripts, assets, runbooks and the operational docs. The authoritative glob list is the `ops-lead` row of `[[crew.agents]]` in `doc/arch/speckit.toml`; this section stays a summary and never restates it.
 
 ## Required skills
 
