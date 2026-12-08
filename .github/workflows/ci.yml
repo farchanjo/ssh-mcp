@@ -90,6 +90,22 @@ jobs:
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 
+      # The self-hosted runner reuses its workspace and checkout rewrites only
+      # changed files, so an unchanged file keeps the CRLF written before the
+      # root .gitattributes existed. The include_str! record tests compare
+      # bytes: rebuild the working tree from the index, then fail if the index
+      # drifted from HEAD.
+      - name: Re-materialize working tree (LF)
+        if: runner.os == 'Windows'
+        shell: bash
+        run: |
+          git rm -r -q --cached .
+          git reset -q --hard HEAD
+          if [ -n "$(git status --porcelain)" ]; then
+            git status --porcelain
+            exit 1
+          fi
+
       - name: Prefer rustup-managed toolchain (rust-toolchain.toml pins 1.99.1)
         shell: bash
         run: echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
