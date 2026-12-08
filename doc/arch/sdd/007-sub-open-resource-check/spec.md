@@ -242,7 +242,7 @@ repaired here.
   receiver to `_mux_outbound_rx`, and the `Snapshot` stays in the lane queue
   (`src/adapters/subscription/subscriber_lane.rs:860-887`). Recorded in
   `session.md` and `doc/arch/functional/functional.md:241-246`.
-- **Filter length cap (F4).** `resolve_filter_regex_max`
+- **Filter length cap (F4).** `filter_regex_max`
   (`src/adapters/config/internal/mod.rs:904-912`) has no production caller;
   `FilterPipeline::compile_regex` (`src/adapters/subscription/subscriber_lane.rs:56-59`)
   checks only syntax. Recorded in `session.md` and

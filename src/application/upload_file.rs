@@ -12,8 +12,8 @@
 //!    inbound adapter can render the canonical
 //!    `SSH_UPLOAD: ERROR / REASON: [SESSION_NOT_FOUND]` block.
 //! 2. Guard the per-session transfer cap via
-//!    [`TransferRepository::count_running_by_session`] +
-//!    [`ConfigPort::max_transfers_per_session`]. A breach short-circuits with
+//!    [`TransferRepository::count_running`] +
+//!    [`ConfigPort::transfer_limit`]. A breach short-circuits with
 //!    [`DomainError::MaxTransfersExceeded`]. Only running rows count —
 //!    terminal rows stay for progress readers but release the slot.
 //! 3. Mint a fresh [`TransferId`] via [`IdGeneratorPort::new_transfer_id`].
@@ -197,12 +197,12 @@ where
         // `persist_or_rollback`. The local-path guard tags directory /
         // missing-file mistakes with the v4.5 wire codes.
         self.guard_transfer_cap(&req.session_id).await?;
-        Self::guard_local_path_is_file(&req.local_path).await?;
+        Self::guard_local_file(&req.local_path).await?;
 
         let transfer_id = self.ids.new_transfer_id();
         let entity = self.invoke_upload_adapter(&transfer_id, &req).await?;
 
-        // Snapshot before the move into `insert_if_under_cap`.
+        // Snapshot before the move into `insert_under_cap`.
         let resolved_local = entity.local_path.clone();
         let resolved_remote = entity.remote_path.clone();
         let total_bytes = entity.total_bytes;
@@ -289,8 +289,8 @@ where
     /// Only running rows count. Completed / failed / cancelled rows stay
     /// in the repository for progress readers, but no longer hold a slot.
     async fn guard_transfer_cap(&self, session_id: &SessionId) -> Result<(), DomainError> {
-        let limit = self.config.max_transfers_per_session();
-        let running = self.transfers.count_running_by_session(session_id).await?;
+        let limit = self.config.transfer_limit();
+        let running = self.transfers.count_running(session_id).await?;
         if running >= limit {
             return Err(DomainError::MaxTransfersExceeded { limit });
         }
@@ -313,7 +313,7 @@ where
     /// Tilde and home expansion remain the adapter's responsibility — we
     /// stat the literal path the caller provided so directory-vs-file
     /// mistakes surface before any SFTP RTT is paid.
-    async fn guard_local_path_is_file(local_path: &str) -> Result<(), DomainError> {
+    async fn guard_local_file(local_path: &str) -> Result<(), DomainError> {
         match fs::metadata(local_path).await {
             Ok(meta) if meta.is_file() => Ok(()),
             Ok(_) => Err(DomainError::Sftp(format!(
@@ -328,7 +328,7 @@ where
     /// Persist the freshly minted entity and roll the SFTP-side task back
     /// on insert failure so the adapter does not orphan a streaming task.
     ///
-    /// Uses [`TransferRepository::insert_if_under_cap`] so the per-session
+    /// Uses [`TransferRepository::insert_under_cap`] so the per-session
     /// cap check happens **inside** the same shard guard as the insert.
     /// The earlier `count_by_session` + `insert` pair was a TOCTOU window:
     /// 50 concurrent uploads on the same session could observe `count <
@@ -338,8 +338,8 @@ where
         transfer_id: &TransferId,
         entity: TransferEntity,
     ) -> Result<(), DomainError> {
-        let cap = self.config.max_transfers_per_session();
-        if let Err(err) = self.transfers.insert_if_under_cap(entity, cap).await {
+        let cap = self.config.transfer_limit();
+        if let Err(err) = self.transfers.insert_under_cap(entity, cap).await {
             // Storage errors during rollback are swallowed: the insert
             // error is the actionable signal.
             let _ = self.sftp.cancel(transfer_id).await;
@@ -419,7 +419,7 @@ mod tests {
             0
         }
 
-        fn advance_peer_byte_cursor(
+        fn advance_peer_cursor(
             &self,
             _peer_id: &crate::domain::ids::PeerId,
             _uri: &str,
@@ -428,7 +428,7 @@ mod tests {
             target
         }
 
-        fn gc_closed_peers(&self) -> usize {
+        fn sweep_peers(&self) -> usize {
             0
         }
     }
@@ -635,7 +635,7 @@ mod tests {
 
     #[tokio::test(flavor = "multi_thread")]
     async fn max_transfers_exceeded_short_circuits_with_explicit_error() {
-        let cfg = MapConfig::default_v3().with_max_transfers_per_session(2);
+        let cfg = MapConfig::default_v3().with_transfer_limit(2);
         let wired = build_wired_with(cfg);
         let seeded = seed_session(&wired.sessions, "sess-cap", None);
         let _ = seed_transfer(
@@ -671,7 +671,7 @@ mod tests {
         // Ten completed uploads on a long-lived session used to block the
         // 11th with `MaxTransfersExceeded` even though nothing was
         // running. Terminal rows must stay persisted but release the slot.
-        let cfg = MapConfig::default_v3().with_max_transfers_per_session(2);
+        let cfg = MapConfig::default_v3().with_transfer_limit(2);
         let wired = build_wired_with(cfg);
         let seeded = seed_session(&wired.sessions, "sess-cap-done", None);
         for (id, direction) in [
@@ -696,7 +696,7 @@ mod tests {
         assert_eq!(
             wired
                 .transfers
-                .count_running_by_session(&seeded.id)
+                .count_running(&seeded.id)
                 .await
                 .expect("count running"),
             1
@@ -864,7 +864,7 @@ mod tests {
 
     #[tokio::test(flavor = "multi_thread")]
     async fn second_upload_in_same_session_increments_counter_under_cap() {
-        let cfg = MapConfig::default_v3().with_max_transfers_per_session(5);
+        let cfg = MapConfig::default_v3().with_transfer_limit(5);
         let wired = build_wired_with(cfg);
         let seeded = seed_session(&wired.sessions, "sess-multi", None);
         wired.sftp.queue_upload_ok(64);

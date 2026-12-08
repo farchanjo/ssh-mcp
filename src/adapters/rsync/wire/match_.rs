@@ -27,7 +27,7 @@
 //!                     < 30, plain MD5 at proto >= 30)
 //! ```
 //!
-//! See also: [`super::tokens::emit_whole_file_tokens`] for the
+//! See also: [`super::tokens::emit_whole_tokens`] for the
 //! `block_count == 0` fast path that ships every byte as a literal.
 //!
 //! # Lock-free contract
@@ -200,7 +200,7 @@ const fn bucket_for(rolling: u32) -> usize {
 ///
 /// - [`DomainError::RsyncProtocolError`] when the underlying writer
 ///   fails or the blockset's `block_count > 0` but `block_len == 0`.
-pub async fn emit_block_match_tokens<W>(
+pub async fn emit_match_tokens<W>(
     writer: &mut MplexWriter<W>,
     sess: &mut WireSession,
     blockset: &BlockSet,
@@ -218,7 +218,7 @@ where
     // (lines 252..256) collapsed for the case `mapsz < blksz` where
     // the slide loop's `end` would be <= 0 anyway.
     if bytes.len() < usize::try_from(blockset.block_len).unwrap_or(usize::MAX) {
-        return emit_single_literal_tail(writer, sess, bytes, seed, negotiated).await;
+        return emit_literal_tail(writer, sess, bytes, seed, negotiated).await;
     }
 
     table.reset_for(blockset);
@@ -260,9 +260,9 @@ fn validate_blockset(blockset: &BlockSet) -> Result<(), DomainError> {
 }
 
 /// Write the entire file as one literal then EOF + digest. Used by
-/// [`emit_block_match_tokens`] when the source file is smaller than
+/// [`emit_match_tokens`] when the source file is smaller than
 /// `block_len` (no rolling window can fit so the matcher cannot run).
-async fn emit_single_literal_tail<W>(
+async fn emit_literal_tail<W>(
     writer: &mut MplexWriter<W>,
     sess: &mut WireSession,
     bytes: &[u8],
@@ -391,7 +391,7 @@ where
         // No match: slide the window by one byte. We need the
         // outgoing byte (at offs) and the incoming byte (at offs +
         // block_len) when available.
-        slide_window_one_byte(bytes, state);
+        slide_one_byte(bytes, state);
         steps_since_yield = steps_since_yield.saturating_add(1);
         if steps_since_yield >= MATCH_LOOP_YIELD_INTERVAL {
             steps_since_yield = 0;
@@ -494,7 +494,7 @@ fn consume_matched_window(
 
 /// Slide the rolling-hash window forward by one byte. Mirrors the
 /// fall-through branch of `blk_find` (lines 224..234).
-fn slide_window_one_byte(bytes: &[u8], state: &mut MatchState) {
+fn slide_one_byte(bytes: &[u8], state: &mut MatchState) {
     let out_byte = bytes.get(state.offs).copied().unwrap_or(0);
     let in_idx = state.offs.saturating_add(state.block_len);
     let in_byte = bytes.get(in_idx).copied();
@@ -721,7 +721,7 @@ where
     reason = "test code uses unwrap/expect for brevity per project convention; longer table-driven tests document the wire shape verbatim"
 )]
 mod tests {
-    use super::{BlockHashtable, emit_block_match_tokens};
+    use super::{BlockHashtable, emit_match_tokens};
     use crate::adapters::rsync::wire::blocks::{BlockSet, BlockSig};
     use crate::adapters::rsync::wire::hash::{FileHasher, hash_fast, hash_slow_into};
     use crate::adapters::rsync::wire::io::{MplexReader, MplexWriter};
@@ -835,7 +835,7 @@ mod tests {
         // blockset was hashed under.
         sess_w.seed = seed;
         let mut table = BlockHashtable::empty();
-        let _expected_digest = emit_block_match_tokens(
+        let _expected_digest = emit_match_tokens(
             &mut writer,
             &mut sess_w,
             blockset,
@@ -969,7 +969,7 @@ mod tests {
     #[tokio::test]
     async fn file_smaller_than_block_len_emits_single_literal() {
         // Local is shorter than block_len → matcher routes to
-        // emit_single_literal_tail.
+        // emit_literal_tail.
         let bytes = b"tiny";
         let blockset = BlockSet {
             size: 1024,
@@ -1007,10 +1007,9 @@ mod tests {
         let mut writer = MplexWriter::new(lw);
         let mut sess = WireSession::new();
         let mut table = BlockHashtable::empty();
-        let err =
-            emit_block_match_tokens(&mut writer, &mut sess, &blockset, bytes, 0, 31, &mut table)
-                .await
-                .expect_err("must err");
+        let err = emit_match_tokens(&mut writer, &mut sess, &blockset, bytes, 0, 31, &mut table)
+            .await
+            .expect_err("must err");
         assert!(format!("{err}").contains("whole-file"));
     }
 

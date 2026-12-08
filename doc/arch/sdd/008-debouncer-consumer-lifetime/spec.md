@@ -181,7 +181,7 @@ implemented at `subscriber_lane.rs:736-738`; the `SubscriberLaneAsync`
 implementation is `:824-833`. Text search for `.close(` finds the three
 production callers: `src/application/subscription_admin.rs:286`,
 `src/application/disconnect_session.rs:186`, `src/application/disconnect_agent.rs:187`
-(the last two inside the duplicated `close_lanes_for_resource`). The close sink
+(the last two inside the duplicated `close_resource_lanes`). The close sink
 type and its install/fire sites are listed above.
 
 ### `CloseSink`
@@ -275,7 +275,7 @@ Each item is recorded; none is repaired here.
   lane side.
 - **The session health lane the disconnect cascades skip.** Recorded in
   `session.md`.
-- **The cost of `close_lanes_for_resource`.** Recorded in `session.md`; the
+- **The cost of `close_resource_lanes`.** Recorded in `session.md`; the
   patch test pins one full-list scan for one lane.
 - **The window between the guard and the lane open.** Recorded in `session.md`
   and in feature 007's Out of Scope.
@@ -481,7 +481,7 @@ extended, not duplicated. At least:
   `src/adapters/serial/state.rs:399-406`, `:573-629`);
 - the absence of any caller for `close_forward`
   (`src/adapters/ssh/russh_adapter.rs:890-897`, `:437-450`, `:695`);
-- the duplicated `close_lanes_for_resource` and its full-list scan
+- the duplicated `close_resource_lanes` and its full-list scan
   (`src/application/disconnect_session.rs:175-188`,
   `src/application/disconnect_agent.rs:176-189`,
   `src/adapters/subscription/subscriber_lane.rs:713-720`);
@@ -710,7 +710,7 @@ one debounce window (~1 s), delivering **one bare-URI notification** with
 `bytes_added` = the accumulated value (`:961-970`). The bytes themselves are
 not in the notification; the resource ring is the read path, and a forward tail
 is readable through `tail_snapshot` (`:742-746`) because
-`record_bytes_with_tail` appends it (`:729-738`). A stopped counter is therefore
+`record_tail_bytes` appends it (`:729-738`). A stopped counter is therefore
 not lost for the next wakeup; what is lost is any cadence while no task exists.
 
 ### Q-3 What the embedded daemon and each HTTP session observe
@@ -816,7 +816,7 @@ readers:
   and transfer (`read_resource.rs:595`, `:632`, `:673`) and rendered as
   `last_seq`.
 - `event_tails` (`:156`) is appended by `append_event_tail` (`:334-352`) from
-  `record_bytes_with_tail` for forward (`:729-738`) and read by
+  `record_tail_bytes` for forward (`:729-738`) and read by
   `tail_snapshot` (`:742-746`) from `read_resource.rs:716`.
 
 Removing either at the last consumer would restart a live resource's `last_seq`

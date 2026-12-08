@@ -41,7 +41,7 @@ use rmcp::model::{CustomNotification, ResourceUpdatedNotificationParam, ServerNo
 use serde_json::json;
 use uuid::Uuid;
 
-use crate::adapters::config::internal::resolve_inline_push_max_bytes_per_notify;
+use crate::adapters::config::internal::inline_notify_cap;
 use crate::adapters::notifier::rmcp_peer_handle;
 use crate::domain::error::DomainError;
 use crate::domain::ids::PeerId;
@@ -117,8 +117,8 @@ impl PeerTable {
     /// (`spawn_peer_gc`) since rmcp 3.11 does not raise a callback on
     /// peer disconnect.
     #[must_use]
-    pub fn gc_closed_peers(&self) -> usize {
-        self.gc_closed_peers_with(|_id| {})
+    pub fn sweep_peers(&self) -> usize {
+        self.sweep_peers_with(|_id| {})
     }
 
     /// Walk the reverse map and drop every entry whose underlying rmcp
@@ -126,7 +126,7 @@ impl PeerTable {
     /// (used by ADR 0012 Phase 3 to plug
     /// [`crate::adapters::capability::registry::CapabilityRegistry::forget_peer`]
     /// into the GC pump). Returns the number of peers dropped.
-    pub fn gc_closed_peers_with<F>(&self, mut on_drop: F) -> usize
+    pub fn sweep_peers_with<F>(&self, mut on_drop: F) -> usize
     where
         F: FnMut(&PeerId),
     {
@@ -232,7 +232,7 @@ impl NotifierPort for RmcpNotifier {
         // so each fragment is under the cap; this branch fires only
         // when a direct port caller (test harness, future SDK consumer)
         // bypasses the splitter and hands a too-large payload.
-        let cap_bytes = resolve_inline_push_max_bytes_per_notify();
+        let cap_bytes = inline_notify_cap();
         if payload.bytes.len() > cap_bytes {
             return Err(DomainError::InlinePushOversize {
                 payload_bytes: payload.bytes.len(),
@@ -287,7 +287,7 @@ mod tests {
 
     use super::{PeerKey, PeerTable, RmcpNotifier, inline_payload_params, new_peer_table};
     use crate::adapters::config::internal::{
-        INLINE_PUSH_MAX_BYTES_PER_NOTIFY_ENV_VAR, resolve_inline_push_max_bytes_per_notify,
+        INLINE_PUSH_MAX_BYTES_PER_NOTIFY_ENV_VAR, inline_notify_cap,
     };
     use crate::domain::error::DomainError;
     use crate::domain::ids::PeerId;
@@ -435,7 +435,7 @@ mod tests {
         unsafe {
             std::env::remove_var(INLINE_PUSH_MAX_BYTES_PER_NOTIFY_ENV_VAR);
         }
-        let cap = resolve_inline_push_max_bytes_per_notify();
+        let cap = inline_notify_cap();
         let payload_size = cap + 1024;
 
         let table = new_peer_table();

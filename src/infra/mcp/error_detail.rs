@@ -286,7 +286,7 @@ const fn detail_for_inline_push(code: &str) -> Option<&'static str> {
 /// Returns the static cure when `dynamic` is `None`/empty, the
 /// dynamic detail when no static cure exists, or `"<static>; <dynamic>"`
 /// when both are present. Mirrors the closest-match suggestion merge
-/// in [`crate::infra::mcp::tool_router::render_tool_error_with_suggestions`].
+/// in [`crate::infra::mcp::tool_router::render_error_suggestions`].
 #[must_use]
 pub fn with_detail(code: &str, dynamic: Option<&str>) -> Option<String> {
     let dyn_detail = dynamic.filter(|s| !s.is_empty());

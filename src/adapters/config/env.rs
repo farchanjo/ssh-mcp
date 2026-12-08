@@ -14,16 +14,14 @@
 use std::time::Duration;
 
 #[cfg(feature = "port_forward")]
-use crate::adapters::config::internal::resolve_forward_broadcast_cap;
+use crate::adapters::config::internal::forward_broadcast_cap;
 use crate::adapters::config::internal::{
-    resolve_command_broadcast_cap, resolve_command_cleanup_ttl, resolve_command_max_buffer_size,
-    resolve_command_timeout, resolve_compression, resolve_connect_timeout,
-    resolve_inactivity_timeout, resolve_list_max_items_cap, resolve_list_max_items_default,
-    resolve_max_retries, resolve_notify_debounce_ms, resolve_notify_force_flush_ms,
-    resolve_notify_keepalive_s, resolve_output_default_bytes, resolve_output_max_bytes_cap,
-    resolve_peer_gc_interval_s, resolve_retry_delay, resolve_session_broadcast_cap,
-    resolve_shell_broadcast_cap, resolve_shell_inactivity_ttl, resolve_shell_max_buffer_size,
-    resolve_transfer_broadcast_cap, resolve_transfer_cleanup_ttl,
+    command_broadcast_cap, command_buffer_cap, command_cleanup_ttl, force_flush_ms,
+    inactivity_timeout, list_items_cap, list_items_default, notify_debounce_ms,
+    notify_keepalive_secs, output_bytes_cap, output_default_bytes, peer_gc_secs,
+    resolve_command_timeout, resolve_compression, resolve_connect_timeout, resolve_max_retries,
+    resolve_retry_delay, session_broadcast_cap, shell_broadcast_cap, shell_buffer_cap,
+    shell_inactivity_ttl, transfer_broadcast_cap, transfer_cleanup_ttl,
 };
 use crate::adapters::sftp::internal::transfer::MAX_TRANSFERS_PER_SESSION;
 use crate::adapters::ssh::internal::shell::MAX_SHELLS_PER_SESSION;
@@ -73,7 +71,7 @@ impl ConfigPort for EnvConfig {
     }
 
     fn inactivity_timeout(&self) -> Duration {
-        resolve_inactivity_timeout()
+        inactivity_timeout()
     }
 
     fn compression_enabled(&self) -> bool {
@@ -81,55 +79,55 @@ impl ConfigPort for EnvConfig {
     }
 
     fn command_cleanup_ttl(&self) -> Duration {
-        resolve_command_cleanup_ttl()
+        command_cleanup_ttl()
     }
 
     fn transfer_cleanup_ttl(&self) -> Duration {
-        resolve_transfer_cleanup_ttl()
+        transfer_cleanup_ttl()
     }
 
     fn shell_inactivity_ttl(&self) -> Duration {
-        resolve_shell_inactivity_ttl(None)
+        shell_inactivity_ttl(None)
     }
 
-    fn shell_max_buffer_size(&self) -> u64 {
-        resolve_shell_max_buffer_size(None)
+    fn shell_buffer_cap(&self) -> u64 {
+        shell_buffer_cap(None)
     }
 
-    fn command_max_buffer_size(&self) -> u64 {
-        resolve_command_max_buffer_size()
+    fn command_buffer_cap(&self) -> u64 {
+        command_buffer_cap()
     }
 
     fn output_default_bytes(&self) -> usize {
-        resolve_output_default_bytes()
+        output_default_bytes()
     }
 
-    fn output_max_bytes_cap(&self) -> usize {
-        resolve_output_max_bytes_cap()
+    fn output_bytes_cap(&self) -> usize {
+        output_bytes_cap()
     }
 
-    fn list_max_items_default(&self) -> usize {
-        resolve_list_max_items_default()
+    fn list_items_default(&self) -> usize {
+        list_items_default()
     }
 
-    fn list_max_items_cap(&self) -> usize {
-        resolve_list_max_items_cap()
+    fn list_items_cap(&self) -> usize {
+        list_items_cap()
     }
 
     fn command_broadcast_cap(&self) -> usize {
-        resolve_command_broadcast_cap()
+        command_broadcast_cap()
     }
 
     fn shell_broadcast_cap(&self) -> usize {
-        resolve_shell_broadcast_cap()
+        shell_broadcast_cap()
     }
 
     fn transfer_broadcast_cap(&self) -> usize {
-        resolve_transfer_broadcast_cap()
+        transfer_broadcast_cap()
     }
 
     fn session_broadcast_cap(&self) -> usize {
-        resolve_session_broadcast_cap()
+        session_broadcast_cap()
     }
 
     fn forward_broadcast_cap(&self) -> usize {
@@ -141,7 +139,7 @@ impl ConfigPort for EnvConfig {
         // default.
         #[cfg(feature = "port_forward")]
         {
-            resolve_forward_broadcast_cap()
+            forward_broadcast_cap()
         }
         #[cfg(not(feature = "port_forward"))]
         {
@@ -150,34 +148,34 @@ impl ConfigPort for EnvConfig {
     }
 
     fn notify_debounce(&self) -> Duration {
-        Duration::from_millis(resolve_notify_debounce_ms())
+        Duration::from_millis(notify_debounce_ms())
     }
 
     fn notify_force_flush(&self) -> Duration {
-        Duration::from_millis(resolve_notify_force_flush_ms())
+        Duration::from_millis(force_flush_ms())
     }
 
     fn notify_keepalive(&self) -> Duration {
-        Duration::from_secs(resolve_notify_keepalive_s())
+        Duration::from_secs(notify_keepalive_secs())
     }
 
     fn peer_gc_interval(&self) -> Duration {
-        Duration::from_secs(resolve_peer_gc_interval_s())
+        Duration::from_secs(peer_gc_secs())
     }
 
-    fn max_commands_per_session(&self) -> usize {
+    fn command_limit(&self) -> usize {
         MAX_COMMANDS_PER_SESSION_FALLBACK
     }
 
-    fn max_shells_per_session(&self) -> usize {
+    fn shell_limit(&self) -> usize {
         MAX_SHELLS_PER_SESSION
     }
 
-    fn max_transfers_per_session(&self) -> usize {
+    fn transfer_limit(&self) -> usize {
         MAX_TRANSFERS_PER_SESSION
     }
 
-    fn max_rsync_per_session(&self) -> usize {
+    fn rsync_limit(&self) -> usize {
         MAX_RSYNC_PER_SESSION_FALLBACK
     }
 }
@@ -218,12 +216,12 @@ mod tests {
         assert_eq!(cfg.command_cleanup_ttl(), Duration::from_secs(60));
         assert_eq!(cfg.transfer_cleanup_ttl(), Duration::from_secs(300));
         assert_eq!(cfg.shell_inactivity_ttl(), Duration::from_secs(600));
-        assert_eq!(cfg.shell_max_buffer_size(), 10 * 1024 * 1024);
-        assert_eq!(cfg.command_max_buffer_size(), 10 * 1024 * 1024);
+        assert_eq!(cfg.shell_buffer_cap(), 10 * 1024 * 1024);
+        assert_eq!(cfg.command_buffer_cap(), 10 * 1024 * 1024);
         assert_eq!(cfg.output_default_bytes(), 16_384);
-        assert_eq!(cfg.output_max_bytes_cap(), 1_048_576);
-        assert_eq!(cfg.list_max_items_default(), 500);
-        assert_eq!(cfg.list_max_items_cap(), 10_000);
+        assert_eq!(cfg.output_bytes_cap(), 1_048_576);
+        assert_eq!(cfg.list_items_default(), 500);
+        assert_eq!(cfg.list_items_cap(), 10_000);
         assert_eq!(cfg.command_broadcast_cap(), 1024);
         assert_eq!(cfg.shell_broadcast_cap(), 1024);
         assert_eq!(cfg.transfer_broadcast_cap(), 256);
@@ -239,9 +237,9 @@ mod tests {
         );
         assert_eq!(cfg.notify_keepalive(), Duration::from_secs(30));
         assert_eq!(cfg.peer_gc_interval(), Duration::from_secs(30));
-        assert_eq!(cfg.max_commands_per_session(), 100);
-        assert_eq!(cfg.max_shells_per_session(), 10);
-        assert_eq!(cfg.max_transfers_per_session(), 10);
+        assert_eq!(cfg.command_limit(), 100);
+        assert_eq!(cfg.shell_limit(), 10);
+        assert_eq!(cfg.transfer_limit(), 10);
     }
 
     #[test]

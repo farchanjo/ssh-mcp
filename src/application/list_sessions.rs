@@ -26,8 +26,8 @@
 //! 6. The total count is captured **before** truncation so callers can render
 //!    a "showing N of M" hint; the result is then truncated to
 //!    `req.max_items.unwrap_or(default).clamp(1, cap)`, where the default and
-//!    cap come from [`ConfigPort::list_max_items_default`] and
-//!    [`ConfigPort::list_max_items_cap`].
+//!    cap come from [`ConfigPort::list_items_default`] and
+//!    [`ConfigPort::list_items_cap`].
 //!
 //! # Concurrency contract
 //!
@@ -54,8 +54,8 @@ pub struct ListSessionsRequest {
     /// single agent.
     pub filter_agent_id: Option<AgentId>,
     /// Optional caller-supplied truncation cap. `None` defers to
-    /// [`ConfigPort::list_max_items_default`]; values are clamped to
-    /// `1..=ConfigPort::list_max_items_cap`.
+    /// [`ConfigPort::list_items_default`]; values are clamped to
+    /// `1..=ConfigPort::list_items_cap`.
     pub max_items: Option<usize>,
 }
 
@@ -216,8 +216,8 @@ where
     /// falls back to the configured default; supplied values are clamped to
     /// `1..=cap`.
     fn resolve_max_items(&self, requested: Option<usize>) -> usize {
-        let default = self.config.list_max_items_default();
-        let cap = self.config.list_max_items_cap();
+        let default = self.config.list_items_default();
+        let cap = self.config.list_items_cap();
         requested.unwrap_or(default).clamp(1, cap)
     }
 }
@@ -549,8 +549,8 @@ mod tests {
         // Pin a tiny cap (3) so we can verify the clamp without seeding 10k
         // sessions.
         let custom = MapConfig::default_v3()
-            .with_list_max_items_default(2)
-            .with_list_max_items_cap(3);
+            .with_list_default(2)
+            .with_list_cap(3);
         let (uc, ssh) = build_use_case_with_config(custom);
         // Borrow the repo through the use case's internal handle by seeding
         // via a fresh DashMap repo built into a second use case sharing the
@@ -564,8 +564,8 @@ mod tests {
         let clock = Arc::new(FakeClock::new(1_777_982_400_000_u64));
         let config = Arc::new(
             MapConfig::default_v3()
-                .with_list_max_items_default(2)
-                .with_list_max_items_cap(3),
+                .with_list_default(2)
+                .with_list_cap(3),
         );
         let uc = ListSessionsUseCase::new(
             Arc::clone(&ssh2),
@@ -595,8 +595,8 @@ mod tests {
     #[tokio::test(flavor = "multi_thread")]
     async fn missing_max_items_uses_config_default() {
         let custom = MapConfig::default_v3()
-            .with_list_max_items_default(2)
-            .with_list_max_items_cap(50);
+            .with_list_default(2)
+            .with_list_cap(50);
         let (uc, ssh) = build_use_case_with_config(custom);
         // Same overhead as scenario 9: rebuild end-to-end so we own the repo.
         let _ = (uc, ssh);
@@ -605,8 +605,8 @@ mod tests {
         let clock = Arc::new(FakeClock::new(1_777_982_400_000_u64));
         let config = Arc::new(
             MapConfig::default_v3()
-                .with_list_max_items_default(2)
-                .with_list_max_items_cap(50),
+                .with_list_default(2)
+                .with_list_cap(50),
         );
         let uc = ListSessionsUseCase::new(
             Arc::clone(&ssh2),

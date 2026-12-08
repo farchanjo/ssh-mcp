@@ -135,17 +135,13 @@ pub async fn probe<F>(fs: &F, session: &SessionId) -> ProbeOutcome
 where
     F: RsyncSftpFsPort,
 {
-    probe_with_scratch_root(fs, session, "/tmp").await
+    probe_scratch_root(fs, session, "/tmp").await
 }
 
 /// Variant of [`probe`] that lets the caller override the scratch
 /// directory. Mostly useful for tests against the
 /// [`crate::adapters::rsync::sftp::fake::FakeRsyncSftpFs`].
-pub async fn probe_with_scratch_root<F>(
-    fs: &F,
-    session: &SessionId,
-    scratch_root: &str,
-) -> ProbeOutcome
+pub async fn probe_scratch_root<F>(fs: &F, session: &SessionId, scratch_root: &str) -> ProbeOutcome
 where
     F: RsyncSftpFsPort,
 {
@@ -208,7 +204,7 @@ where
 
 #[cfg(test)]
 mod tests {
-    use super::{ProbeOutcome, SftpFeatures, probe_with_scratch_root};
+    use super::{ProbeOutcome, SftpFeatures, probe_scratch_root};
     use crate::adapters::rsync::sftp::fake::FakeRsyncSftpFs;
     use crate::domain::ids::SessionId;
 
@@ -245,7 +241,7 @@ mod tests {
         // Pre-create the scratch root parent so mkdir against
         // /tmp/.ssh-mcp-probe-<id>-<nonce> succeeds.
         fs.put_dir("/tmp", 0o755);
-        let outcome = probe_with_scratch_root(&fs, &s(), "/tmp").await;
+        let outcome = probe_scratch_root(&fs, &s(), "/tmp").await;
         let features = ran_features(outcome);
         assert!(features.setstat_supported);
         assert!(features.symlink_supported);
@@ -261,7 +257,7 @@ mod tests {
         let fs = FakeRsyncSftpFs::new();
         fs.put_dir("/tmp", 0o755);
         fs.fail_mkdir();
-        let outcome = probe_with_scratch_root(&fs, &s(), "/tmp").await;
+        let outcome = probe_scratch_root(&fs, &s(), "/tmp").await;
         assert_eq!(outcome, ProbeOutcome::InfraFailure);
         // `.features()` still degrades to the pessimistic default for
         // the caller that needs an answer for *this* call.
@@ -285,8 +281,8 @@ mod tests {
         fs.put_dir("/tmp", 0o755);
         let session = s();
         let (first, second) = tokio::join!(
-            probe_with_scratch_root(&fs, &session, "/tmp"),
-            probe_with_scratch_root(&fs, &session, "/tmp"),
+            probe_scratch_root(&fs, &session, "/tmp"),
+            probe_scratch_root(&fs, &session, "/tmp"),
         );
         assert!(matches!(first, ProbeOutcome::Ran(_)));
         assert!(matches!(second, ProbeOutcome::Ran(_)));
@@ -297,7 +293,7 @@ mod tests {
         let fs = FakeRsyncSftpFs::new();
         fs.put_dir("/tmp", 0o755);
         fs.fail_setstat();
-        let outcome = probe_with_scratch_root(&fs, &s(), "/tmp").await;
+        let outcome = probe_scratch_root(&fs, &s(), "/tmp").await;
         let features = ran_features(outcome);
         assert!(!features.setstat_supported);
         assert!(features.symlink_supported);
@@ -308,7 +304,7 @@ mod tests {
         let fs = FakeRsyncSftpFs::new();
         fs.put_dir("/tmp", 0o755);
         fs.fail_symlink();
-        let outcome = probe_with_scratch_root(&fs, &s(), "/tmp").await;
+        let outcome = probe_scratch_root(&fs, &s(), "/tmp").await;
         let features = ran_features(outcome);
         assert!(features.setstat_supported);
         assert!(!features.symlink_supported);

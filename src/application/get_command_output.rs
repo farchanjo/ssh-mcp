@@ -145,7 +145,7 @@ where
         &self,
         req: GetCommandOutputRequest,
     ) -> Result<GetCommandOutputResult, DomainError> {
-        let entity = self.fetch_or_not_found(&req.command_id).await?;
+        let entity = self.fetch_required(&req.command_id).await?;
 
         let timed_out = if req.wait && entity.status == CommandStatus::Running {
             let budget = req.wait_timeout.unwrap_or(Duration::from_secs(30));
@@ -154,7 +154,7 @@ where
             false
         };
 
-        let final_entity = self.fetch_or_not_found(&req.command_id).await?;
+        let final_entity = self.fetch_required(&req.command_id).await?;
         let (stdout, stderr, last_seq) = self
             .resolve_output(&req.command_id, &final_entity.status, req.max_output_bytes)
             .await?;
@@ -205,10 +205,7 @@ where
     /// [`DomainError::CommandNotFound`]. Used both at the entry point and
     /// after the wait loop so the returned status always reflects the most
     /// recent repository state.
-    async fn fetch_or_not_found(
-        &self,
-        command_id: &CommandId,
-    ) -> Result<CommandEntity, DomainError> {
+    async fn fetch_required(&self, command_id: &CommandId) -> Result<CommandEntity, DomainError> {
         self.commands
             .get(command_id)
             .await?
@@ -227,7 +224,7 @@ where
     ) -> Result<bool, DomainError> {
         let deadline = Instant::now() + budget;
         loop {
-            let entity = self.fetch_or_not_found(command_id).await?;
+            let entity = self.fetch_required(command_id).await?;
             match entity.status {
                 CommandStatus::Completed | CommandStatus::Cancelled | CommandStatus::Failed => {
                     return Ok(false);

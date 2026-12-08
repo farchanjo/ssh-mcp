@@ -21,7 +21,7 @@ entries and at the dispatch consumer, after composing the inline payload:
 
 - `notify_one_lane` (`src/adapters/subscription/lane_bridge.rs:280` today):
   compose, then return before either send;
-- `notify_one_lane_inline_only` (`:291` today): the same;
+- `notify_one_inline` (`:291` today): the same;
 - `prepare_inline_dispatch` (`:256` today): compose for every lane, then
   `continue` on a paused lane so no dispatch is enqueued;
 - `ship_one` (`:470` today): return on a paused lane so a dispatch already

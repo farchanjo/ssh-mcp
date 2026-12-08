@@ -54,8 +54,7 @@ use tracing::debug;
 
 use crate::adapters::capability::registry::CapabilityRegistry;
 use crate::adapters::config::internal::{
-    resolve_notify_debounce_ms, resolve_notify_flush_bytes, resolve_notify_flush_now_min_ms,
-    resolve_notify_force_flush_ms, resolve_notify_keepalive_s,
+    flush_now_ms, force_flush_ms, notify_debounce_ms, notify_flush_bytes, notify_keepalive_secs,
 };
 use crate::adapters::notifier::rmcp_peer::PeerTable;
 use crate::adapters::subscription::flush_state::FlushState;
@@ -101,7 +100,7 @@ impl ResourceKind {
 /// Map the legacy module's [`ResourceKind`] onto the hexagonal port
 /// [`PortResourceKind`]. The two enums keep the same variants; the
 /// conversion is exhaustive.
-const fn legacy_kind_to_port(kind: ResourceKind) -> PortResourceKind {
+const fn kind_to_port(kind: ResourceKind) -> PortResourceKind {
     match kind {
         ResourceKind::Shell => PortResourceKind::Shell,
         ResourceKind::Command => PortResourceKind::Command,
@@ -202,7 +201,7 @@ impl SubscriptionRegistry {
             wakers: array::from_fn(|_| DashMap::new()),
             flush_now: array::from_fn(|_| DashMap::new()),
             bytes_since_flush: array::from_fn(|_| DashMap::new()),
-            flush_bytes_threshold: resolve_notify_flush_bytes(),
+            flush_bytes_threshold: notify_flush_bytes(),
             byte_triggered_flushes: AtomicU64::new(0),
             forwarder: ArcSwap::from_pointee(None),
         }
@@ -247,7 +246,7 @@ impl SubscriptionRegistry {
         // peer fanout; the forwarder fires the hexagonal one).
         let fwd = self.forwarder.load_full();
         if let Some(forwarder) = fwd.as_ref() {
-            forwarder.forward_poke(legacy_kind_to_port(kind), id);
+            forwarder.forward_poke(kind_to_port(kind), id);
         }
     }
 
@@ -322,7 +321,7 @@ impl SubscriptionRegistry {
     /// entry points (`ssh-mcp` and `ssh-mcp-stdio`) as a periodic GC pass
     /// since rmcp 3.11 does not surface a peer-disconnect callback.
     #[must_use]
-    pub fn gc_closed_peers(&self) -> usize {
+    pub fn sweep_peers(&self) -> usize {
         // Snapshot a unique set of (peer_id, peer) pairs before mutating —
         // `drop_peer` re-acquires the same shards, so we must release the
         // outer guards first.
@@ -410,7 +409,7 @@ impl SubscriptionRegistry {
         }
         let fwd = self.forwarder.load_full();
         if let Some(forwarder) = fwd.as_ref() {
-            forwarder.forward_compensate_truncation(uri, bytes_dropped);
+            forwarder.forward_truncation(uri, bytes_dropped);
         }
     }
 
@@ -450,10 +449,10 @@ impl SubscriptionRegistry {
         self.wakers[kind.index()].insert(resource_id.to_string(), Arc::clone(&waker));
         self.flush_now[kind.index()].insert(resource_id.to_string(), Arc::clone(&flush_now));
         let uri = format_uri(kind, resource_id);
-        let debounce = Duration::from_millis(resolve_notify_debounce_ms());
-        let force_flush = Duration::from_millis(resolve_notify_force_flush_ms());
-        let keepalive = Duration::from_secs(resolve_notify_keepalive_s());
-        let cooldown = Duration::from_millis(resolve_notify_flush_now_min_ms());
+        let debounce = Duration::from_millis(notify_debounce_ms());
+        let force_flush = Duration::from_millis(force_flush_ms());
+        let keepalive = Duration::from_secs(notify_keepalive_secs());
+        let cooldown = Duration::from_millis(flush_now_ms());
         let channels = DebouncerChannels {
             waker,
             flush_now,
@@ -489,7 +488,7 @@ impl SubscriptionRegistry {
     pub fn end_resource(&self, kind: ResourceKind, id: &str) {
         let fwd = self.forwarder.load_full();
         if let Some(forwarder) = fwd.as_ref() {
-            forwarder.forward_resource_end(legacy_kind_to_port(kind), id);
+            forwarder.forward_resource_end(kind_to_port(kind), id);
         }
         let uri = format_uri(kind, id);
         let peers: Vec<String> = self.subscribers.get(&uri).map_or_else(Vec::new, |entry| {
@@ -516,12 +515,12 @@ impl SubscriptionRegistry {
     /// lanes of its closed peers. Returns the total number of peers
     /// dropped.
     fn gc_via_forwarder(&self) -> usize {
-        let dropped = self.gc_closed_peers();
+        let dropped = self.sweep_peers();
         let fwd = self.forwarder.load_full();
         let lanes = fwd
             .as_ref()
             .as_ref()
-            .map_or(0, |forwarder| forwarder.forward_gc_closed_lanes());
+            .map_or(0, |forwarder| forwarder.forward_lane_gc());
         dropped.saturating_add(lanes)
     }
 
@@ -536,9 +535,9 @@ impl SubscriptionRegistry {
         // wire even when the legacy peer set is empty.
         let fwd = self.forwarder.load_full();
         if let Some(forwarder) = fwd.as_ref() {
-            forwarder.forward_record_bytes(legacy_kind_to_port(kind), id, bytes_added);
+            forwarder.forward_record_bytes(kind_to_port(kind), id, bytes_added);
         }
-        self.maybe_flush_local_counter(kind, id, bytes_added);
+        self.maybe_flush_local(kind, id, bytes_added);
     }
 
     /// ADR 0012 phase 9 — byte-tail variant. Forwards the raw bytes
@@ -546,17 +545,17 @@ impl SubscriptionRegistry {
     /// `MemoryRegistry` can drive inline-push lanes, then runs the
     /// legacy local counter for `SSH_NOTIFY_FLUSH_BYTES` debouncing
     /// exactly as `record_bytes` does.
-    pub fn record_bytes_with_tail(&self, kind: ResourceKind, id: &str, bytes_added: &[u8]) {
+    pub fn record_tail_bytes(&self, kind: ResourceKind, id: &str, bytes_added: &[u8]) {
         let fwd = self.forwarder.load_full();
         if let Some(forwarder) = fwd.as_ref() {
-            forwarder.forward_record_bytes_with_tail(legacy_kind_to_port(kind), id, bytes_added);
+            forwarder.forward_tail_bytes(kind_to_port(kind), id, bytes_added);
         }
-        self.maybe_flush_local_counter(kind, id, bytes_added.len());
+        self.maybe_flush_local(kind, id, bytes_added.len());
     }
 
     /// Shared byte-counter pipeline used by both [`Self::record_bytes`]
-    /// and [`Self::record_bytes_with_tail`].
-    fn maybe_flush_local_counter(&self, kind: ResourceKind, id: &str, bytes_added: usize) {
+    /// and [`Self::record_tail_bytes`].
+    fn maybe_flush_local(&self, kind: ResourceKind, id: &str, bytes_added: usize) {
         if bytes_added == 0 {
             return;
         }
@@ -577,7 +576,7 @@ impl SubscriptionRegistry {
     /// Process-wide count of byte-threshold-triggered broadcasts.
     /// Surfaced via `sub_stats_all`.
     #[must_use]
-    pub fn byte_triggered_flushes_total(&self) -> u64 {
+    pub fn byte_flush_total(&self) -> u64 {
         self.byte_triggered_flushes.load(Ordering::Relaxed)
     }
 
@@ -688,7 +687,7 @@ async fn serve_flush_now(
     SUBSCRIPTION_REGISTRY
         .byte_triggered_flushes
         .fetch_add(1, Ordering::Relaxed);
-    broadcast_resource_updated(uri, bytes.saturating_add(extra)).await;
+    broadcast_updated(uri, bytes.saturating_add(extra)).await;
 }
 
 /// Serve a producer wakeup after the debounce sleep; a crossing inside the
@@ -717,7 +716,7 @@ async fn serve_waker(
             .byte_triggered_flushes
             .fetch_add(1, Ordering::Relaxed);
     }
-    broadcast_resource_updated(uri, bytes.saturating_add(extra)).await;
+    broadcast_updated(uri, bytes.saturating_add(extra)).await;
 }
 
 /// Serve the force-flush tick: silent on a clean resource.
@@ -729,7 +728,7 @@ async fn serve_force_flush(
     let Some(bytes) = channels.take() else {
         return;
     };
-    broadcast_resource_updated(uri, bytes).await;
+    broadcast_updated(uri, bytes).await;
     *last_broadcast = Some(Instant::now());
 }
 
@@ -740,7 +739,7 @@ async fn serve_keepalive(
     last_broadcast: &mut Option<Instant>,
 ) {
     let (_, bytes) = channels.state.take();
-    broadcast_resource_updated(uri, bytes).await;
+    broadcast_updated(uri, bytes).await;
     *last_broadcast = Some(Instant::now());
 }
 
@@ -793,7 +792,7 @@ async fn debouncer_task(
     }
 }
 
-async fn broadcast_resource_updated(uri: &str, bytes_added: usize) {
+async fn broadcast_updated(uri: &str, bytes_added: usize) {
     record_delivery(uri, bytes_added);
     let subs = SUBSCRIPTION_REGISTRY.snapshot_subscribers(uri);
     if subs.is_empty() {
@@ -848,7 +847,7 @@ pub fn spawn_peer_gc(
                     return;
                 }
                 _ = ticker.tick() => {
-                    run_peer_gc_tick(peer_table.as_deref(), capabilities.as_deref());
+                    peer_gc_tick(peer_table.as_deref(), capabilities.as_deref());
                 }
             }
         }
@@ -857,10 +856,10 @@ pub fn spawn_peer_gc(
 
 /// Single peer-GC tick. Extracted from [`spawn_peer_gc`] to keep the
 /// loop body under the crate-wide method-length budget.
-fn run_peer_gc_tick(peer_table: Option<&PeerTable>, capabilities: Option<&CapabilityRegistry>) {
+fn peer_gc_tick(peer_table: Option<&PeerTable>, capabilities: Option<&CapabilityRegistry>) {
     let dropped = SUBSCRIPTION_REGISTRY.gc_via_forwarder();
     let table_dropped = peer_table.map_or(0, |table| {
-        table.gc_closed_peers_with(|id| {
+        table.sweep_peers_with(|id| {
             if let Some(reg) = capabilities {
                 let _ = reg.forget_peer(id);
             }
@@ -1280,7 +1279,7 @@ mod tests {
             spawn(&reg, "legacy-keepalive-idle", (60_000, 60_000, 1, 0));
             wait_for_count(&uri, 1).await;
             tokio::time::sleep(Duration::from_millis(100)).await;
-            assert_eq!(reg.byte_triggered_flushes_total(), 0);
+            assert_eq!(reg.byte_flush_total(), 0);
         }
 
         #[tokio::test(flavor = "current_thread")]
@@ -1412,7 +1411,7 @@ mod tests {
 
             fn forward_record_bytes(&self, _kind: PortResourceKind, _id: &str, _bytes: usize) {}
 
-            fn forward_gc_closed_lanes(&self) -> usize {
+            fn forward_lane_gc(&self) -> usize {
                 self.gc_calls.fetch_add(1, Ordering::Relaxed);
                 0
             }
@@ -1595,7 +1594,7 @@ mod tests {
             legacy.install_forwarder(Arc::clone(&hex) as Arc<dyn ProducerForwarder>);
             let peer = PeerId::new("peer-hex-compensate".to_string());
             let uri = "shell://hex-compensate/output";
-            let _ = hex.advance_peer_byte_cursor(&peer, uri, 100);
+            let _ = hex.advance_peer_cursor(&peer, uri, 100);
 
             legacy.compensate_truncation(uri, 30);
 

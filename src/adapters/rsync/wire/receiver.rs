@@ -103,7 +103,7 @@ const ITEM_MISSING_DATA: u16 = 1 << 9;
 /// `--delete` post-walk flag plus the slice-10 `--partial` /
 /// `-S` (sparse) receiver-side knobs.
 ///
-/// Threaded through [`drive_receiver_with_opts`] so the receiver can
+/// Threaded through [`drive_receiver_opts`] so the receiver can
 /// stamp mode / mtime / link semantics on the destination tree without
 /// pulling [`crate::adapters::rsync::types::PreserveFlags`] (which lives
 /// in the value-object module and carries fields the receiver does not
@@ -223,7 +223,7 @@ where
     R: AsyncRead + Unpin + Send,
     W: AsyncWrite + Unpin + Send,
 {
-    drive_receiver_with_opts(
+    drive_receiver_opts(
         reader,
         writer,
         sess,
@@ -246,7 +246,7 @@ where
 /// Same shape as [`drive_receiver`]; additionally surfaces
 /// [`DomainError::RsyncProtocolError`] when the post-walk delete pass
 /// fails (e.g. permission denied during `unlink`).
-pub async fn drive_receiver_with_opts<R, W>(
+pub async fn drive_receiver_opts<R, W>(
     reader: &mut MplexReader<R>,
     writer: &mut MplexWriter<W>,
     sess: &mut WireSession,
@@ -259,7 +259,7 @@ where
     R: AsyncRead + Unpin + Send,
     W: AsyncWrite + Unpin + Send,
 {
-    let entries = receive_flist_and_prepare(reader, sess, dst_root, progress_tx).await?;
+    let entries = receive_prepare_flist(reader, sess, dst_root, progress_tx).await?;
     let mut stats = ZeroStats::new(&entries);
     let mut ndx_in = NdxState::new();
     let mut ndx_out = NdxState::new();
@@ -283,9 +283,9 @@ where
 
 /// Read the flist + post-flist IO-error sentinel, sort the entries into
 /// post-receive order, and pre-create every directory on the
-/// destination tree. Pulled out of [`drive_receiver_with_opts`] so the
+/// destination tree. Pulled out of [`drive_receiver_opts`] so the
 /// entry stays under the project's 30-line cognitive ceiling.
-async fn receive_flist_and_prepare<R>(
+async fn receive_prepare_flist<R>(
     reader: &mut MplexReader<R>,
     sess: &mut WireSession,
     dst_root: &Path,
@@ -299,8 +299,8 @@ where
     })?;
     let negotiated = sess.negotiated;
     let mut entries = recv_flist(reader, sess, FlistRecvOpts::default(), negotiated).await?;
-    sort_entries_for_request_index(&mut entries);
-    let _io_error = read_io_error_sentinel(reader, sess, negotiated).await?;
+    sort_request_entries(&mut entries);
+    let _io_error = read_io_sentinel(reader, sess, negotiated).await?;
     emit_session_started(progress_tx, &entries).await;
     pre_create_directories(dst_root, &entries).await?;
     Ok(entries)
@@ -322,7 +322,7 @@ async fn apply_post_phase(
         let removed = delete_extras(dst_root, entries).await?;
         stats.note_deleted(removed);
     }
-    apply_post_phase_attrs(dst_root, entries, apply, stats).await;
+    apply_post_attrs(dst_root, entries, apply, stats).await;
     Ok(())
 }
 
@@ -331,7 +331,7 @@ async fn apply_post_phase(
 /// the sender writes entries in directory-walk order and then both
 /// sides sort their local copies by full path before issuing
 /// per-file requests; the index used over the wire is the post-sort
-/// position. Without this, our `request_one_or_skip` loop addresses
+/// position. Without this, our `request_or_skip` loop addresses
 /// entries by their receive-order index, which doesn't match the
 /// sender's sorted index, and the two sides talk past each other.
 ///
@@ -344,17 +344,17 @@ async fn apply_post_phase(
 /// it has the directory's name shorter than the nested entry's
 /// extended path. Slice 9 will swap this for the full directory-aware
 /// comparator.
-fn sort_entries_for_request_index(entries: &mut [Flist]) {
-    // `sort_by_cached_key` computes `path_to_sort_bytes` once per
+fn sort_request_entries(entries: &mut [Flist]) {
+    // `sort_by_cached_key` computes `sort_path_bytes` once per
     // element instead of once per comparison — identical `Ord` on
     // `Vec<u8>` keys, so the resulting order is byte-for-byte
     // unchanged.
-    entries.sort_by_cached_key(|entry| path_to_sort_bytes(&entry.path));
+    entries.sort_by_cached_key(|entry| sort_path_bytes(&entry.path));
 }
 
 /// Convert a [`Path`] to bytes for the sort comparator. Mirrors the
 /// POSIX byte projection used by [`crate::adapters::rsync::wire::flist`].
-fn path_to_sort_bytes(path: &Path) -> Vec<u8> {
+fn sort_path_bytes(path: &Path) -> Vec<u8> {
     let s = path.to_string_lossy();
     s.bytes()
         .map(|b| if b == b'\\' { b'/' } else { b })
@@ -368,7 +368,7 @@ fn path_to_sort_bytes(path: &Path) -> Vec<u8> {
 /// end-of-list sentinel and skips the trailing int32 — same boundary as
 /// our send path. We only consume the int32 when running below
 /// protocol 30.
-async fn read_io_error_sentinel<R>(
+async fn read_io_sentinel<R>(
     reader: &mut MplexReader<R>,
     sess: &mut WireSession,
     negotiated: i32,
@@ -440,7 +440,7 @@ where
 {
     let negotiated = ctx.sess.negotiated;
     for (idx, entry) in entries.iter().enumerate() {
-        request_one_or_skip(ctx, idx, entry, stats).await?;
+        request_or_skip(ctx, idx, entry, stats).await?;
     }
     // End-of-phase marker — mirrors `uploader.c::rsync_uploader` line
     // 970 (`io_write_int(sess, fdout, -1)` once the loop finishes).
@@ -450,7 +450,7 @@ where
 
 /// Pump one iteration of the receiver loop: cancellation guard, skip
 /// non-regular entries, then request the file's payload.
-async fn request_one_or_skip<R, W>(
+async fn request_or_skip<R, W>(
     ctx: &mut ReceiverCtx<'_, R, W>,
     idx: usize,
     entry: &Flist,
@@ -496,7 +496,7 @@ where
         ITEM_TRANSFER | ITEM_MISSING_DATA,
     )
     .await?;
-    write_null_sum_blockset(ctx.writer, ctx.sess).await?;
+    write_null_sum(ctx.writer, ctx.sess).await?;
     // Sender echoes idx + iflags + blockset header back per
     // `sender.c::send_files` lines 411..413 + `blocks.c::blk_recv_ack`.
     let echoed_idx = read_ndx(ctx.reader, ctx.sess, ctx.ndx_in, negotiated).await?;
@@ -647,7 +647,7 @@ fn apply_mtime(path: &Path, mtime_secs: i64) {
 /// Stats: each materialised symlink bumps the per-session counters via
 /// the `note_file_completed` arm so the post-session render still sees
 /// a non-zero `files_done` for symlink-only transfers.
-async fn apply_post_phase_attrs(
+async fn apply_post_attrs(
     dst_root: &Path,
     entries: &[Flist],
     apply: ReceiverApplyOpts,
@@ -793,8 +793,8 @@ async fn delete_extras(dst_root: &Path, entries: &[Flist]) -> Result<u64, Domain
     let mut files: Vec<PathBuf> = Vec::new();
     let mut dirs: Vec<PathBuf> = Vec::new();
     collect_paths(dst_root, &mut files, &mut dirs).await?;
-    let removed_files = remove_files_outside_set(files, &keep).await;
-    let removed_dirs = remove_dirs_outside_set(dirs, &keep, dst_root).await;
+    let removed_files = remove_outside_files(files, &keep).await;
+    let removed_dirs = remove_outside_dirs(dirs, &keep, dst_root).await;
     Ok(removed_files.saturating_add(removed_dirs))
 }
 
@@ -817,7 +817,7 @@ fn build_keep_set(dst_root: &Path, entries: &[Flist]) -> HashSet<PathBuf> {
 /// Remove every file under `dst_root` that is not in `keep`. Failures
 /// log + continue so a single permission denial does not abort the
 /// whole `--delete` pass.
-async fn remove_files_outside_set(files: Vec<PathBuf>, keep: &HashSet<PathBuf>) -> u64 {
+async fn remove_outside_files(files: Vec<PathBuf>, keep: &HashSet<PathBuf>) -> u64 {
     let mut removed = 0_u64;
     for path in files {
         if keep.contains(&path) {
@@ -838,7 +838,7 @@ async fn remove_files_outside_set(files: Vec<PathBuf>, keep: &HashSet<PathBuf>) 
 
 /// Remove every directory under `dst_root` that is not in `keep`,
 /// deepest-first so `remove_dir` does not race against children.
-async fn remove_dirs_outside_set(
+async fn remove_outside_dirs(
     mut dirs: Vec<PathBuf>,
     keep: &HashSet<PathBuf>,
     dst_root: &Path,
@@ -1283,7 +1283,7 @@ fn tempfile_for(final_path: &Path, partial: bool) -> Result<PathBuf, DomainError
 /// Emit the `null_sum` blockset (count=0, len=0, csum=0, rem=0) — the
 /// receiver-side wire shape that signals "I have nothing locally".
 /// Mirrors `generator.c::generate_and_send_sums` lines 1948..1958.
-async fn write_null_sum_blockset<W>(
+async fn write_null_sum<W>(
     writer: &mut MplexWriter<W>,
     sess: &mut WireSession,
 ) -> Result<(), DomainError>
@@ -1440,7 +1440,7 @@ impl ZeroStats {
 mod tests {
     use super::{
         ITEM_MISSING_DATA, ITEM_TRANSFER, build_keep_set, consume_token_stream, delete_extras,
-        next_token, sort_entries_for_request_index, tempfile_for, write_null_sum_blockset,
+        next_token, sort_request_entries, tempfile_for, write_null_sum,
     };
     // Only the cfg(unix) attr tests below consume these two symbols.
     #[cfg(unix)]
@@ -1477,7 +1477,7 @@ mod tests {
             Flist::directory(PathBuf::from("nested"), 0, 0o755, 0, 0),
             Flist::regular(PathBuf::from("nested/c.txt"), 18, 0, 0o644, 0, 0),
         ];
-        sort_entries_for_request_index(&mut entries);
+        sort_request_entries(&mut entries);
         let paths: Vec<&Path> = entries.iter().map(|e| e.path.as_path()).collect();
         assert_eq!(
             paths,
@@ -1532,16 +1532,14 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn write_null_sum_blockset_emits_four_zero_u32() {
+    async fn write_null_sum_emits_four_zero_u32() {
         let (left, right) = duplex(64);
         let (lr, lw) = tokio::io::split(left);
         let (rr, _rw) = tokio::io::split(right);
         drop(lr);
         let mut w = MplexWriter::new(lw);
         let mut sess_w = WireSession::new();
-        write_null_sum_blockset(&mut w, &mut sess_w)
-            .await
-            .expect("null_sum");
+        write_null_sum(&mut w, &mut sess_w).await.expect("null_sum");
         let mut r = MplexReader::new(rr);
         let mut sess_r = WireSession::new();
         for _ in 0..4 {
@@ -1806,9 +1804,9 @@ mod tests {
     /// destination root when `apply.preserve_links` is set.
     #[cfg(unix)]
     #[tokio::test]
-    async fn apply_post_phase_attrs_creates_symlinks() {
+    async fn apply_post_attrs_creates_symlinks() {
         use super::ZeroStats;
-        use super::apply_post_phase_attrs;
+        use super::apply_post_attrs;
 
         let dir = tempfile::tempdir().expect("tempdir");
         let dst_root = dir.path();
@@ -1832,7 +1830,7 @@ mod tests {
             sparse: false,
         };
         let mut stats = ZeroStats::new(&entries);
-        apply_post_phase_attrs(dst_root, &entries, apply, &mut stats).await;
+        apply_post_attrs(dst_root, &entries, apply, &mut stats).await;
         let meta = fs::symlink_metadata(dst_root.join("link.txt"))
             .await
             .expect("lstat");

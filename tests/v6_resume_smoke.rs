@@ -79,7 +79,7 @@ impl SubscriberRegistryPort for StubRegistry {
         0
     }
 
-    fn advance_peer_byte_cursor(
+    fn advance_peer_cursor(
         &self,
         _peer_id: &ssh_mcp::domain::ids::PeerId,
         _uri: &str,
@@ -88,7 +88,7 @@ impl SubscriberRegistryPort for StubRegistry {
         target
     }
 
-    fn gc_closed_peers(&self) -> usize {
+    fn sweep_peers(&self) -> usize {
         0
     }
 }

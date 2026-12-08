@@ -29,7 +29,7 @@ fn chaos24_grace_vs_resubscribe_resolves_to_single_outcome() {
 
         let session = SessionId::new(format!("grace-resub-{iter}"));
         let resource_id = format!("sh-grace-{iter}");
-        let mut policy = LifecyclePolicy::release_with_default_grace();
+        let mut policy = LifecyclePolicy::release_default_grace();
         policy.grace_ms = GRACE_MS;
         adapter.track_resource(ResourceKind::Shell, &resource_id, &session, policy);
 

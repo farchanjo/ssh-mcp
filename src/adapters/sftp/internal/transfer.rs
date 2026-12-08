@@ -115,7 +115,7 @@ mod tests {
         use super::{CHUNK_SIZE, MAX_TRANSFERS_PER_SESSION};
 
         #[test]
-        fn test_max_transfers_per_session() {
+        fn test_transfer_limit() {
             assert_eq!(MAX_TRANSFERS_PER_SESSION, 10);
         }
 

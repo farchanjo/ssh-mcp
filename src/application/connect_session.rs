@@ -287,7 +287,7 @@ where
                 let mut matches = self
                     .probe_identity_matches(&req.address, &req.username)
                     .await?;
-                rank_by_agent_affinity(&mut matches.healthy, req.agent_id.as_ref());
+                rank_by_agent(&mut matches.healthy, req.agent_id.as_ref());
                 Ok(matches)
             }
         }
@@ -338,7 +338,7 @@ where
         address: &Address,
         username: &str,
     ) -> Result<IdentityMatches, DomainError> {
-        let candidates = self.collect_identity_candidates(address, username).await?;
+        let candidates = self.identity_candidates(address, username).await?;
         let mut healthy: Vec<SessionEntity> = Vec::with_capacity(candidates.len());
         let mut replaced = 0_usize;
         for candidate in candidates {
@@ -361,7 +361,7 @@ where
     }
 
     /// Filter every stored session through [`SessionEntity::matches_identity`].
-    async fn collect_identity_candidates(
+    async fn identity_candidates(
         &self,
         address: &Address,
         username: &str,
@@ -455,7 +455,7 @@ fn enrich_entity(mut entity: SessionEntity, req: &ConnectRequest) -> SessionEnti
 /// its own session over another agent's session for the same host/user
 /// (Improvement A — see `feat/v4.4-llm-steering`). When no agent id is
 /// supplied, the previous "newest first" ordering is left untouched.
-fn rank_by_agent_affinity(healthy: &mut [SessionEntity], requester_agent_id: Option<&AgentId>) {
+fn rank_by_agent(healthy: &mut [SessionEntity], requester_agent_id: Option<&AgentId>) {
     let Some(requester) = requester_agent_id else {
         return;
     };
@@ -1028,8 +1028,8 @@ mod tests {
     }
 
     #[test]
-    fn rank_by_agent_affinity_is_stable_within_groups() {
-        use super::rank_by_agent_affinity;
+    fn rank_by_agent_is_stable_within_groups() {
+        use super::rank_by_agent;
         let mine = AgentId::new("mine".to_string());
         let theirs = AgentId::new("theirs".to_string());
         let mut entries = vec![
@@ -1073,7 +1073,7 @@ mod tests {
                 healthy: Some(true),
             },
         ];
-        rank_by_agent_affinity(&mut entries, Some(&mine));
+        rank_by_agent(&mut entries, Some(&mine));
         let ids: Vec<&str> = entries.iter().map(|e| e.id.as_str()).collect();
         assert_eq!(
             ids,
@@ -1083,8 +1083,8 @@ mod tests {
     }
 
     #[test]
-    fn rank_by_agent_affinity_no_op_when_requester_has_no_agent_id() {
-        use super::rank_by_agent_affinity;
+    fn rank_by_agent_no_op_when_requester_has_no_agent_id() {
+        use super::rank_by_agent;
         let theirs = AgentId::new("theirs".to_string());
         let mut entries = vec![
             SessionEntity {
@@ -1114,7 +1114,7 @@ mod tests {
                 healthy: Some(true),
             },
         ];
-        rank_by_agent_affinity(&mut entries, None);
+        rank_by_agent(&mut entries, None);
         let ids: Vec<&str> = entries.iter().map(|e| e.id.as_str()).collect();
         assert_eq!(
             ids,
@@ -1141,7 +1141,7 @@ mod tests {
         let leader_uc = Arc::clone(&uc);
         let leader_req = req.clone();
         let leader = tokio::spawn(async move { leader_uc.execute(leader_req).await });
-        ssh.wait_for_connect_entries(1).await;
+        ssh.wait_connect_entries(1).await;
 
         let follower_uc = Arc::clone(&uc);
         let follower_req = req;
@@ -1190,7 +1190,7 @@ mod tests {
         let leader_uc = Arc::clone(&uc);
         let leader_req = req.clone();
         let leader = tokio::spawn(async move { leader_uc.execute(leader_req).await });
-        ssh.wait_for_connect_entries(1).await;
+        ssh.wait_connect_entries(1).await;
 
         let follower_uc = Arc::clone(&uc);
         let follower = tokio::spawn(async move { follower_uc.execute(req).await });
@@ -1224,7 +1224,7 @@ mod tests {
 
         let leader_uc = Arc::clone(&uc);
         let leader = tokio::spawn(async move { leader_uc.execute(leader_req).await });
-        ssh.wait_for_connect_entries(1).await;
+        ssh.wait_connect_entries(1).await;
         let follower_uc = Arc::clone(&uc);
         let follower = tokio::spawn(async move { follower_uc.execute(follower_req).await });
         wait_for_waiters(&flight, 1).await;
@@ -1270,7 +1270,7 @@ mod tests {
         let leader_uc = Arc::clone(&uc);
         let leader_req = req.clone();
         let leader = tokio::spawn(async move { leader_uc.execute(leader_req).await });
-        ssh.wait_for_connect_entries(1).await;
+        ssh.wait_connect_entries(1).await;
         let follower_uc = Arc::clone(&uc);
         let follower = tokio::spawn(async move { follower_uc.execute(req).await });
         wait_for_waiters(&flight, 1).await;
@@ -1333,7 +1333,7 @@ mod tests {
         let second_uc = Arc::clone(&uc);
         let second_req = req;
         let second = tokio::spawn(async move { second_uc.execute(second_req).await });
-        ssh.wait_for_connect_entries(2).await;
+        ssh.wait_connect_entries(2).await;
         gate.add_permits(2);
 
         let first_id = match first.await.expect("task joined").expect("connect") {
@@ -1365,7 +1365,7 @@ mod tests {
         let first = tokio::spawn(async move { first_uc.execute(first_req).await });
         let second_uc = Arc::clone(&uc);
         let second = tokio::spawn(async move { second_uc.execute(req).await });
-        ssh.wait_for_connect_entries(2).await;
+        ssh.wait_connect_entries(2).await;
         gate.add_permits(2);
 
         assert!(matches!(

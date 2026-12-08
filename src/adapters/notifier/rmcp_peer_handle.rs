@@ -61,7 +61,7 @@ pub enum PeerKey {
 /// injects per request. Falls back to [`PeerKey::Stdio`] when the
 /// extension is absent (stdio transport, in-process tests, ...).
 #[must_use]
-pub fn peer_key_from_context(ctx: &RequestContext<RoleServer>) -> PeerKey {
+pub fn peer_key(ctx: &RequestContext<RoleServer>) -> PeerKey {
     if let Some(parts) = ctx.extensions.get::<HttpParts>()
         && let Some(sid) = parts.headers.get("mcp-session-id")
         && let Ok(s) = sid.to_str()
@@ -97,7 +97,7 @@ impl RmcpPeerHandle {
     /// read + subscribe, ...) all see the same [`PeerId`].
     #[must_use]
     pub fn resolve(ctx: &RequestContext<RoleServer>, table: &Arc<PeerTable>) -> Self {
-        let key = peer_key_from_context(ctx);
+        let key = peer_key(ctx);
         let id = table.get_or_mint(key, ctx.peer.clone());
         Self {
             id,

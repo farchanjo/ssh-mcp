@@ -176,7 +176,7 @@ async fn open_lane(
         )
         .await
         .unwrap();
-    a.lanes_for_uri_public(uri)
+    a.lanes_for_uri(uri)
         .into_iter()
         .find(|l| l.sub_id == sid)
         .expect("lane present after open")
@@ -302,8 +302,7 @@ async fn chaos_inline_peer_gc_evicts_during_fan_out() {
         assert!(gc_registry.forget_peer(&gc_peer_id));
     });
     for _ in 0..100 {
-        br.notify_lanes_with_bytes("shell://gc/output", b"ABCDEFGH")
-            .await;
+        br.notify_all_bytes("shell://gc/output", b"ABCDEFGH").await;
     }
     gc.await.unwrap();
     let events = n.inline_events.lock().unwrap();
@@ -331,7 +330,7 @@ async fn chaos_inline_env_toggle_mid_stream() {
         // Use the formatter directly -- the env-var gate is read by
         // `translate_inline_push` in the dispatcher; here we model
         // the gate read with the same env-var helper.
-        let relay_enabled = ssh_mcp::adapters::config::internal::resolve_inline_push_daemon_relay();
+        let relay_enabled = ssh_mcp::adapters::config::internal::inline_daemon_relay();
         if relay_enabled {
             count_on += 1;
         }
@@ -348,7 +347,7 @@ async fn chaos_inline_env_toggle_mid_stream() {
     unset_relay();
     let mut count_off = 0_u32;
     for _ in 0..32 {
-        if ssh_mcp::adapters::config::internal::resolve_inline_push_daemon_relay() {
+        if ssh_mcp::adapters::config::internal::inline_daemon_relay() {
             count_off += 1;
         }
     }
@@ -373,8 +372,7 @@ async fn chaos_inline_mpsc_backpressure_lane_full() {
     // Fire enough fragments that the legacy lane mpsc would overflow.
     let payload = vec![0xAA_u8; 16];
     for _ in 0..32 {
-        br.notify_lanes_with_bytes("shell://bp/output", &payload)
-            .await;
+        br.notify_all_bytes("shell://bp/output", &payload).await;
     }
     let inline = n.inline_events.lock().unwrap();
     assert_eq!(
@@ -494,7 +492,7 @@ async fn chaos_inline_fragments_under_concurrent_compose() {
     for i in 0_u8..8 {
         let br = Arc::clone(&br);
         set.spawn(async move {
-            br.notify_lanes_with_bytes("shell://compose/output", &[i, i, i, i])
+            br.notify_all_bytes("shell://compose/output", &[i, i, i, i])
                 .await;
         });
     }
@@ -532,8 +530,7 @@ async fn chaos_inline_max_bytes_zero_edge() {
     lane.set_inline_push(true);
     let br = bridge(Arc::clone(&a), Arc::clone(&n), 0);
     let payload = vec![0xCC_u8; 100];
-    br.notify_lanes_with_bytes("shell://zero/output", &payload)
-        .await;
+    br.notify_all_bytes("shell://zero/output", &payload).await;
     let events = n.inline_events.lock().unwrap();
     assert_eq!(events.len(), 1, "max=0 fits path must ship one fragment");
     assert_eq!(events[0].1.bytes.len(), 100, "byte count preserved");

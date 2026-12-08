@@ -553,7 +553,7 @@ Modifier rules (enforced in `src/domain/keys.rs`):
 | `SESSION_NOT_FOUND` | No session with the given `SESSION_ID`. | `src/application/upload_file.rs::execute` | Reconnect via `ssh_connect`. |
 | `MAX_TRANSFERS_EXCEEDED` | Per-session **running** transfer cap (10) reached. `DETAIL: limit=10`. Completed transfers keep their snapshot but do not hold a slot. | `src/application/upload_file.rs::execute` | Wait for an in-flight transfer or cancel one via session disconnect. |
 | `LOCAL_FILE_ERROR` | `fs::metadata` failed on `local_path` (tagged SFTP via `sftp_error_tag`). | `src/adapters/sftp/russh_sftp_adapter.rs::sftp_error_tag` (operation `stat`) | Inspect `REASON`; verify path, permissions, and that the file is reachable locally. |
-| `LOCAL_NOT_FILE` | `local_path` resolved but is not a regular file (directory, symlink loop, special file). | `src/application/upload_file.rs::UploadFileUseCase::guard_local_path_is_file` | Pass an actual regular-file path. |
+| `LOCAL_NOT_FILE` | `local_path` resolved but is not a regular file (directory, symlink loop, special file). | `src/application/upload_file.rs::UploadFileUseCase::guard_local_file` | Pass an actual regular-file path. |
 | `RESUME_OVERSHOOT` *(v6.1)* | Destination is **larger** than the source — corrupted partial file or wrong target. STATE, no retry. | `src/application/upload_file.rs::UploadFileUseCase::resume_preflight` | Re-run with `resume=false` to overwrite, or pick the correct target path. |
 | `RESUME_MISMATCH` *(v6.1)* | `verify=true` hash diverges between local and remote prefixes (mtime drift, concurrent writers, partial corruption). STATE, no retry. | `src/application/upload_file.rs::UploadFileUseCase::verify_resume_prefix` | Re-run with `resume=false` to overwrite, or fix the partial file before retrying. |
 | `SFTP_ERROR` | Untagged catch-all for `DomainError::Sftp` (any other SFTP failure). | `src/adapters/sftp/russh_sftp_adapter.rs` | Inspect `REASON`; check remote disk, permissions, SFTP availability. |
@@ -782,7 +782,7 @@ sequenceDiagram
     Bin->>GC: spawn_peer_gc(interval_s, cancel_token)
 
     loop every SSH_MCP_PEER_GC_INTERVAL_S (default 30 s)
-        GC->>Reg: gc_closed_peers()
+        GC->>Reg: sweep_peers()
         Reg->>Reg: snapshot subscribers and for each unique peer_id probe peer.is_transport_closed
         Reg->>Peer: is_transport_closed() returns true
         Reg->>Reg: drop_peer(peer_id) then for each URI unsubscribe(peer_id, uri)

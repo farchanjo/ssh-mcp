@@ -432,7 +432,7 @@ impl ShellRegistrationSink for RepoShellRegistrationSink {
 ///
 /// v4.3 fix: takes a cloned [`Arc<dyn ConfigPort>`] so adapter-side
 /// `register` calls go through
-/// [`crate::ports::transfer_repo::TransferRepository::insert_if_under_cap`]
+/// [`crate::ports::transfer_repo::TransferRepository::insert_under_cap`]
 /// — a swarm of 50 concurrent `ssh_upload` calls cannot land 50 rows even
 /// when the SFTP adapter spawns the registration sink before the use case
 /// has had a chance to insert. Without this gate, the adapter-side
@@ -460,8 +460,8 @@ impl RepoTransferRegistrationSink {
     /// records: the use case is the canonical source of user-facing
     /// failures.
     async fn insert_with_cap(&self, entity: TransferEntity, id: &TransferId) {
-        let cap = self.config.max_transfers_per_session();
-        match self.repo.insert_if_under_cap(entity, cap).await {
+        let cap = self.config.transfer_limit();
+        match self.repo.insert_under_cap(entity, cap).await {
             Ok(()) => {}
             Err(DomainError::MaxTransfersExceeded { limit }) => {
                 debug!(
@@ -474,7 +474,7 @@ impl RepoTransferRegistrationSink {
                 warn!(
                     transfer_id = %id,
                     ?err,
-                    "transfer registration sink: insert_if_under_cap failed"
+                    "transfer registration sink: insert_under_cap failed"
                 );
             }
         }
@@ -921,7 +921,7 @@ mod tests {
 
     #[tokio::test]
     async fn transfer_registration_sink_honours_per_session_cap() {
-        // EnvConfig defaults `max_transfers_per_session` to 10 — verify
+        // EnvConfig defaults `transfer_limit` to 10 — verify
         // 50 concurrent registers all targeting the same session do not
         // breach the cap when the use case has not landed any row yet.
         let repo = Arc::new(DashMapTransferRepo::new());

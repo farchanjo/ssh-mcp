@@ -29,10 +29,10 @@ exactly one finding.
 | --- | --- | ---: | --- | --- |
 | `src/adapters/ssh/fake.rs` | `queue_health_ok` | 26 | residual | control knob |
 | `src/adapters/ssh/fake.rs` | `queue_disconnect_ok` | 3 | residual | control knob |
-| `src/adapters/ssh/fake.rs` | `queue_execute_async_ok` | 0 | residual | control knob |
-| `src/adapters/ssh/fake.rs` | `queue_write_shell_ok` | 0 | residual | control knob |
-| `src/adapters/ssh/fake.rs` | `queue_close_shell_ok` | 0 | residual | control knob |
-| `src/adapters/ssh/fake.rs` | `wait_for_connect_entries` | 6 | residual | only path to the private `connect_entries` semaphore |
+| `src/adapters/ssh/fake.rs` | `queue_exec_ok` | 0 | residual | control knob |
+| `src/adapters/ssh/fake.rs` | `queue_write_ok` | 0 | residual | control knob |
+| `src/adapters/ssh/fake.rs` | `queue_close_ok` | 0 | residual | control knob |
+| `src/adapters/ssh/fake.rs` | `wait_connect_entries` | 6 | residual | only path to the private `connect_entries` semaphore |
 | `src/adapters/rsync/fake/transport.rs` | `queue_recv_end` | 3 | residual | intent name (`End` = `Ok(None)`) |
 | `src/adapters/rsync/fake/transport.rs` | `queue_close_ok` | 0 | residual | control knob |
 | `src/adapters/sftp/fake.rs` | `queue_cancel_ok` | 0 | residual | control knob |
@@ -129,3 +129,5 @@ The census and the call-site test settle each site. The owner decides at the
 end of phase R whether the residual set is acceptable.
 
 Program plan context: `doc/arch/sdd/014-deepen-the-nine-remaining-non-fake-module-pass-through/plan.md`.
+
+ADR number 0020 was minted for this feature and retired unused when its policy moved here; it is not reused. The next feature starts at 0021.

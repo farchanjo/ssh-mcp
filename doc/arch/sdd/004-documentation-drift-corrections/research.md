@@ -86,7 +86,7 @@ not found: nope", data: None }` and the `-32603` counterpart.
 (`src/infra/mcp/tool_router.rs:781-786`; `ARG_TAGS` at `:587-594`). No
 `FILTER_INVALID` string exists in `src`.
 
-`resolve_filter_regex_max` (`src/adapters/config/internal/mod.rs:906-911`) is
+`filter_regex_max` (`src/adapters/config/internal/mod.rs:906-911`) is
 called only by its own test at `:1325`; `LSP findReferences` returns two
 references. The cap is resolved and applied by no production caller, so
 `docs/CONFIGURATION.md:153` keeps the intended promise and the threat model

@@ -17,7 +17,7 @@ pub trait LocalTransferRepository: Sync {
     /// Atomic check-and-insert: insert `entity` only if the count of
     /// **running** transfers owned by `entity.session_id` is strictly
     /// below `cap`. Terminal rows are ignored — see
-    /// [`Self::count_running_by_session`].
+    /// [`Self::count_running`].
     ///
     /// This closes the TOCTOU race observed in
     /// [`crate::application::upload_file`] /
@@ -39,11 +39,8 @@ pub trait LocalTransferRepository: Sync {
     /// - [`DomainError::Internal`] when the id collides with an existing
     ///   row (matches the [`Self::insert`] contract).
     /// - [`DomainError::Storage`] on backend failure.
-    async fn insert_if_under_cap(
-        &self,
-        entity: TransferEntity,
-        cap: usize,
-    ) -> Result<(), DomainError>;
+    async fn insert_under_cap(&self, entity: TransferEntity, cap: usize)
+    -> Result<(), DomainError>;
 
     /// Update a stored transfer.
     ///
@@ -86,7 +83,7 @@ pub trait LocalTransferRepository: Sync {
     /// # Errors
     ///
     /// Returns `DomainError::Storage` on backend failure.
-    async fn count_running_by_session(&self, session_id: &SessionId) -> Result<usize, DomainError>;
+    async fn count_running(&self, session_id: &SessionId) -> Result<usize, DomainError>;
 
     /// List transfers filtered by optional session id.
     ///

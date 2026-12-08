@@ -318,10 +318,10 @@ mod tests {
         fn peer_byte_cursor(&self, _p: &PeerId, _u: &str) -> u64 {
             0
         }
-        fn advance_peer_byte_cursor(&self, _p: &PeerId, _u: &str, t: u64) -> u64 {
+        fn advance_peer_cursor(&self, _p: &PeerId, _u: &str, t: u64) -> u64 {
             t
         }
-        fn gc_closed_peers(&self) -> usize {
+        fn sweep_peers(&self) -> usize {
             0
         }
     }
@@ -706,8 +706,8 @@ mod tests {
         assert_eq!(h.registry.subscribers_for_uri(RESUB_URI), 1);
         assert!(h.lanes.list_subs().is_empty(), "no lane may be opened");
 
-        let threshold = crate::adapters::config::internal::resolve_notify_flush_bytes();
-        SubscriberRegistryPort::record_bytes_with_tail(
+        let threshold = crate::adapters::config::internal::notify_flush_bytes();
+        SubscriberRegistryPort::record_tail_bytes(
             h.registry.as_ref(),
             ResourceKind::Shell,
             "sh-resub",
@@ -809,8 +809,8 @@ mod tests {
             0
         );
 
-        let threshold = crate::adapters::config::internal::resolve_notify_flush_bytes();
-        SubscriberRegistryPort::record_bytes_with_tail(
+        let threshold = crate::adapters::config::internal::notify_flush_bytes();
+        SubscriberRegistryPort::record_tail_bytes(
             h.registry.as_ref(),
             ResourceKind::Shell,
             "sh-resub",

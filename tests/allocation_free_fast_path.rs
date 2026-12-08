@@ -2,7 +2,7 @@
 //!
 //! The test binary installs a counting global allocator, warms one resource
 //! so every hot map holds its key, and then asserts that `next_seq`, `poke`,
-//! `record_bytes` and `record_bytes_with_tail` perform zero heap allocations.
+//! `record_bytes` and `record_tail_bytes` perform zero heap allocations.
 //! A cold key must still allocate its map entry. The binary owns the
 //! allocator, so the counter is not shared with any other test target.
 
@@ -117,14 +117,14 @@ mod tests {
         let _ = registry.next_seq(warm, "warm");
         registry.poke(warm, "warm");
         registry.record_bytes(warm, "warm", 64);
-        registry.record_bytes_with_tail(warm, "warm", b"tail");
+        registry.record_tail_bytes(warm, "warm", b"tail");
 
         let before = allocations();
         for _ in 0..ROUNDS {
             let _ = registry.next_seq(warm, "warm");
             registry.poke(warm, "warm");
             registry.record_bytes(warm, "warm", 64);
-            registry.record_bytes_with_tail(warm, "warm", b"tail");
+            registry.record_tail_bytes(warm, "warm", b"tail");
         }
         let allocated = allocations().saturating_sub(before);
         assert_eq!(
@@ -167,13 +167,13 @@ mod tests {
         // Warm every hot map so the measured calls only look keys up.
         let _ = registry.next_seq(warm, "warm");
         registry.record_bytes(warm, "warm", 64);
-        registry.record_bytes_with_tail(warm, "warm", b"tail");
+        registry.record_tail_bytes(warm, "warm", b"tail");
 
         let before = allocations();
         for _ in 0..ROUNDS {
             let _ = registry.next_seq(warm, "warm");
             registry.record_bytes(warm, "warm", 64);
-            registry.record_bytes_with_tail(warm, "warm", b"tail");
+            registry.record_tail_bytes(warm, "warm", b"tail");
         }
         let allocated = allocations().saturating_sub(before);
         assert_eq!(

@@ -62,7 +62,7 @@ use serde::Serialize;
 use serde_json::Value;
 use tokio::sync::Notify;
 
-use crate::infra::mcp::helpers::structured::ok_text_and_structured;
+use crate::infra::mcp::helpers::structured::ok_text_structured;
 
 /// Maximum byte length accepted for an `_meta.idempotency_key`.
 ///
@@ -86,7 +86,7 @@ pub const MAX_ENTRIES_ENV_VAR: &str = "SSH_IDEMPOTENCY_MAX_ENTRIES";
 /// A cached tool response replayable verbatim on a key match.
 #[derive(Debug, Clone)]
 pub struct CachedResponse {
-    /// Rendered Markdown body (same shape `ok_text_and_structured` consumes).
+    /// Rendered Markdown body (same shape `ok_text_structured` consumes).
     pub body: String,
     /// Structured JSON twin.
     pub structured: Value,
@@ -539,7 +539,7 @@ pub fn extract_from_meta(meta: &MetaObject) -> KeyOutcome {
 /// the same dual-channel helper the live tool path uses.
 #[must_use]
 pub fn replay(cached: &CachedResponse) -> CallToolResult {
-    ok_text_and_structured(cached.body.clone(), cached.structured.clone())
+    ok_text_structured(cached.body.clone(), cached.structured.clone())
 }
 
 fn resolve_ttl_secs() -> u64 {
@@ -994,7 +994,7 @@ mod tests {
             ClaimOutcome::Wait(_)
         ));
         // Winner finishes and publishes its rendered response.
-        let response = super::ok_text_and_structured("body".to_string(), json!({"v": 1}));
+        let response = super::ok_text_structured("body".to_string(), json!({"v": 1}));
         guard.publish("fp".to_string(), &response);
         // Every subsequent caller now replays the Done slot.
         match cache.get_with_fingerprint("ssh_exec", "k1", "fp") {
@@ -1042,7 +1042,7 @@ mod tests {
         let ClaimOutcome::Claimed(guard) = cache.claim("ssh_exec", "k1", "fp") else {
             unreachable!("first claim must win");
         };
-        let response = super::ok_text_and_structured("done".to_string(), json!({"v": 2}));
+        let response = super::ok_text_structured("done".to_string(), json!({"v": 2}));
         guard.publish("fp".to_string(), &response);
         // A later caller with the same key + fingerprint replays via Hit.
         match cache.claim("ssh_exec", "k1", "fp") {

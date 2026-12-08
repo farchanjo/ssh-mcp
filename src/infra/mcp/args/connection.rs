@@ -82,7 +82,7 @@ const fn default_max_retries() -> Option<u32> {
     clippy::unnecessary_wraps,
     reason = "serde requires the fn return type to match the field type Option<T>"
 )]
-const fn default_retry_delay_ms() -> Option<u64> {
+const fn default_retry_delay() -> Option<u64> {
     Some(1000)
 }
 #[expect(
@@ -142,7 +142,7 @@ pub struct SshConnectArgs {
 
     /// Initial delay between retries in milliseconds (exponential
     /// backoff, capped at 10s). Default: 1000. Env: `SSH_RETRY_DELAY_MS`.
-    #[schemars(default = "default_retry_delay_ms")]
+    #[schemars(default = "default_retry_delay")]
     pub retry_delay_ms: Option<u64>,
 
     /// Enable zlib compression for the SSH transport. Default: true.
@@ -182,7 +182,7 @@ pub struct SshConnectArgs {
 /// model loses the enum branch and emits the value unquoted (`"reuse": auto`),
 /// and hosts that cannot parse the arguments fall back to `{}`.
 #[must_use]
-pub fn ssh_connect_input_schema() -> Arc<JsonObject> {
+pub fn connect_input_schema() -> Arc<JsonObject> {
     let settings =
         SchemaSettings::draft2020_12().with(|settings| settings.inline_subschemas = true);
     let schema = settings
@@ -326,7 +326,7 @@ mod tests {
     /// emitted arguments fall back to an empty object.
     #[test]
     fn ssh_connect_schema_is_self_contained() {
-        let schema_json = Value::Object((*super::ssh_connect_input_schema()).clone());
+        let schema_json = Value::Object((*super::connect_input_schema()).clone());
         let rendered = schema_json.to_string();
         assert!(
             !rendered.contains("$ref"),

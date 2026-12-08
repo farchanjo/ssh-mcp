@@ -46,7 +46,7 @@ bound. The verified causes are:
   (`resource_handlers.rs:393`, `:742-758`) after the cursor already advanced,
   and `compensate_truncation` never reaches the hexagonal cursors
   (`legacy.rs:372-384`), so `?cursor=auto` stalls at zero after a wrap;
-- `record_bytes_with_tail` allocates per packet with no inline lane
+- `record_tail_bytes` allocates per packet with no inline lane
   (`memory_registry.rs:792-823`), the inline path sends one notification per
   write (`lane_bridge.rs:377-386`; 10,032 notifications and 428 MB of JSON in
   5 s on `dd`), and six per-resource maps have no terminal removal path
@@ -92,7 +92,7 @@ The reproduction tests are **not in the tree**; they live at
   the existing `ProducerForwarder` port and the lane close on the existing
   `LaneNotifierBridge`.** The forwarder is already installed on every producer
   path (`src/composition/prod.rs:537-539`); it gains a defaulted
-  `forward_compensate_truncation` and a `forward_resource_end`. The end task
+  `forward_truncation` and a `forward_resource_end`. The end task
   runs on the registry, broadcasts the final window, closes the lanes through
   the bridge, drops the peers, stops the task and removes the maps. The
   lifetime reaper and the mux drain are adapter-local tasks with a cancelled
@@ -136,7 +136,7 @@ The behavior is fixed by `spec.md` FR-001 to FR-024 and NFR-001 to NFR-011.
   upgrade failure; an outbound consumer owns the receiver and exits when the
   sender drops.
 - **Hot maps** — per-kind arrays indexed by `ResourceKind::index()` so a warm
-  `poke`, `next_seq`, `record_bytes` or `record_bytes_with_tail` allocates
+  `poke`, `next_seq`, `record_bytes` or `record_tail_bytes` allocates
   nothing.
 - **Reaper** — one task per lane adapter, `Weak`-held, 250 ms tick, exit on
   upgrade failure; activity is delivery or read-cursor advance.

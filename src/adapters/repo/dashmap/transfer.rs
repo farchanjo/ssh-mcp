@@ -73,7 +73,7 @@ impl DashMapTransferRepo {
     ///
     /// The caller holds the bucket's shard guard; the `by_id` shard is a
     /// different map, so taking it here opens no nested-guard window.
-    fn count_running_in_bucket(&self, bucket: &HashSet<TransferId>) -> usize {
+    fn count_running_bucket(&self, bucket: &HashSet<TransferId>) -> usize {
         bucket.iter().filter(|id| self.is_running(id)).count()
     }
 
@@ -117,7 +117,7 @@ impl TransferRepository for DashMapTransferRepo {
         }
     }
 
-    async fn insert_if_under_cap(
+    async fn insert_under_cap(
         &self,
         entity: TransferEntity,
         cap: usize,
@@ -127,12 +127,12 @@ impl TransferRepository for DashMapTransferRepo {
 
         // Take the session bucket's shard guard FIRST so the count probe
         // and the membership update happen atomically against any other
-        // `insert_if_under_cap` racing on the same session. Holding this
+        // `insert_under_cap` racing on the same session. Holding this
         // guard blocks concurrent `index_session` / `deindex_session`
         // calls on the same key — exactly the TOCTOU window we are
         // closing here.
         let mut bucket = self.by_session.entry(session_id).or_default();
-        if self.count_running_in_bucket(&bucket) >= cap {
+        if self.count_running_bucket(&bucket) >= cap {
             // The shard guard drops at end of scope; nothing else changed.
             return Err(DomainError::MaxTransfersExceeded { limit: cap });
         }
@@ -198,7 +198,7 @@ impl TransferRepository for DashMapTransferRepo {
             .map_or(0, |bucket| bucket.len()))
     }
 
-    async fn count_running_by_session(&self, session_id: &SessionId) -> Result<usize, DomainError> {
+    async fn count_running(&self, session_id: &SessionId) -> Result<usize, DomainError> {
         // Clone the ids out before touching `by_id` so no bucket guard is
         // held while the per-row shard lookups run.
         let ids: Vec<TransferId> = self
@@ -488,11 +488,11 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn insert_if_under_cap_rejects_at_cap() {
+    async fn insert_under_cap_rejects_at_cap() {
         let repo = DashMapTransferRepo::new();
         let cap = 3_usize;
         for i in 0..cap {
-            repo.insert_if_under_cap(
+            repo.insert_under_cap(
                 entity(&format!("t-{i}"), "s-cap", TransferDirection::Upload),
                 cap,
             )
@@ -500,7 +500,7 @@ mod tests {
             .expect("under cap insert");
         }
         let err = repo
-            .insert_if_under_cap(
+            .insert_under_cap(
                 entity("t-overflow", "s-cap", TransferDirection::Upload),
                 cap,
             )
@@ -518,7 +518,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn insert_if_under_cap_ignores_terminal_rows() {
+    async fn insert_under_cap_ignores_terminal_rows() {
         // Terminal rows stay in the repository for progress readers, so a
         // session that already ran `cap` transfers must still accept a new
         // one. Before the fix the bucket length was used and the 11th
@@ -529,11 +529,11 @@ mod tests {
         for i in 0..cap {
             let done =
                 entity(&format!("t-done-{i}"), "s-cap", TransferDirection::Upload).complete(1024);
-            repo.insert_if_under_cap(done, cap)
+            repo.insert_under_cap(done, cap)
                 .await
                 .expect("terminal insert");
         }
-        repo.insert_if_under_cap(entity("t-live", "s-cap", TransferDirection::Upload), cap)
+        repo.insert_under_cap(entity("t-live", "s-cap", TransferDirection::Upload), cap)
             .await
             .expect("terminal rows must not consume the cap");
         let session = SessionId::new("s-cap".to_string());
@@ -543,15 +543,13 @@ mod tests {
             "terminal rows must be preserved"
         );
         assert_eq!(
-            repo.count_running_by_session(&session)
-                .await
-                .expect("count running"),
+            repo.count_running(&session).await.expect("count running"),
             1
         );
     }
 
     #[tokio::test]
-    async fn count_running_by_session_excludes_every_terminal_status() {
+    async fn count_running_excludes_every_terminal_status() {
         let repo = DashMapTransferRepo::new();
         for (id, direction) in [
             ("t-live", TransferDirection::Upload),
@@ -574,16 +572,14 @@ mod tests {
             .expect("cancel");
         let session = SessionId::new("s-mixed".to_string());
         assert_eq!(
-            repo.count_running_by_session(&session)
-                .await
-                .expect("count running"),
+            repo.count_running(&session).await.expect("count running"),
             1
         );
         assert_eq!(repo.count_by_session(&session).await.expect("count all"), 4);
     }
 
     #[tokio::test]
-    async fn insert_if_under_cap_is_atomic_under_concurrency() {
+    async fn insert_under_cap_is_atomic_under_concurrency() {
         // 50 concurrent inserts targeting the same session with cap=10.
         // Without the atomic shard guard, the read-then-insert pattern in
         // the use case let multiple inserts past the gate. The new
@@ -597,7 +593,7 @@ mod tests {
             let sid = session.clone();
             handles.push(tokio::spawn(async move {
                 let _ = repo_c
-                    .insert_if_under_cap(
+                    .insert_under_cap(
                         TransferEntity::new(
                             TransferId::new(format!("t-burst-{i}")),
                             sid,
@@ -620,13 +616,13 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn insert_if_under_cap_rejects_duplicate_id() {
+    async fn insert_under_cap_rejects_duplicate_id() {
         let repo = DashMapTransferRepo::new();
-        repo.insert_if_under_cap(entity("t-dup", "s-1", TransferDirection::Upload), 10)
+        repo.insert_under_cap(entity("t-dup", "s-1", TransferDirection::Upload), 10)
             .await
             .expect("first");
         let err = repo
-            .insert_if_under_cap(entity("t-dup", "s-1", TransferDirection::Upload), 10)
+            .insert_under_cap(entity("t-dup", "s-1", TransferDirection::Upload), 10)
             .await
             .expect_err("second must fail");
         match err {

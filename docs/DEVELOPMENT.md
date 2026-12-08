@@ -614,7 +614,7 @@ sequenceDiagram
     participant Remote as Remote host
 
     Client->>Server: ssh_connect(address=example.com, username=alice, password=...)
-    Server->>SSH: connect_to_ssh_with_retry()
+    Server->>SSH: connect_with_retry()
     SSH->>Remote: TCP + SSH handshake
     Remote-->>SSH: authenticated
     SSH-->>Server: handle
@@ -709,7 +709,7 @@ sequenceDiagram
 
     loop until match / timeout / closed
         Server->>Shell: load_full() snapshot
-        Server->>Server: scan_for_first_match(buffer, patterns)
+        Server->>Server: find_first_match(buffer, patterns)
         alt pattern hit
             Server-->>Client: SSH_SHELL_WAIT_FOR: MATCHED\nMATCHED_PATTERN: password:
             Note over Client: Branch on MATCHED_PATTERN

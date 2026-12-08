@@ -35,7 +35,7 @@ use tokio::task::JoinHandle;
 use tokio::time::{MissedTickBehavior, interval as tokio_interval};
 use tokio_util::sync::CancellationToken;
 
-use crate::adapters::config::internal::resolve_inline_push_daemon_relay;
+use crate::adapters::config::internal::inline_daemon_relay;
 use crate::embed::duplex_transport::{EMBED_PROTOCOL_VERSION, embed_client_info};
 use crate::embed::formatter::{Event, NdjsonWriter, PROTOCOL_VERSION};
 
@@ -329,7 +329,7 @@ pub const INLINE_PUSH_BAD_PARAMS_CODE: &str = "INLINE_PUSH_BAD_PARAMS";
 /// [`Event::InlinePush`] NDJSON line and push it onto the outbound
 /// mux.
 ///
-/// Gated by [`resolve_inline_push_daemon_relay`]: when the env var
+/// Gated by [`inline_daemon_relay`]: when the env var
 /// is not truthy the function returns silently so v7.0.x NDJSON
 /// consumers see no behavioural change.
 ///
@@ -339,11 +339,11 @@ pub const INLINE_PUSH_BAD_PARAMS_CODE: &str = "INLINE_PUSH_BAD_PARAMS";
 /// params surface as an `Event::Err{code: INLINE_PUSH_BAD_PARAMS}`
 /// so the daemon stays resilient (no panic, no abort).
 fn translate_inline_push(tx: &EventTx, notification: &CustomNotification) {
-    if !resolve_inline_push_daemon_relay() {
+    if !inline_daemon_relay() {
         tracing::trace!("inline-push relay disabled; dropping notifications/ssh/output silently");
         return;
     }
-    let event = build_inline_push_event(notification.params.as_ref());
+    let event = inline_push_event(notification.params.as_ref());
     if let Err(err) = tx.try_send(event) {
         tracing::trace!("inline_push forward dropped: {err}");
     }
@@ -354,9 +354,9 @@ fn translate_inline_push(tx: &EventTx, notification: &CustomNotification) {
 /// [`Event::InlinePush`] or an [`Event::Err`] when the params are
 /// missing / mistyped. Split off the async path so unit tests can
 /// drive the translation with a synthetic params blob.
-fn build_inline_push_event(params: Option<&serde_json::Value>) -> Event {
+fn inline_push_event(params: Option<&serde_json::Value>) -> Event {
     params.map_or_else(missing_params_event, |value| {
-        parse_inline_push_params(value).unwrap_or_else(malformed_params_event)
+        parse_inline_params(value).unwrap_or_else(malformed_params_event)
     })
 }
 
@@ -386,7 +386,7 @@ fn malformed_params_event(missing: &'static str) -> Event {
 /// Decode the `notifications/ssh/output` params object into an
 /// [`Event::InlinePush`]. Returns the missing / mistyped field name
 /// on failure so the caller can surface a precise error event.
-fn parse_inline_push_params(value: &serde_json::Value) -> Result<Event, &'static str> {
+fn parse_inline_params(value: &serde_json::Value) -> Result<Event, &'static str> {
     let obj = value.as_object().ok_or("<root-not-object>")?;
     let sub_id = take_string(obj, "sub_id")?;
     let uri = take_string(obj, "uri")?;
@@ -612,8 +612,8 @@ mod tests {
         }
 
         #[test]
-        fn build_inline_push_event_parses_valid_params() {
-            let event = build_inline_push_event(Some(&sample_params()));
+        fn inline_push_event_parses_valid_params() {
+            let event = inline_push_event(Some(&sample_params()));
             match event {
                 Event::InlinePush {
                     sub_id,
@@ -637,11 +637,11 @@ mod tests {
         }
 
         #[test]
-        fn build_inline_push_event_emits_err_on_missing_param() {
+        fn inline_push_event_emits_err_on_missing_param() {
             let mut params = sample_params();
             let obj = params.as_object_mut().unwrap();
             obj.remove("bytes_b64");
-            let event = build_inline_push_event(Some(&params));
+            let event = inline_push_event(Some(&params));
             match event {
                 Event::Err { code, detail, .. } => {
                     assert_eq!(code, INLINE_PUSH_BAD_PARAMS_CODE);
@@ -656,8 +656,8 @@ mod tests {
         }
 
         #[test]
-        fn build_inline_push_event_emits_err_when_params_absent() {
-            let event = build_inline_push_event(None);
+        fn inline_push_event_emits_err_when_params_absent() {
+            let event = inline_push_event(None);
             match event {
                 Event::Err { code, .. } => {
                     assert_eq!(code, INLINE_PUSH_BAD_PARAMS_CODE);

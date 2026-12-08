@@ -29,9 +29,9 @@ Two paths deliver to a lane peer, both reachable from every transport:
   (`src/adapters/subscription/lane_bridge.rs:280`) →
   `notify_resource_updated`;
 - the producer-driven inline push,
-  `SubscriptionRegistry::record_bytes_with_tail`
+  `SubscriptionRegistry::record_tail_bytes`
   (`src/adapters/subscription/legacy.rs:458`) → the forwarder (`:461`) →
-  `MemoryRegistry::record_bytes_with_tail` (`memory_registry.rs:700`) →
+  `MemoryRegistry::record_tail_bytes` (`memory_registry.rs:700`) →
   `notify_lanes_inline` (`:718`) → the per-URI FIFO consumer
   (`lane_bridge.rs:440`) → `notify_ssh_output`.
 

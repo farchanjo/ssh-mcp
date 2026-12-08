@@ -7,7 +7,7 @@
 //!   command snapshots keyed by id.
 //! - `by_session: DashMap<SessionId, HashSet<CommandId>>` — secondary
 //!   index that powers `count_by_session` /
-//!   `count_running_by_session` / `list_filtered` (with a session
+//!   `count_running` / `list_filtered` (with a session
 //!   constraint) in `O(1)` after the shard lookup.
 //!
 //! ## Ownership and concurrency
@@ -135,7 +135,7 @@ impl CommandRepository for DashMapCommandRepo {
             .map_or(0, |bucket| bucket.len()))
     }
 
-    async fn count_running_by_session(&self, session_id: &SessionId) -> Result<usize, DomainError> {
+    async fn count_running(&self, session_id: &SessionId) -> Result<usize, DomainError> {
         let ids: Vec<CommandId> = self
             .by_session
             .get(session_id)
@@ -428,9 +428,7 @@ mod tests {
             .expect("failed");
         assert_eq!(repo.count_by_session(&session).await.expect("count"), 4);
         assert_eq!(
-            repo.count_running_by_session(&session)
-                .await
-                .expect("count_running"),
+            repo.count_running(&session).await.expect("count_running"),
             1
         );
     }
@@ -440,9 +438,7 @@ mod tests {
         let repo = DashMapCommandRepo::new();
         let session = SessionId::new("absent".to_string());
         assert_eq!(
-            repo.count_running_by_session(&session)
-                .await
-                .expect("count_running"),
+            repo.count_running(&session).await.expect("count_running"),
             0
         );
     }

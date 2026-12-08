@@ -17,7 +17,7 @@ const fn default_wait() -> Option<bool> {
     clippy::unnecessary_wraps,
     reason = "serde requires the fn return type to match the field type Option<T>"
 )]
-const fn default_wait_timeout_secs() -> Option<u64> {
+const fn default_wait_timeout() -> Option<u64> {
     Some(30)
 }
 
@@ -25,7 +25,7 @@ const fn default_wait_timeout_secs() -> Option<u64> {
     clippy::unnecessary_wraps,
     reason = "serde requires the fn return type to match the field type Option<T>"
 )]
-const fn default_release_when_no_subs() -> Option<bool> {
+const fn default_release() -> Option<bool> {
     Some(false)
 }
 
@@ -33,7 +33,7 @@ const fn default_release_when_no_subs() -> Option<bool> {
     clippy::unnecessary_wraps,
     reason = "serde requires the fn return type to match the field type Option<T>"
 )]
-const fn default_lifecycle_grace_ms() -> Option<u32> {
+const fn default_grace_ms() -> Option<u32> {
     Some(2_000)
 }
 
@@ -72,12 +72,12 @@ pub struct SshUploadArgs {
     /// subscribers. Default: false (legacy v4 behaviour).
     ///
     /// Type: boolean (JSON `true` or `false` — NOT the strings `"true"`/`"false"`). Default: false.
-    #[schemars(default = "default_release_when_no_subs")]
+    #[schemars(default = "default_release")]
     pub release_when_no_subs: Option<bool>,
 
     /// v5 Phase 3 — grace window in ms before auto-release fires.
     /// Default: 2000.
-    #[schemars(default = "default_lifecycle_grace_ms")]
+    #[schemars(default = "default_grace_ms")]
     pub grace_ms: Option<u32>,
 
     /// ADR 0010 — opt-in resume from the remote tail. When `true`, the
@@ -120,12 +120,12 @@ pub struct SshDownloadArgs {
     /// subscribers. Default: false (legacy v4 behaviour).
     ///
     /// Type: boolean (JSON `true` or `false` — NOT the strings `"true"`/`"false"`). Default: false.
-    #[schemars(default = "default_release_when_no_subs")]
+    #[schemars(default = "default_release")]
     pub release_when_no_subs: Option<bool>,
 
     /// v5 Phase 3 — grace window in ms before auto-release fires.
     /// Default: 2000.
-    #[schemars(default = "default_lifecycle_grace_ms")]
+    #[schemars(default = "default_grace_ms")]
     pub grace_ms: Option<u32>,
 
     /// ADR 0010 — opt-in resume from the local tail. See
@@ -158,7 +158,7 @@ pub struct SshTransferProgressArgs {
     pub wait: Option<bool>,
 
     /// Maximum seconds to block when `wait=true`. Default: 30. Cap: 300.
-    #[schemars(default = "default_wait_timeout_secs")]
+    #[schemars(default = "default_wait_timeout")]
     pub wait_timeout_secs: Option<u64>,
 }
 

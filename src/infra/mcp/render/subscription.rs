@@ -97,8 +97,8 @@ pub fn append_hygiene(
 pub fn subscribe_render(outcome: &SubscribeOutcome) -> String {
     let mut out = String::with_capacity(256);
     append_subscribe_header(&mut out, outcome);
-    append_subscribe_inline_flags(&mut out, outcome);
-    append_subscribe_advisories(&mut out, outcome);
+    append_subscribe_flags(&mut out, outcome);
+    append_subscribe_advice(&mut out, outcome);
     append_hygiene(
         &mut out,
         Some("sub_close"),
@@ -126,7 +126,7 @@ fn append_subscribe_header(out: &mut String, outcome: &SubscribeOutcome) {
 /// existing header but BEFORE any NEXT / HINT lines. Both lines are
 /// gated on `inline_push_requested` so v7.0.x callers that omit the
 /// arg keep byte-identical wires.
-fn append_subscribe_inline_flags(out: &mut String, outcome: &SubscribeOutcome) {
+fn append_subscribe_flags(out: &mut String, outcome: &SubscribeOutcome) {
     if !outcome.inline_push_requested {
         return;
     }
@@ -139,7 +139,7 @@ fn append_subscribe_inline_flags(out: &mut String, outcome: &SubscribeOutcome) {
     });
 }
 
-fn append_subscribe_advisories(out: &mut String, outcome: &SubscribeOutcome) {
+fn append_subscribe_advice(out: &mut String, outcome: &SubscribeOutcome) {
     append_next(
         out,
         &format!(
@@ -434,7 +434,7 @@ pub fn sub_stats_render(outcome: &SubStatsOutcome) -> String {
     out.push_str(&outcome.stats.queue_high_watermark.to_string());
     out.push_str("\nBLOCK_TOTAL_MS: ");
     out.push_str(&outcome.stats.block_total_ms.to_string());
-    append_sub_stats_inline_lines(&mut out, outcome);
+    append_stats_inline(&mut out, outcome);
     append_next(&mut out, "sub_filter | sub_replay | sub_close");
     out
 }
@@ -442,7 +442,7 @@ pub fn sub_stats_render(outcome: &SubStatsOutcome) -> String {
 /// ADR 0012 phase 5 -- emit the inline counters after the existing
 /// per-lane stat lines, gated on lane opt-in. Opt-out lanes keep the
 /// stats wire byte-identical to v7.0.x.
-fn append_sub_stats_inline_lines(out: &mut String, outcome: &SubStatsOutcome) {
+fn append_stats_inline(out: &mut String, outcome: &SubStatsOutcome) {
     let Some(inline) = outcome.inline else {
         return;
     };

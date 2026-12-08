@@ -59,7 +59,7 @@ variant carries the old result. Convert at the two return points:
 // read_resource, rsync short-circuit
 return outcome
     .map(|content| ReadResourceResult::new(vec![content]))
-    .map_err(|e| resource_handlers::map_rsync_read_error(&e))
+    .map_err(|e| resource_handlers::rsync_read_error(&e))
     .map(Into::into);
 // read_resource, generic path
 resource_handlers::read_resource_impl(/* ... */)
@@ -85,12 +85,12 @@ override through the documented `negotiate_initialize`:
 ```rust
 const MAX_SUPPORTED_PROTOCOL_VERSION: ProtocolVersion = ProtocolVersion::V_2025_11_25;
 
-fn supported_protocol_versions() -> &'static [ProtocolVersion] {
+fn protocol_versions() -> &'static [ProtocolVersion] {
     ProtocolVersion::known_up_to(&MAX_SUPPORTED_PROTOCOL_VERSION)
 }
 
 fn supported_protocol_versions(&self) -> Cow<'static, [ProtocolVersion]> {
-    Cow::Borrowed(supported_protocol_versions())
+    Cow::Borrowed(protocol_versions())
 }
 
 async fn initialize(
@@ -102,7 +102,7 @@ async fn initialize(
         context.peer.set_peer_info(request.clone());
     }
     if let Some(registry) = self.capability_registry.as_ref() {
-        record_inline_push_capability(registry, &self.peer_table, &context, &request);
+        record_inline_cap(registry, &self.peer_table, &context, &request);
     }
     self.negotiate_initialize(&request)
 }

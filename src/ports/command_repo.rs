@@ -52,7 +52,7 @@ pub trait LocalCommandRepository: Sync {
     /// # Errors
     ///
     /// Returns `DomainError::Storage` on backend failure.
-    async fn count_running_by_session(&self, session_id: &SessionId) -> Result<usize, DomainError>;
+    async fn count_running(&self, session_id: &SessionId) -> Result<usize, DomainError>;
 
     /// List commands filtered by optional session id and/or status.
     ///

@@ -213,7 +213,7 @@ impl RsyncSftpFsPort for RusshRsyncSftpFs {
         meta: RemoteMetadata,
     ) -> Result<(), DomainError> {
         let sftp = self.open_session(session_id).await?;
-        let attrs = remote_meta_to_attrs(meta);
+        let attrs = meta_to_attrs(meta);
         sftp.set_metadata(path.to_string(), attrs)
             .await
             .map_err(|e| translate_sftp_error("set_metadata", &e))?;
@@ -306,7 +306,7 @@ fn extract_mode_bits(attrs: &FileAttributes) -> u32 {
 /// [`FileAttributes`]. Drops the `is_dir` / `is_symlink` flags — those
 /// are never set via setstat (the SFTP server determines them at create
 /// time).
-fn remote_meta_to_attrs(meta: RemoteMetadata) -> FileAttributes {
+fn meta_to_attrs(meta: RemoteMetadata) -> FileAttributes {
     let mut attrs = FileAttributes::empty();
     if meta.mode != 0 {
         attrs.permissions = Some(meta.mode & 0o7777);
@@ -346,7 +346,7 @@ fn translate_sftp_error(op: &str, err: &SftpError) -> DomainError {
 
 #[cfg(test)]
 mod tests {
-    use super::{RusshRsyncSftpFs, remote_meta_to_attrs, translate_sftp_error};
+    use super::{RusshRsyncSftpFs, meta_to_attrs, translate_sftp_error};
     use crate::adapters::sftp::russh_sftp_adapter::SshHandleRegistry;
     use crate::domain::error::DomainError;
     use crate::domain::ids::SessionId;
@@ -392,7 +392,7 @@ mod tests {
     }
 
     #[test]
-    fn remote_meta_to_attrs_emits_only_set_fields() {
+    fn meta_to_attrs_emits_only_set_fields() {
         let meta = RemoteMetadata {
             size: 0,
             mode: 0o755,
@@ -402,7 +402,7 @@ mod tests {
             is_dir: false,
             is_symlink: false,
         };
-        let attrs = remote_meta_to_attrs(meta);
+        let attrs = meta_to_attrs(meta);
         assert_eq!(attrs.permissions, Some(0o755));
         assert_eq!(attrs.mtime, Some(1_700_000_000));
         assert_eq!(attrs.uid, Some(1000));
@@ -410,7 +410,7 @@ mod tests {
     }
 
     #[test]
-    fn remote_meta_to_attrs_skips_zero_fields() {
+    fn meta_to_attrs_skips_zero_fields() {
         let meta = RemoteMetadata {
             size: 0,
             mode: 0,
@@ -420,7 +420,7 @@ mod tests {
             is_dir: false,
             is_symlink: false,
         };
-        let attrs = remote_meta_to_attrs(meta);
+        let attrs = meta_to_attrs(meta);
         assert!(attrs.permissions.is_none());
         assert!(attrs.mtime.is_none());
         assert!(attrs.uid.is_none());
@@ -428,7 +428,7 @@ mod tests {
     }
 
     #[test]
-    fn remote_meta_to_attrs_strips_mode_to_perm_bits() {
+    fn meta_to_attrs_strips_mode_to_perm_bits() {
         let meta = RemoteMetadata {
             size: 0,
             mode: 0o100_644,
@@ -438,7 +438,7 @@ mod tests {
             is_dir: false,
             is_symlink: false,
         };
-        let attrs = remote_meta_to_attrs(meta);
+        let attrs = meta_to_attrs(meta);
         // S_IFREG | 0o644 -> 0o644 (low 12 bits including suid/sgid/sticky).
         assert_eq!(attrs.permissions, Some(0o644));
     }

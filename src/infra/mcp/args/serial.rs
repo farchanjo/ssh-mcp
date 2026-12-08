@@ -33,7 +33,7 @@ pub struct SerialOpenArgs {
     #[serde(default = "default_flow_control")]
     pub flow_control: String,
     /// Per-read timeout in milliseconds. Default `100`.
-    #[serde(default = "default_read_timeout_ms")]
+    #[serde(default = "default_read_timeout")]
     pub read_timeout_ms: u64,
     /// Maximum history buffer (bytes). `0` falls back to the
     /// adapter default (1 MiB). Default `0`.
@@ -77,7 +77,7 @@ fn default_flow_control() -> String {
     "none".to_string()
 }
 
-const fn default_read_timeout_ms() -> u64 {
+const fn default_read_timeout() -> u64 {
     100
 }
 

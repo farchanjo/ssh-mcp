@@ -58,7 +58,7 @@ of `plan.md`.
   - **Do:** `read_resource` and `get_prompt` return `ReadResourceResponse` and
     `GetPromptResponse`, converted with `Into::into` at both return points; add
     `MAX_SUPPORTED_PROTOCOL_VERSION = ProtocolVersion::V_2025_11_25`, the
-    `supported_protocol_versions` helper and the trait override, `get_info`
+    `protocol_versions` helper and the trait override, `get_info`
     advertises the constant, and `initialize` ends in
     `self.negotiate_initialize(&request)`; in `build_http_service`, build
     `StreamableHttpServerConfig::default()`, set `legacy_session_mode = true`

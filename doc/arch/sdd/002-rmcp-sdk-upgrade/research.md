@@ -218,16 +218,16 @@ the `initialize` override.
 ```rust
 const MAX_SUPPORTED_PROTOCOL_VERSION: ProtocolVersion = ProtocolVersion::V_2025_11_25;
 
-fn supported_protocol_versions() -> &'static [ProtocolVersion] {
+fn protocol_versions() -> &'static [ProtocolVersion] {
     ProtocolVersion::known_up_to(&MAX_SUPPORTED_PROTOCOL_VERSION)
 }
 
 fn supported_protocol_versions(&self) -> Cow<'static, [ProtocolVersion]> {
-    Cow::Borrowed(supported_protocol_versions())
+    Cow::Borrowed(protocol_versions())
 }
 
 async fn initialize(/* ... */) -> Result<InitializeResult, McpError> {
-    // set_peer_info + record_inline_push_capability unchanged
+    // set_peer_info + record_inline_cap unchanged
     self.negotiate_initialize(&request)
 }
 ```
@@ -275,7 +275,7 @@ In every spike case `tools/list` with the returned `Mcp-Session-Id` answers
 
 An unknown revision is answered with the version `get_info` carries. The
 `negotiate_initialize` docs say only that it negotiates against
-`supported_protocol_versions` and errors when no supported version keeps
+`protocol_versions` and errors when no supported version keeps
 `initialize`; they do not state a fallback. The MCP lifecycle does: "If the
 server supports the requested protocol version, it **MUST** respond with the
 same version. Otherwise, the server **MUST** respond with another protocol

@@ -274,7 +274,7 @@ where
 {
     let first = reader.read_byte(sess).await?;
     if first & 0x80 != 0 {
-        let extra_bytes = compat_flags_extra_bytes(first);
+        let extra_bytes = compat_extra_bytes(first);
         for _ in 0..extra_bytes {
             let _ = reader.read_byte(sess).await?;
         }
@@ -299,7 +299,7 @@ fn log_handshake_complete(sess: &WireSession) {
 /// Map a `compat_flags` varint prefix byte to the count of extra bytes
 /// that follow. Mirrors the `int_byte_extra` table in rsync 3.2.7's
 /// `io.c::read_varint` for the high-bit-set branch only.
-const fn compat_flags_extra_bytes(prefix: u8) -> usize {
+const fn compat_extra_bytes(prefix: u8) -> usize {
     if prefix & 0xc0 == 0x80 {
         1
     } else if prefix & 0xe0 == 0xc0 {
@@ -320,7 +320,7 @@ const fn compat_flags_extra_bytes(prefix: u8) -> usize {
 mod tests {
     use super::{
         MPLEX_FRAMING_MIN_PROTOCOL, RSYNC_PROTOCOL, RSYNC_PROTOCOL_MAX, RSYNC_PROTOCOL_MIN,
-        WireSession, compat_flags_extra_bytes, handshake, protocol_supported,
+        WireSession, compat_extra_bytes, handshake, protocol_supported,
     };
     use crate::adapters::rsync::wire::io::{MplexReader, MplexWriter};
     use crate::domain::error::DomainError;
@@ -376,15 +376,15 @@ mod tests {
     }
 
     #[test]
-    fn compat_flags_extra_bytes_table() {
+    fn compat_extra_bytes_table() {
         // Single-byte extension (bit 7 only).
-        assert_eq!(compat_flags_extra_bytes(0x80), 1);
+        assert_eq!(compat_extra_bytes(0x80), 1);
         // Two-byte extension (bits 7..6).
-        assert_eq!(compat_flags_extra_bytes(0xc0), 2);
+        assert_eq!(compat_extra_bytes(0xc0), 2);
         // Three-byte extension (bits 7..5).
-        assert_eq!(compat_flags_extra_bytes(0xe0), 3);
+        assert_eq!(compat_extra_bytes(0xe0), 3);
         // Four-byte extension (bits 7..4 set).
-        assert_eq!(compat_flags_extra_bytes(0xf0), 4);
+        assert_eq!(compat_extra_bytes(0xf0), 4);
     }
 
     #[tokio::test]

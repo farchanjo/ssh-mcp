@@ -27,12 +27,12 @@ pub struct MapConfig {
     command_cleanup_ttl: Duration,
     transfer_cleanup_ttl: Duration,
     shell_inactivity_ttl: Duration,
-    shell_max_buffer_size: u64,
-    command_max_buffer_size: u64,
+    shell_buffer_cap: u64,
+    command_buffer_cap: u64,
     output_default_bytes: usize,
-    output_max_bytes_cap: usize,
-    list_max_items_default: usize,
-    list_max_items_cap: usize,
+    output_bytes_cap: usize,
+    list_items_default: usize,
+    list_items_cap: usize,
     command_broadcast_cap: usize,
     shell_broadcast_cap: usize,
     transfer_broadcast_cap: usize,
@@ -42,9 +42,9 @@ pub struct MapConfig {
     notify_force_flush: Duration,
     notify_keepalive: Duration,
     peer_gc_interval: Duration,
-    max_commands_per_session: usize,
-    max_shells_per_session: usize,
-    max_transfers_per_session: usize,
+    command_limit: usize,
+    shell_limit: usize,
+    transfer_limit: usize,
 }
 
 impl MapConfig {
@@ -63,12 +63,12 @@ impl MapConfig {
             command_cleanup_ttl: Duration::from_mins(1),
             transfer_cleanup_ttl: Duration::from_mins(5),
             shell_inactivity_ttl: Duration::from_mins(10),
-            shell_max_buffer_size: 10 * 1024 * 1024,
-            command_max_buffer_size: 10 * 1024 * 1024,
+            shell_buffer_cap: 10 * 1024 * 1024,
+            command_buffer_cap: 10 * 1024 * 1024,
             output_default_bytes: 16 * 1024,
-            output_max_bytes_cap: 1024 * 1024,
-            list_max_items_default: 500,
-            list_max_items_cap: 10_000,
+            output_bytes_cap: 1024 * 1024,
+            list_items_default: 500,
+            list_items_cap: 10_000,
             command_broadcast_cap: 1024,
             shell_broadcast_cap: 1024,
             transfer_broadcast_cap: 256,
@@ -78,9 +78,9 @@ impl MapConfig {
             notify_force_flush: Duration::from_secs(1),
             notify_keepalive: Duration::from_secs(30),
             peer_gc_interval: Duration::from_secs(30),
-            max_commands_per_session: 100,
-            max_shells_per_session: 10,
-            max_transfers_per_session: 10,
+            command_limit: 100,
+            shell_limit: 10,
+            transfer_limit: 10,
         }
     }
 
@@ -130,98 +130,98 @@ impl MapConfig {
 
     /// Override [`ConfigPort::command_cleanup_ttl`].
     #[must_use]
-    pub const fn with_command_cleanup_ttl(mut self, value: Duration) -> Self {
+    pub const fn with_command_ttl(mut self, value: Duration) -> Self {
         self.command_cleanup_ttl = value;
         self
     }
 
     /// Override [`ConfigPort::transfer_cleanup_ttl`].
     #[must_use]
-    pub const fn with_transfer_cleanup_ttl(mut self, value: Duration) -> Self {
+    pub const fn with_transfer_ttl(mut self, value: Duration) -> Self {
         self.transfer_cleanup_ttl = value;
         self
     }
 
     /// Override [`ConfigPort::shell_inactivity_ttl`].
     #[must_use]
-    pub const fn with_shell_inactivity_ttl(mut self, value: Duration) -> Self {
+    pub const fn with_shell_ttl(mut self, value: Duration) -> Self {
         self.shell_inactivity_ttl = value;
         self
     }
 
-    /// Override [`ConfigPort::shell_max_buffer_size`].
+    /// Override [`ConfigPort::shell_buffer_cap`].
     #[must_use]
-    pub const fn with_shell_max_buffer_size(mut self, value: u64) -> Self {
-        self.shell_max_buffer_size = value;
+    pub const fn with_shell_bytes(mut self, value: u64) -> Self {
+        self.shell_buffer_cap = value;
         self
     }
 
-    /// Override [`ConfigPort::command_max_buffer_size`].
+    /// Override [`ConfigPort::command_buffer_cap`].
     #[must_use]
-    pub const fn with_command_max_buffer_size(mut self, value: u64) -> Self {
-        self.command_max_buffer_size = value;
+    pub const fn with_command_bytes(mut self, value: u64) -> Self {
+        self.command_buffer_cap = value;
         self
     }
 
     /// Override [`ConfigPort::output_default_bytes`].
     #[must_use]
-    pub const fn with_output_default_bytes(mut self, value: usize) -> Self {
+    pub const fn with_output_default(mut self, value: usize) -> Self {
         self.output_default_bytes = value;
         self
     }
 
-    /// Override [`ConfigPort::output_max_bytes_cap`].
+    /// Override [`ConfigPort::output_bytes_cap`].
     #[must_use]
-    pub const fn with_output_max_bytes_cap(mut self, value: usize) -> Self {
-        self.output_max_bytes_cap = value;
+    pub const fn with_output_bytes(mut self, value: usize) -> Self {
+        self.output_bytes_cap = value;
         self
     }
 
-    /// Override [`ConfigPort::list_max_items_default`].
+    /// Override [`ConfigPort::list_items_default`].
     #[must_use]
-    pub const fn with_list_max_items_default(mut self, value: usize) -> Self {
-        self.list_max_items_default = value;
+    pub const fn with_list_default(mut self, value: usize) -> Self {
+        self.list_items_default = value;
         self
     }
 
-    /// Override [`ConfigPort::list_max_items_cap`].
+    /// Override [`ConfigPort::list_items_cap`].
     #[must_use]
-    pub const fn with_list_max_items_cap(mut self, value: usize) -> Self {
-        self.list_max_items_cap = value;
+    pub const fn with_list_cap(mut self, value: usize) -> Self {
+        self.list_items_cap = value;
         self
     }
 
     /// Override [`ConfigPort::command_broadcast_cap`].
     #[must_use]
-    pub const fn with_command_broadcast_cap(mut self, value: usize) -> Self {
+    pub const fn with_command_broadcast(mut self, value: usize) -> Self {
         self.command_broadcast_cap = value;
         self
     }
 
     /// Override [`ConfigPort::shell_broadcast_cap`].
     #[must_use]
-    pub const fn with_shell_broadcast_cap(mut self, value: usize) -> Self {
+    pub const fn with_shell_broadcast(mut self, value: usize) -> Self {
         self.shell_broadcast_cap = value;
         self
     }
 
     /// Override [`ConfigPort::transfer_broadcast_cap`].
     #[must_use]
-    pub const fn with_transfer_broadcast_cap(mut self, value: usize) -> Self {
+    pub const fn with_transfer_broadcast(mut self, value: usize) -> Self {
         self.transfer_broadcast_cap = value;
         self
     }
 
     /// Override [`ConfigPort::session_broadcast_cap`].
     #[must_use]
-    pub const fn with_session_broadcast_cap(mut self, value: usize) -> Self {
+    pub const fn with_session_broadcast(mut self, value: usize) -> Self {
         self.session_broadcast_cap = value;
         self
     }
 
     /// Override [`ConfigPort::forward_broadcast_cap`].
     #[must_use]
-    pub const fn with_forward_broadcast_cap(mut self, value: usize) -> Self {
+    pub const fn with_forward_broadcast(mut self, value: usize) -> Self {
         self.forward_broadcast_cap = value;
         self
     }
@@ -235,7 +235,7 @@ impl MapConfig {
 
     /// Override [`ConfigPort::notify_force_flush`].
     #[must_use]
-    pub const fn with_notify_force_flush(mut self, value: Duration) -> Self {
+    pub const fn with_force_flush(mut self, value: Duration) -> Self {
         self.notify_force_flush = value;
         self
     }
@@ -249,29 +249,29 @@ impl MapConfig {
 
     /// Override [`ConfigPort::peer_gc_interval`].
     #[must_use]
-    pub const fn with_peer_gc_interval(mut self, value: Duration) -> Self {
+    pub const fn with_gc_interval(mut self, value: Duration) -> Self {
         self.peer_gc_interval = value;
         self
     }
 
-    /// Override [`ConfigPort::max_commands_per_session`].
+    /// Override [`ConfigPort::command_limit`].
     #[must_use]
-    pub const fn with_max_commands_per_session(mut self, value: usize) -> Self {
-        self.max_commands_per_session = value;
+    pub const fn with_command_limit(mut self, value: usize) -> Self {
+        self.command_limit = value;
         self
     }
 
-    /// Override [`ConfigPort::max_shells_per_session`].
+    /// Override [`ConfigPort::shell_limit`].
     #[must_use]
-    pub const fn with_max_shells_per_session(mut self, value: usize) -> Self {
-        self.max_shells_per_session = value;
+    pub const fn with_shell_limit(mut self, value: usize) -> Self {
+        self.shell_limit = value;
         self
     }
 
-    /// Override [`ConfigPort::max_transfers_per_session`].
+    /// Override [`ConfigPort::transfer_limit`].
     #[must_use]
-    pub const fn with_max_transfers_per_session(mut self, value: usize) -> Self {
-        self.max_transfers_per_session = value;
+    pub const fn with_transfer_limit(mut self, value: usize) -> Self {
+        self.transfer_limit = value;
         self
     }
 }
@@ -320,28 +320,28 @@ impl ConfigPort for MapConfig {
         self.shell_inactivity_ttl
     }
 
-    fn shell_max_buffer_size(&self) -> u64 {
-        self.shell_max_buffer_size
+    fn shell_buffer_cap(&self) -> u64 {
+        self.shell_buffer_cap
     }
 
-    fn command_max_buffer_size(&self) -> u64 {
-        self.command_max_buffer_size
+    fn command_buffer_cap(&self) -> u64 {
+        self.command_buffer_cap
     }
 
     fn output_default_bytes(&self) -> usize {
         self.output_default_bytes
     }
 
-    fn output_max_bytes_cap(&self) -> usize {
-        self.output_max_bytes_cap
+    fn output_bytes_cap(&self) -> usize {
+        self.output_bytes_cap
     }
 
-    fn list_max_items_default(&self) -> usize {
-        self.list_max_items_default
+    fn list_items_default(&self) -> usize {
+        self.list_items_default
     }
 
-    fn list_max_items_cap(&self) -> usize {
-        self.list_max_items_cap
+    fn list_items_cap(&self) -> usize {
+        self.list_items_cap
     }
 
     fn command_broadcast_cap(&self) -> usize {
@@ -380,16 +380,16 @@ impl ConfigPort for MapConfig {
         self.peer_gc_interval
     }
 
-    fn max_commands_per_session(&self) -> usize {
-        self.max_commands_per_session
+    fn command_limit(&self) -> usize {
+        self.command_limit
     }
 
-    fn max_shells_per_session(&self) -> usize {
-        self.max_shells_per_session
+    fn shell_limit(&self) -> usize {
+        self.shell_limit
     }
 
-    fn max_transfers_per_session(&self) -> usize {
-        self.max_transfers_per_session
+    fn transfer_limit(&self) -> usize {
+        self.transfer_limit
     }
 }
 
@@ -412,12 +412,12 @@ mod tests {
         assert_eq!(cfg.command_cleanup_ttl(), Duration::from_secs(60));
         assert_eq!(cfg.transfer_cleanup_ttl(), Duration::from_secs(300));
         assert_eq!(cfg.shell_inactivity_ttl(), Duration::from_secs(600));
-        assert_eq!(cfg.shell_max_buffer_size(), 10 * 1024 * 1024);
-        assert_eq!(cfg.command_max_buffer_size(), 10 * 1024 * 1024);
+        assert_eq!(cfg.shell_buffer_cap(), 10 * 1024 * 1024);
+        assert_eq!(cfg.command_buffer_cap(), 10 * 1024 * 1024);
         assert_eq!(cfg.output_default_bytes(), 16_384);
-        assert_eq!(cfg.output_max_bytes_cap(), 1_048_576);
-        assert_eq!(cfg.list_max_items_default(), 500);
-        assert_eq!(cfg.list_max_items_cap(), 10_000);
+        assert_eq!(cfg.output_bytes_cap(), 1_048_576);
+        assert_eq!(cfg.list_items_default(), 500);
+        assert_eq!(cfg.list_items_cap(), 10_000);
         assert_eq!(cfg.command_broadcast_cap(), 1024);
         assert_eq!(cfg.shell_broadcast_cap(), 1024);
         assert_eq!(cfg.transfer_broadcast_cap(), 256);
@@ -427,9 +427,9 @@ mod tests {
         assert_eq!(cfg.notify_force_flush(), Duration::from_secs(1));
         assert_eq!(cfg.notify_keepalive(), Duration::from_secs(30));
         assert_eq!(cfg.peer_gc_interval(), Duration::from_secs(30));
-        assert_eq!(cfg.max_commands_per_session(), 100);
-        assert_eq!(cfg.max_shells_per_session(), 10);
-        assert_eq!(cfg.max_transfers_per_session(), 10);
+        assert_eq!(cfg.command_limit(), 100);
+        assert_eq!(cfg.shell_limit(), 10);
+        assert_eq!(cfg.transfer_limit(), 10);
     }
 
     #[test]
@@ -441,11 +441,8 @@ mod tests {
         // covers the equivalence.
         assert_eq!(auto.connect_timeout(), manual.connect_timeout());
         assert_eq!(auto.max_retries(), manual.max_retries());
-        assert_eq!(auto.shell_max_buffer_size(), manual.shell_max_buffer_size());
-        assert_eq!(
-            auto.max_transfers_per_session(),
-            manual.max_transfers_per_session()
-        );
+        assert_eq!(auto.shell_buffer_cap(), manual.shell_buffer_cap());
+        assert_eq!(auto.transfer_limit(), manual.transfer_limit());
     }
 
     #[test]
@@ -457,27 +454,27 @@ mod tests {
             .with_retry_delay(Duration::from_millis(17))
             .with_inactivity_timeout(Duration::from_secs(19))
             .with_compression_enabled(false)
-            .with_command_cleanup_ttl(Duration::from_secs(23))
-            .with_transfer_cleanup_ttl(Duration::from_secs(29))
-            .with_shell_inactivity_ttl(Duration::from_secs(31))
-            .with_shell_max_buffer_size(37)
-            .with_command_max_buffer_size(41)
-            .with_output_default_bytes(43)
-            .with_output_max_bytes_cap(47)
-            .with_list_max_items_default(53)
-            .with_list_max_items_cap(59)
-            .with_command_broadcast_cap(61)
-            .with_shell_broadcast_cap(67)
-            .with_transfer_broadcast_cap(71)
-            .with_session_broadcast_cap(73)
-            .with_forward_broadcast_cap(79)
+            .with_command_ttl(Duration::from_secs(23))
+            .with_transfer_ttl(Duration::from_secs(29))
+            .with_shell_ttl(Duration::from_secs(31))
+            .with_shell_bytes(37)
+            .with_command_bytes(41)
+            .with_output_default(43)
+            .with_output_bytes(47)
+            .with_list_default(53)
+            .with_list_cap(59)
+            .with_command_broadcast(61)
+            .with_shell_broadcast(67)
+            .with_transfer_broadcast(71)
+            .with_session_broadcast(73)
+            .with_forward_broadcast(79)
             .with_notify_debounce(Duration::from_millis(83))
-            .with_notify_force_flush(Duration::from_millis(89))
+            .with_force_flush(Duration::from_millis(89))
             .with_notify_keepalive(Duration::from_secs(97))
-            .with_peer_gc_interval(Duration::from_secs(101))
-            .with_max_commands_per_session(103)
-            .with_max_shells_per_session(107)
-            .with_max_transfers_per_session(109);
+            .with_gc_interval(Duration::from_secs(101))
+            .with_command_limit(103)
+            .with_shell_limit(107)
+            .with_transfer_limit(109);
 
         assert_eq!(cfg.connect_timeout(), Duration::from_secs(7));
         assert_eq!(cfg.command_timeout(), Duration::from_secs(11));
@@ -488,12 +485,12 @@ mod tests {
         assert_eq!(cfg.command_cleanup_ttl(), Duration::from_secs(23));
         assert_eq!(cfg.transfer_cleanup_ttl(), Duration::from_secs(29));
         assert_eq!(cfg.shell_inactivity_ttl(), Duration::from_secs(31));
-        assert_eq!(cfg.shell_max_buffer_size(), 37);
-        assert_eq!(cfg.command_max_buffer_size(), 41);
+        assert_eq!(cfg.shell_buffer_cap(), 37);
+        assert_eq!(cfg.command_buffer_cap(), 41);
         assert_eq!(cfg.output_default_bytes(), 43);
-        assert_eq!(cfg.output_max_bytes_cap(), 47);
-        assert_eq!(cfg.list_max_items_default(), 53);
-        assert_eq!(cfg.list_max_items_cap(), 59);
+        assert_eq!(cfg.output_bytes_cap(), 47);
+        assert_eq!(cfg.list_items_default(), 53);
+        assert_eq!(cfg.list_items_cap(), 59);
         assert_eq!(cfg.command_broadcast_cap(), 61);
         assert_eq!(cfg.shell_broadcast_cap(), 67);
         assert_eq!(cfg.transfer_broadcast_cap(), 71);
@@ -503,9 +500,9 @@ mod tests {
         assert_eq!(cfg.notify_force_flush(), Duration::from_millis(89));
         assert_eq!(cfg.notify_keepalive(), Duration::from_secs(97));
         assert_eq!(cfg.peer_gc_interval(), Duration::from_secs(101));
-        assert_eq!(cfg.max_commands_per_session(), 103);
-        assert_eq!(cfg.max_shells_per_session(), 107);
-        assert_eq!(cfg.max_transfers_per_session(), 109);
+        assert_eq!(cfg.command_limit(), 103);
+        assert_eq!(cfg.shell_limit(), 107);
+        assert_eq!(cfg.transfer_limit(), 109);
     }
 
     #[test]

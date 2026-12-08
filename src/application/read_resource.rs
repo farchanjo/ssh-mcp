@@ -28,7 +28,7 @@
 //! to an absolute byte position. `?cursor=0` (or no `?cursor`) resets to
 //! a full snapshot. After serving the slice the use case bumps the
 //! per-peer cursor to the new tail through
-//! [`SubscriberRegistryPort::advance_peer_byte_cursor`] so the next
+//! [`SubscriberRegistryPort::advance_peer_cursor`] so the next
 //! `?cursor=auto` read sees only fresh bytes.
 //!
 //! # Concurrency contract
@@ -389,7 +389,7 @@ where
 
     /// Override the per-read payload cap in bytes (`0` disables it).
     #[must_use]
-    pub const fn with_max_read_bytes(mut self, max_read_bytes: usize) -> Self {
+    pub const fn with_read_cap(mut self, max_read_bytes: usize) -> Self {
         self.max_read_bytes = max_read_bytes;
         self
     }
@@ -534,7 +534,7 @@ where
     let end = capped_end(&snapshot.stdout, max_read_bytes);
     let data = snapshot.stdout.slice(..end);
     let cursor = start.saturating_add(u64_from_usize(data.len()));
-    let _new_cursor = subscribers.advance_peer_byte_cursor(peer_id, canonical, cursor);
+    let _new_cursor = subscribers.advance_peer_cursor(peer_id, canonical, cursor);
     let status = entity.status.to_string();
     Ok(ReadResourceOutcome::Shell {
         uri: canonical.to_string(),
@@ -579,7 +579,7 @@ where
     let (stdout, stderr, delivered) =
         split_combined_window(&snapshot.stdout, &snapshot.stderr, 0, max_read_bytes);
     let cursor = start.saturating_add(delivered);
-    let _new_cursor = subscribers.advance_peer_byte_cursor(peer_id, canonical, cursor);
+    let _new_cursor = subscribers.advance_peer_cursor(peer_id, canonical, cursor);
     let status = entity.status.to_string();
     Ok(ReadResourceOutcome::Command {
         uri: canonical.to_string(),
@@ -873,7 +873,7 @@ where
     );
     let slice = window_slice(&tail, start, max_read_bytes);
     let events_cursor = start.saturating_add(u64_from_usize(slice.len()));
-    let _new_cursor = subscribers.advance_peer_byte_cursor(peer_id, canonical, events_cursor);
+    let _new_cursor = subscribers.advance_peer_cursor(peer_id, canonical, events_cursor);
     let events = String::from_utf8_lossy(slice).into_owned();
     (events, events_cursor, events_buffer_size)
 }
@@ -1035,7 +1035,7 @@ mod tests {
                 .get(&(peer_id.clone(), uri.to_string()))
                 .map_or(0, |entry| entry.load(Ordering::Relaxed))
         }
-        fn advance_peer_byte_cursor(&self, peer_id: &PeerId, uri: &str, target: u64) -> u64 {
+        fn advance_peer_cursor(&self, peer_id: &PeerId, uri: &str, target: u64) -> u64 {
             let entry = self
                 .cursors
                 .entry((peer_id.clone(), uri.to_string()))
@@ -1043,7 +1043,7 @@ mod tests {
             entry.fetch_max(target, Ordering::Relaxed);
             entry.load(Ordering::Relaxed)
         }
-        fn gc_closed_peers(&self) -> usize {
+        fn sweep_peers(&self) -> usize {
             0
         }
         fn tail_snapshot(&self, kind: ResourceKind, resource_id: &str) -> Bytes {
@@ -1750,7 +1750,7 @@ mod tests {
     #[tokio::test(flavor = "multi_thread")]
     async fn read_shell_is_capped_per_call() {
         let mut h = build_harness();
-        h.uc = h.uc.with_max_read_bytes(10);
+        h.uc = h.uc.with_read_cap(10);
         seed_shell(&h.shells, "sh-cap", "s-1").await;
         h.output.set_shell(OutputSnapshot {
             byte_cursor: 0,
@@ -1792,7 +1792,7 @@ mod tests {
     #[tokio::test(flavor = "multi_thread")]
     async fn read_command_is_capped_per_call() {
         let mut h = build_harness();
-        h.uc = h.uc.with_max_read_bytes(12);
+        h.uc = h.uc.with_read_cap(12);
         seed_command(&h.commands, "c-cap", "s-1", "echo hi").await;
         h.output.set_command(OutputSnapshot {
             byte_cursor: 0,
@@ -1830,7 +1830,7 @@ mod tests {
     #[tokio::test(flavor = "multi_thread")]
     async fn read_forward_is_capped_per_call() {
         let mut h = build_harness();
-        h.uc = h.uc.with_max_read_bytes(10);
+        h.uc = h.uc.with_read_cap(10);
         seed_forward(&h.forwards, "f-cap", "s-1").await;
         h.subscribers.set_tail(
             ResourceKind::Forward,
@@ -1867,7 +1867,7 @@ mod tests {
     #[tokio::test(flavor = "multi_thread")]
     async fn auto_cursor_paginates_without_skip_or_freeze() {
         let mut h = build_harness();
-        h.uc = h.uc.with_max_read_bytes(8);
+        h.uc = h.uc.with_read_cap(8);
         seed_shell(&h.shells, "sh-page", "s-1").await;
         h.output.set_shell(OutputSnapshot {
             byte_cursor: 0,
@@ -1913,7 +1913,7 @@ mod tests {
     #[tokio::test(flavor = "multi_thread")]
     async fn cap_boundary_is_utf8_safe() {
         let mut h = build_harness();
-        h.uc = h.uc.with_max_read_bytes(6);
+        h.uc = h.uc.with_read_cap(6);
         seed_shell(&h.shells, "sh-utf8", "s-1").await;
         let full = "abcd😀ef".as_bytes().to_vec();
         h.output.set_shell(OutputSnapshot {

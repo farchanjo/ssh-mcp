@@ -20,7 +20,7 @@ use std::path::PathBuf;
 use russh::{client, keys};
 use tracing::{info, warn};
 
-use crate::adapters::config::internal::{resolve_known_hosts_path, resolve_skip_host_key_check};
+use crate::adapters::config::internal::{known_hosts_path, skip_hostkey_check};
 
 /// Client handler for russh performing TOFU host-key verification.
 ///
@@ -51,8 +51,8 @@ impl SshClientHandler {
         Self {
             host: host.to_string(),
             port,
-            known_hosts_path: resolve_known_hosts_path(),
-            skip_verification: resolve_skip_host_key_check(),
+            known_hosts_path: known_hosts_path(),
+            skip_verification: skip_hostkey_check(),
         }
     }
 

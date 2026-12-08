@@ -16,10 +16,10 @@
 //!    rebuilds after the lane mpsc fills.
 //! 4. `t08_filter_regex_drops_match` — a regex filter forwards
 //!    matching events and silently drops the rest.
-//! 5. `t09_sub_leak_risk_warn` — the leak watcher fires a `Warn`
+//! 5. `t09_sub_leak_warn_secs` — the leak watcher fires a `Warn`
 //!    alert after the threshold, and stays silent when
 //!    `release_when_no_subs=true`.
-//! 6. `t10_sub_leak_risk_warn_propagates_via_progress` — the
+//! 6. `t10_sub_leak_warn_secs_propagates_via_progress` — the
 //!    `LeakWarnBridge` consumer-side wiring forwards alerts onto the
 //!    `notifications/progress` channel when `_meta.progressToken` is
 //!    set (no-op otherwise).
@@ -47,11 +47,11 @@ use ssh_mcp::adapters::lifecycle::refcount::RefcountedLifecycleAdapter;
 use ssh_mcp::adapters::subscription::subscriber_lane::{LaneMsg, SubscriberLaneAdapter};
 use ssh_mcp::application::subscription_admin::subscribe::{SubscribeRequest, SubscribeUseCase};
 use ssh_mcp::application::subscription_admin::toggle::{PauseSubUseCase, SubToggleRequest};
-use ssh_mcp::composition::prod::{build_server, build_server_with_leak_watcher};
+use ssh_mcp::composition::prod::{build_leak_server, build_server};
 use ssh_mcp::domain::ids::SessionId;
 use ssh_mcp::domain::lifecycle::LifecyclePolicy;
 use ssh_mcp::domain::subscription::{FilterRule, LagPolicy, SubId, SubscriptionLifetime};
-use ssh_mcp::infra::mcp::leak_warn_bridge::{LeakWarnBridgeHandle, spawn_bridge_with_receiver};
+use ssh_mcp::infra::mcp::leak_warn_bridge::{LeakWarnBridgeHandle, spawn_with_receiver};
 use ssh_mcp::infra::mcp::progress::ProgressEmitter;
 use ssh_mcp::ports::lifecycle_policy::LifecyclePolicyPort;
 use ssh_mcp::ports::notifier::LaneNotifierBridge;
@@ -225,7 +225,7 @@ async fn t08_filter_regex_drops_match() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn t09_sub_leak_risk_warn() {
+async fn t09_sub_leak_warn_secs() {
     // 1. A resource opened with the default policy
     //    (release_when_no_subs=false) past the warn threshold MUST
     //    fire a SUB_LEAK_RISK Warn alert.
@@ -343,7 +343,7 @@ async fn t12_pause_resume_round_trip_via_lane_admin() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn t10_sub_leak_risk_warn_propagates_via_progress() {
+async fn t10_sub_leak_warn_secs_propagates_via_progress() {
     // 1. Spawn the leak watcher on an in-memory adapter.
     // 2. Track a resource that will leak past the warn threshold.
     // 3. Wire a `LeakWarnBridge` reading from the watcher's broadcast.
@@ -373,8 +373,7 @@ async fn t10_sub_leak_risk_warn_propagates_via_progress() {
     // The bridge is a no-op when the inbound emitter has no
     // `progressToken`. Cover both branches so the spec is fully
     // exercised.
-    let noop_bridge =
-        spawn_bridge_with_receiver(ProgressEmitter::disabled(), handle.watcher.subscribe());
+    let noop_bridge = spawn_with_receiver(ProgressEmitter::disabled(), handle.watcher.subscribe());
     assert!(
         noop_bridge.task.is_none(),
         "disabled emitter must collapse to a noop bridge"
@@ -418,7 +417,7 @@ async fn t11_list_sessions_includes_warn() {
     //    `current_alerts()` surfaces the alert — the same probe the
     //    `ssh_sessions` / `ssh_commands` / `resources/list`
     //    handlers consult to append the WARN line.
-    let (server, lifecycle, leak_handle, _capability_registry) = build_server_with_leak_watcher();
+    let (server, lifecycle, leak_handle, _capability_registry) = build_leak_server();
     lifecycle.track_resource(
         ResourceKind::Shell,
         "leaky-t11",
@@ -456,13 +455,13 @@ async fn t11_list_sessions_includes_warn() {
     // produced from the same probe surface — exercises the end-to-end
     // contract that this test covers.
     use ssh_mcp::application::list_sessions::ListSessionsOutcome;
-    use ssh_mcp::infra::mcp::render::connection::list_sessions_render_with_warnings;
+    use ssh_mcp::infra::mcp::render::connection::sessions_warned_render;
     let outcome = ListSessionsOutcome {
         healthy: vec![],
         removed_dead: vec![],
         total: 0,
     };
-    let body = list_sessions_render_with_warnings(outcome, &alerts);
+    let body = sessions_warned_render(outcome, &alerts);
     assert!(
         body.contains("WARN: SUB_LEAK_RISK shell://leaky-t11/output"),
         "ssh_sessions response body must include WARN line, body: {body}"
@@ -479,7 +478,7 @@ async fn t11_list_sessions_includes_warn() {
 ///   1. Server advertises `experimental.ssh_inline_push` in its
 ///      [`ServerHandler::get_info`] response.
 ///   2. A client that echoes the same capability triggers
-///      [`record_inline_push_capability`] (driven here through the
+///      [`record_inline_cap`] (driven here through the
 ///      pure helper to keep the test transport-free).
 ///   3. The subsequent `sub_open inline_push=true` call consults the
 ///      capability registry that the handshake just wrote, so the
@@ -530,7 +529,7 @@ async fn t_inline_push_handshake_records_capability() {
     // (2) Simulate the client's `initialize` echo. The production
     // override resolves the peer through the rmcp `PeerTable`; the
     // unit-test surface goes through the pure recording helper
-    // (`record_inline_push_for_peer` is `pub(crate)` so this
+    // (`record_inline_peer` is `pub(crate)` so this
     // integration test calls `record_capability` directly to mirror
     // the side-effect that the override produces).
     let registry = Arc::new(CapabilityRegistry::new());
@@ -699,7 +698,7 @@ async fn t_inline_push_full_handshake_to_byte_delivery() {
 
     let producer_bytes: Vec<u8> = (0_u8..100).collect();
     bridge
-        .notify_lanes_with_bytes("shell://e2e/output", &producer_bytes)
+        .notify_all_bytes("shell://e2e/output", &producer_bytes)
         .await;
 
     let inline = notifier.inline.lock().unwrap();
@@ -800,7 +799,7 @@ async fn t_inline_push_split_fragments_over_max() {
     // boundary (no continuation-byte back-walk).
     let producer_bytes: Vec<u8> = (0..TOTAL).map(|i| 32_u8 + (i % 95) as u8).collect();
     bridge
-        .notify_lanes_with_bytes("shell://split/output", &producer_bytes)
+        .notify_all_bytes("shell://split/output", &producer_bytes)
         .await;
 
     let inline = notifier.inline.lock().unwrap();
@@ -823,13 +822,13 @@ async fn t_inline_push_split_fragments_over_max() {
 }
 
 /// ADR 0012 phase 9 -- end-to-end byte-tail plumbing through the
-/// production `SUBSCRIPTION_REGISTRY.record_bytes_with_tail` entry
+/// production `SUBSCRIPTION_REGISTRY.record_tail_bytes` entry
 /// point. Proves that a producer that already drives the legacy
 /// `record_bytes` counter can opt in to inline push by simply
 /// flipping the method, and the raw byte tail lands on an opt-in
 /// lane synchronously.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn t_inline_push_record_bytes_with_tail_round_trip() {
+async fn t_inline_push_record_tail_bytes_round_trip() {
     use ssh_mcp::adapters::capability::registry::{CapabilityFlag, CapabilityRegistry};
     use ssh_mcp::adapters::id_generator::uuid::UuidIds;
     use ssh_mcp::adapters::subscription::lane_bridge::LaneFanoutBridge;
@@ -894,7 +893,7 @@ async fn t_inline_push_record_bytes_with_tail_round_trip() {
         LaneFanoutBridge::with_inline_max(Arc::clone(&lanes), Arc::clone(&notifier), 64 * 1024);
 
     // Install the bridge on the singleton legacy registry's forwarder
-    // path so `record_bytes_with_tail` reaches the lane fan-out.
+    // path so `record_tail_bytes` reaches the lane fan-out.
     // The legacy registry exposes `install_forwarder` for this.
     let bridge_dyn: Arc<dyn ssh_mcp::ports::notifier::LaneNotifierBridge> =
         Arc::clone(&bridge) as Arc<dyn ssh_mcp::ports::notifier::LaneNotifierBridge>;
@@ -920,11 +919,11 @@ async fn t_inline_push_record_bytes_with_tail_round_trip() {
     assert!(outcome.inline_push_honored);
 
     // Drive the bridge synchronously (matches the production path:
-    // producer -> SUBSCRIPTION_REGISTRY.record_bytes_with_tail ->
+    // producer -> SUBSCRIPTION_REGISTRY.record_tail_bytes ->
     // tokio::spawn(notify_lanes_inline)).
     let producer_bytes: Vec<u8> = b"phase-9-byte-tail-plumbing".to_vec();
     bridge
-        .notify_lanes_inline_bytes("shell://phase9-shell/output", &producer_bytes)
+        .notify_inline_bytes("shell://phase9-shell/output", &producer_bytes)
         .await;
 
     // Give the spawned task a tick to land if it ran async.

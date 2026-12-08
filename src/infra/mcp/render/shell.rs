@@ -16,9 +16,7 @@ use crate::application::write_shell::WriteShellOutcome;
 use crate::domain::ids::{AgentId, SessionId};
 use crate::domain::shell::ShellEntity;
 use crate::infra::mcp::helpers::nonce::generate_nonce;
-use crate::infra::mcp::helpers::output::{
-    render_output_block, sanitize_value, truncate_utf8_safe_tail,
-};
+use crate::infra::mcp::helpers::output::{render_output_block, sanitize_value, truncate_tail_utf8};
 use crate::infra::mcp::render::{append_next_line, append_subscribe_hint};
 
 /// Default byte cap applied to data blocks when the request did not
@@ -29,22 +27,19 @@ const DEFAULT_OUTPUT_BYTES: usize = 16 * 1024;
 /// Render an [`OpenShellOutcome`] as the v3 `SSH_SHELL_OPEN` block.
 #[must_use]
 pub fn shell_open_render(outcome: OpenShellOutcome) -> String {
-    shell_open_render_with_initial(outcome, None)
+    shell_open_initial(outcome, None)
 }
 
 /// v4.7-step7 variant of [`shell_open_render`].
 ///
 /// Injects an `INITIAL_BUFFER:` line right after the standard fields
-/// when the inbound `peek_initial_shell_buffer` poll captured non-empty
+/// when the inbound `peek_shell_buffer` poll captured non-empty
 /// stdout within the budget. `initial_buffer` carries the head-truncated
 /// byte slice (already capped by
 /// [`crate::infra::mcp::tool_router::SSH_SHELL_OPEN_INITIAL_BUFFER_MAX_BYTES`]).
 /// Pass `None` to retain the byte-identical legacy shape.
 #[must_use]
-pub fn shell_open_render_with_initial(
-    outcome: OpenShellOutcome,
-    initial_buffer: Option<&[u8]>,
-) -> String {
+pub fn shell_open_initial(outcome: OpenShellOutcome, initial_buffer: Option<&[u8]>) -> String {
     let OpenShellOutcome {
         shell,
         session_id,
@@ -52,9 +47,9 @@ pub fn shell_open_render_with_initial(
     } = outcome;
     let shell_id = shell.id.as_str().to_string();
     let mut out = String::with_capacity(384);
-    append_shell_open_header(&mut out, &shell, &shell_id, &session_id, agent_id.as_ref());
+    append_open_header(&mut out, &shell, &shell_id, &session_id, agent_id.as_ref());
     if let Some(bytes) = initial_buffer.filter(|b| !b.is_empty()) {
-        append_initial_buffer_line(&mut out, bytes);
+        append_initial_line(&mut out, bytes);
     }
     // v5 Phase 3 — subscribe is RECOMMENDED for shells: polling via
     // ssh_shell_read still works, but push deletes the polling latency.
@@ -64,15 +59,15 @@ pub fn shell_open_render_with_initial(
             "RECOMMENDED: sub_open uri=shell://{shell_id}/output. Falls back gracefully if you skip (use ssh_shell_read)."
         ),
     );
-    append_next_line(&mut out, &next_hint_for_shell_open(&shell_id));
+    append_next_line(&mut out, &next_shell_open(&shell_id));
     out
 }
 
 /// Stamp the canonical `SSH_SHELL_OPEN` field block into `out`.
 ///
-/// Pulled out so [`shell_open_render_with_initial`] stays under the
+/// Pulled out so [`shell_open_initial`] stays under the
 /// 30-line ceiling.
-fn append_shell_open_header(
+fn append_open_header(
     out: &mut String,
     shell: &ShellEntity,
     shell_id: &str,
@@ -100,7 +95,7 @@ fn append_shell_open_header(
 /// The bytes arrive already head-capped; `sanitize_value` escapes
 /// control chars the same way the rest of the markdown shape does so
 /// multi-line banners stay on a single line.
-fn append_initial_buffer_line(out: &mut String, bytes: &[u8]) {
+fn append_initial_line(out: &mut String, bytes: &[u8]) {
     let lossy = String::from_utf8_lossy(bytes);
     out.push_str("\nINITIAL_BUFFER: ");
     out.push_str(&sanitize_value(&lossy));
@@ -110,7 +105,7 @@ fn append_initial_buffer_line(out: &mut String, bytes: &[u8]) {
 ///
 /// v5 Phase 3 ordering: `sub_open` FIRST (push), then drive the
 /// shell, with the polling fallback (`ssh_shell_read`) listed last.
-fn next_hint_for_shell_open(shell_id: &str) -> String {
+fn next_shell_open(shell_id: &str) -> String {
     format!(
         "sub_open uri=shell://{shell_id}/output | \
          ssh_shell_write | \
@@ -132,14 +127,14 @@ pub fn shell_write_render(outcome: WriteShellOutcome) -> String {
     out.push_str(shell_id.as_str());
     out.push_str("\nBYTES_SENT: ");
     out.push_str(&bytes_written.to_string());
-    append_subscribe_hint(&mut out, &shell_drive_await_push_hint(shell_id.as_str()));
-    append_next_line(&mut out, &next_hint_for_shell_drive(shell_id.as_str()));
+    append_subscribe_hint(&mut out, &await_push_hint(shell_id.as_str()));
+    append_next_line(&mut out, &next_shell_drive(shell_id.as_str()));
     out
 }
 
 /// Render a [`SendKeyOutcome`] as the v3 `SSH_SHELL_PRESS` block.
 #[must_use]
-pub fn shell_send_key_render(outcome: SendKeyOutcome) -> String {
+pub fn shell_press_render(outcome: SendKeyOutcome) -> String {
     let SendKeyOutcome {
         shell_id,
         key_label,
@@ -161,8 +156,8 @@ pub fn shell_send_key_render(outcome: SendKeyOutcome) -> String {
     out.push_str(&repeat.to_string());
     out.push_str("\nBYTES_SENT: ");
     out.push_str(&bytes_sent.to_string());
-    append_subscribe_hint(&mut out, &shell_drive_await_push_hint(shell_id.as_str()));
-    append_next_line(&mut out, &next_hint_for_shell_drive(shell_id.as_str()));
+    append_subscribe_hint(&mut out, &await_push_hint(shell_id.as_str()));
+    append_next_line(&mut out, &next_shell_drive(shell_id.as_str()));
     out
 }
 
@@ -177,7 +172,7 @@ pub fn shell_send_key_render(outcome: SendKeyOutcome) -> String {
 /// `resources/read?cursor=auto`, NOT actively poll with
 /// `ssh_shell_wait_for`. The wait-for tool is reserved for explicit
 /// regex prompt-gating; polling alternatives appear last as fallbacks.
-fn next_hint_for_shell_drive(shell_id: &str) -> String {
+fn next_shell_drive(shell_id: &str) -> String {
     format!(
         "sub_open uri=shell://{shell_id}/output (await push if not subscribed) | \
          resources/read shell://{shell_id}/output?cursor=auto (drain delta on push) | \
@@ -196,7 +191,7 @@ fn next_hint_for_shell_drive(shell_id: &str) -> String {
 /// and then drain via `resources/read?cursor=auto`. This hint nudges
 /// the model toward sleeping on the push channel instead of issuing a
 /// follow-up tool call.
-fn shell_drive_await_push_hint(shell_id: &str) -> String {
+fn await_push_hint(shell_id: &str) -> String {
     format!(
         "RECOMMENDED: response arrives via push on shell://{shell_id}/output. Wait for notifications/resources/updated, then drain with resources/read?cursor=auto. Do NOT call ssh_shell_wait_for unless you need to gate on a specific regex."
     )
@@ -232,7 +227,7 @@ pub fn shell_read_render(outcome: ReadShellOutcome) -> String {
     out.push('\n');
     out.push_str(&data_block);
     if matches!(status, ReadShellStatus::Open | ReadShellStatus::Timeout) {
-        append_shell_read_subscribe_steering(&mut out, shell_id.as_str());
+        append_subscribe_steering(&mut out, shell_id.as_str());
     }
     out
 }
@@ -241,7 +236,7 @@ pub fn shell_read_render(outcome: ReadShellOutcome) -> String {
 /// `ssh_shell_read` response. Polling is strictly cheaper to replace
 /// with `sub_open uri=shell://<id>/output` — this steering nudges the
 /// LLM off the poll loop.
-fn append_shell_read_subscribe_steering(out: &mut String, shell_id: &str) {
+fn append_subscribe_steering(out: &mut String, shell_id: &str) {
     append_subscribe_hint(
         out,
         &format!(
@@ -261,7 +256,7 @@ fn append_shell_read_subscribe_steering(out: &mut String, shell_id: &str) {
 /// Render a [`WaitForPatternOutcome`] as the v3
 /// `SSH_SHELL_WAIT_FOR` block.
 #[must_use]
-pub fn shell_wait_for_render(outcome: &WaitForPatternOutcome) -> String {
+pub fn wait_for_render(outcome: &WaitForPatternOutcome) -> String {
     let nonce = generate_nonce();
     let (status_label, matched) = match outcome.status {
         WaitForPatternStatus::Matched => ("MATCHED", outcome.matched_pattern.as_deref()),
@@ -274,7 +269,7 @@ pub fn shell_wait_for_render(outcome: &WaitForPatternOutcome) -> String {
     // disagree (a boundary back-walk can drop a few trailing bytes).
     let cap = outcome.max_output_bytes.unwrap_or(DEFAULT_OUTPUT_BYTES);
     let data_block = render_output_block("data", &nonce, &outcome.data, cap, None);
-    let bytes_returned = truncate_utf8_safe_tail(&outcome.data, cap).1.shown_bytes;
+    let bytes_returned = truncate_tail_utf8(&outcome.data, cap).1.shown_bytes;
     let mut out = String::with_capacity(192 + data_block.len());
     out.push_str("SSH_SHELL_WAIT_FOR: ");
     out.push_str(status_label);
@@ -288,7 +283,7 @@ pub fn shell_wait_for_render(outcome: &WaitForPatternOutcome) -> String {
     out.push_str(&bytes_returned.to_string());
     out.push('\n');
     out.push_str(&data_block);
-    if let Some(hint) = next_hint_for_wait_for(outcome.status, outcome.shell_id.as_str()) {
+    if let Some(hint) = next_wait_for(outcome.status, outcome.shell_id.as_str()) {
         append_next_line(&mut out, &hint);
     }
     out
@@ -300,7 +295,7 @@ pub fn shell_wait_for_render(outcome: &WaitForPatternOutcome) -> String {
 /// caller usually wants to drive the shell again — but the response
 /// to that drive should arrive via push, not via another `wait_for`.
 /// `Closed` is terminal — no `NEXT`.
-fn next_hint_for_wait_for(status: WaitForPatternStatus, shell_id: &str) -> Option<String> {
+fn next_wait_for(status: WaitForPatternStatus, shell_id: &str) -> Option<String> {
     match status {
         WaitForPatternStatus::Matched => Some(format!(
             "sub_open uri=shell://{shell_id}/output (await push for the next response) | \
@@ -334,7 +329,7 @@ pub fn shell_close_render(outcome: &CloseShellOutcome) -> String {
 /// Build the open-shell structured payload mirroring [`shell_open_render`].
 #[must_use]
 pub fn shell_open_structured(outcome: &OpenShellOutcome) -> Value {
-    shell_open_structured_with_initial(outcome, None)
+    shell_initial_structured(outcome, None)
 }
 
 /// v4.7-step7 variant of [`shell_open_structured`].
@@ -344,7 +339,7 @@ pub fn shell_open_structured(outcome: &OpenShellOutcome) -> Value {
 /// when the peek returned empty (and never overrides the legacy `next`
 /// advisory).
 #[must_use]
-pub fn shell_open_structured_with_initial(
+pub fn shell_initial_structured(
     outcome: &OpenShellOutcome,
     initial_buffer: Option<&[u8]>,
 ) -> Value {
@@ -391,9 +386,9 @@ pub fn shell_write_structured(outcome: &WriteShellOutcome) -> Value {
     })
 }
 
-/// Build the send-key structured payload mirroring [`shell_send_key_render`].
+/// Build the send-key structured payload mirroring [`shell_press_render`].
 #[must_use]
-pub fn shell_send_key_structured(outcome: &SendKeyOutcome) -> Value {
+pub fn shell_press_structured(outcome: &SendKeyOutcome) -> Value {
     let modifiers: Vec<String> = outcome
         .modifier_label
         .as_ref()
@@ -430,7 +425,7 @@ const fn read_status_lower(s: ReadShellStatus) -> &'static str {
 #[must_use]
 pub fn shell_read_structured(outcome: &ReadShellOutcome, cleared: bool) -> Value {
     let cap = outcome.max_output_bytes.unwrap_or(DEFAULT_OUTPUT_BYTES);
-    let (data, info) = truncate_utf8_safe_tail(&outcome.data, cap);
+    let (data, info) = truncate_tail_utf8(&outcome.data, cap);
     json!({
         "tool":     "ssh_shell_read",
         "status":   read_status_lower(outcome.status),
@@ -443,7 +438,7 @@ pub fn shell_read_structured(outcome: &ReadShellOutcome, cleared: bool) -> Value
     })
 }
 
-const fn wait_for_status_lower(s: WaitForPatternStatus) -> &'static str {
+const fn wait_status_lower(s: WaitForPatternStatus) -> &'static str {
     match s {
         WaitForPatternStatus::Matched => "matched",
         WaitForPatternStatus::Timeout => "timeout",
@@ -452,11 +447,11 @@ const fn wait_for_status_lower(s: WaitForPatternStatus) -> &'static str {
 }
 
 /// Build the wait-for-pattern structured payload mirroring
-/// [`shell_wait_for_render`].
+/// [`wait_for_render`].
 #[must_use]
-pub fn shell_wait_for_structured(outcome: &WaitForPatternOutcome) -> Value {
+pub fn wait_for_structured(outcome: &WaitForPatternOutcome) -> Value {
     let cap = outcome.max_output_bytes.unwrap_or(DEFAULT_OUTPUT_BYTES);
-    let (data, info) = truncate_utf8_safe_tail(&outcome.data, cap);
+    let (data, info) = truncate_tail_utf8(&outcome.data, cap);
     let next = match outcome.status {
         WaitForPatternStatus::Matched => Some(json!([
             "sub_open uri=shell://<shell_id>/output (await push for the next response)",
@@ -474,7 +469,7 @@ pub fn shell_wait_for_structured(outcome: &WaitForPatternOutcome) -> Value {
     };
     json!({
         "tool":     "ssh_shell_wait_for",
-        "status":   wait_for_status_lower(outcome.status),
+        "status":   wait_status_lower(outcome.status),
         "shell_id": outcome.shell_id.as_str(),
         "matched_pattern": outcome.matched_pattern,
         "stdout":   data,
@@ -496,8 +491,8 @@ pub fn shell_close_structured(outcome: &CloseShellOutcome) -> Value {
 #[cfg(test)]
 mod tests {
     use super::{
-        shell_close_render, shell_read_render, shell_send_key_render, shell_wait_for_render,
-        shell_write_render,
+        shell_close_render, shell_press_render, shell_read_render, shell_write_render,
+        wait_for_render,
     };
     use crate::application::close_shell::CloseShellOutcome;
     use crate::application::read_shell::{ReadShellOutcome, ReadShellStatus};
@@ -555,7 +550,7 @@ mod tests {
 
     #[test]
     fn send_key_emits_await_push_hint_and_subscribe_first_next() {
-        let m = shell_send_key_render(SendKeyOutcome {
+        let m = shell_press_render(SendKeyOutcome {
             shell_id: ShellId::new("shell-1".to_string()),
             key_label: "enter".to_string(),
             modifier_label: None,
@@ -577,7 +572,7 @@ mod tests {
 
     #[test]
     fn wait_for_matched_next_leads_with_subscribe() {
-        let m = shell_wait_for_render(&WaitForPatternOutcome {
+        let m = wait_for_render(&WaitForPatternOutcome {
             shell_id: ShellId::new("shell-1".to_string()),
             status: WaitForPatternStatus::Matched,
             matched_pattern: Some("$ ".to_string()),
@@ -595,7 +590,7 @@ mod tests {
 
     #[test]
     fn wait_for_timeout_next_leads_with_subscribe() {
-        let m = shell_wait_for_render(&WaitForPatternOutcome {
+        let m = wait_for_render(&WaitForPatternOutcome {
             shell_id: ShellId::new("shell-1".to_string()),
             status: WaitForPatternStatus::Timeout,
             matched_pattern: None,
@@ -615,7 +610,7 @@ mod tests {
 
     #[test]
     fn send_key_renders_modifiers_when_set() {
-        let m = shell_send_key_render(SendKeyOutcome {
+        let m = shell_press_render(SendKeyOutcome {
             shell_id: ShellId::new("shell-1".to_string()),
             key_label: "arrow_up".to_string(),
             modifier_label: Some("shift+ctrl".to_string()),
@@ -646,7 +641,7 @@ mod tests {
 
     #[test]
     fn wait_for_matched_includes_pattern() {
-        let m = shell_wait_for_render(&WaitForPatternOutcome {
+        let m = wait_for_render(&WaitForPatternOutcome {
             shell_id: ShellId::new("shell-1".to_string()),
             status: WaitForPatternStatus::Matched,
             matched_pattern: Some("$ ".to_string()),

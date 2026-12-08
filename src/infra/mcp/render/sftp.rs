@@ -97,7 +97,7 @@ fn render_started(
         to,
         total_bytes,
     );
-    append_resumed_from_line(&mut out, resumed_from);
+    append_resumed_line(&mut out, resumed_from);
     append_started_advisories(&mut out, transfer_id);
     out
 }
@@ -105,7 +105,7 @@ fn render_started(
 /// Emit the ADR 0010 `RESUMED_FROM:` line when the transfer resumed
 /// from a non-zero offset. Skipped on fresh transfers so the v6.0 wire
 /// shape is byte-identical for callers who never set `resume=true`.
-fn append_resumed_from_line(out: &mut String, resumed_from: u64) {
+fn append_resumed_line(out: &mut String, resumed_from: u64) {
     if resumed_from == 0 {
         return;
     }
@@ -158,14 +158,14 @@ fn append_started_advisories(out: &mut String, transfer_id: &str) {
             "RECOMMENDED: sub_open uri=transfer://{transfer_id}/progress. Falls back gracefully if you skip (use ssh_transfer_progress wait=true)."
         ),
     );
-    append_next_line(out, &next_hint_for_transfer(transfer_id));
+    append_next_line(out, &next_for_transfer(transfer_id));
 }
 
 /// Successor tools after an SFTP `STARTED` response.
 ///
 /// v5 Phase 3 ordering: `sub_open` FIRST (push), then the long-poll
 /// fallback.
-fn next_hint_for_transfer(transfer_id: &str) -> String {
+fn next_for_transfer(transfer_id: &str) -> String {
     format!(
         "sub_open uri=transfer://{transfer_id}/progress | \
          ssh_transfer_progress(transfer_id={transfer_id}, wait=true) (poll fallback)"
@@ -231,14 +231,14 @@ fn render_progress_block(
     out.push_str(&total_bytes.to_string());
     out.push_str(" bytes)");
     if in_flight {
-        append_next_line(&mut out, &next_hint_for_in_flight_transfer(transfer_id));
+        append_next_line(&mut out, &next_in_flight(transfer_id));
     }
     out
 }
 
 /// Successor advisory while a transfer is still in flight — subscribe
 /// for push progress events or long-poll the same tool to terminal.
-fn next_hint_for_in_flight_transfer(transfer_id: &str) -> String {
+fn next_in_flight(transfer_id: &str) -> String {
     format!(
         "sub_open uri=transfer://{transfer_id}/progress (preferred) | \
          ssh_transfer_progress(transfer_id={transfer_id}, wait=true) (poll fallback)"
@@ -345,7 +345,7 @@ const fn transfer_direction_lower(d: TransferDirection) -> &'static str {
 /// Build the transfer-progress structured payload mirroring
 /// [`transfer_progress_render`].
 #[must_use]
-pub fn transfer_progress_structured(result: &GetTransferProgressResult) -> Value {
+pub fn transfer_progress(result: &GetTransferProgressResult) -> Value {
     let percent = compute_percent(result.bytes_transferred, result.total_bytes);
     let next = matches!(result.status, TransferStatus::Running).then(|| {
         let id = result.transfer_id.as_str();

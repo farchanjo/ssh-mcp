@@ -24,7 +24,7 @@ Two more are rmcp trait methods and cannot be renamed without breaking the
 test names: `get_or_mint`, `get_with_fingerprint`, `get_file`, `get_meta`,
 `set_connect_gate`, `set_healthy`, `set_last_health_check`, `set_relay`,
 `set_shell`, `set_command`, `set_tail`,
-`get_command_output_render`, `get_command_output_structured`, and the
+`command_output_render`, `command_output_structured`, and the
 `set_filter_*` test functions.
 
 Supersession (2026-12-08): ADR 0018 replaces `set_healthy` and
@@ -72,8 +72,8 @@ Chosen option: **Option A**.
   `set_connect_gate` -> `connect_gate`, `set_healthy` -> `healthy`,
   `set_last_health_check` -> `last_health_check`, `set_relay` -> `relay`,
   `set_shell` -> `shell`, `set_command` -> `command`, `set_tail` -> `tail`,
-  `get_command_output_render` -> `command_output_render`,
-  `get_command_output_structured` -> `command_output_structured`.
+  `command_output_render` -> `command_output_render`,
+  `command_output_structured` -> `command_output_structured`.
 - Superseded (2026-12-08) by ADR 0018: `set_healthy` -> `healthy` and
   `set_last_health_check` -> `last_health_check` become one `health_probe`;
   the session tests keep their names. The remaining renames stand.

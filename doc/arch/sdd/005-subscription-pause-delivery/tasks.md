@@ -47,7 +47,7 @@ every task that builds are in `doc/arch/quality/verification-baseline.md`
 - [x] **T002 Gate the four delivery sites and add the seven gate tests.**
   - **Files:** `src/adapters/subscription/lane_bridge.rs` — the `Acquire`
     loads in `prepare_inline_dispatch`, `notify_one_lane`,
-    `notify_one_lane_inline_only` and `ship_one`; the tests
+    `notify_one_inline` and `ship_one`; the tests
     `paused_lane_receives_no_delivery_until_resume` (with its final
     `resource_events` assertion adapted from 1 to 2),
     `pause_does_not_gate_another_lane_on_the_same_uri`,

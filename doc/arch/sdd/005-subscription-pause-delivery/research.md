@@ -112,7 +112,7 @@ One gate removed at a time, module tests run, then restored:
 | --- | --- |
 | `prepare_inline_dispatch` | `prepare_inline_dispatch_skips_a_paused_lane` |
 | `notify_one_lane` | `paused_lane_receives_no_delivery_until_resume`, `pause_does_not_gate_another_lane_on_the_same_uri`, `paused_inline_lane_keeps_cursor_and_seq_monotonic_across_the_gap`, `paused_lane_counters_do_not_advance` |
-| `notify_one_lane_inline_only` | `paused_lane_inline_only_path_is_gated` |
+| `notify_one_inline` | `paused_lane_inline_only_path_is_gated` |
 | `ship_one` | `queued_inline_dispatch_is_dropped_when_the_lane_is_paused` |
 
 ## 6. Gate

@@ -212,7 +212,7 @@ no lost wakeup.
 
 ### FR-006 `ssh_run` disconnects only a session it created
 
-`session_id_from_connect` returns the origin next to the id. The disconnect
+`connect_session_id` returns the origin next to the id. The disconnect
 step runs only when `disconnect_after` is true and the origin is `Connected`.
 A `Reused` outcome leaves the session, its shells, commands, transfers and
 forwards untouched.
@@ -471,7 +471,7 @@ below. Q-1 to Q-3 are plan decisions; Q-4 is settled here.
 
 ### Q-1 Is `agent_id` part of the flight key?
 
-No. `Auto` reuse already crosses agents: `rank_by_agent_affinity` only orders
+No. `Auto` reuse already crosses agents: `rank_by_agent` only orders
 the healthy matches and falls back to the newest when none is owned by the
 requester (`connect_session.rs:394-403`, `:885-911`). Keying on the agent
 would create a second handshake for a host/user another agent is already

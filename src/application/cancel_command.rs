@@ -191,7 +191,7 @@ where
                 status: snapshot.status,
             });
         }
-        let snap = self.drive_cancel_and_snapshot(&req.command_id).await;
+        let snap = self.cancel_and_snapshot(&req.command_id).await;
         let stdout = truncate_head(snap.stdout, req.max_output_bytes);
         let stderr = truncate_head(snap.stderr, req.max_output_bytes);
         // v5 lifecycle: drive the resource into Closed so the cascade
@@ -217,13 +217,13 @@ where
     /// [`OutputStreamPort::snapshot_command`] return `CommandNotFound`.
     /// We therefore capture the pre-cancel buffer first and fall back
     /// to it if the post-drain snapshot fails. v4.2 fix.
-    async fn drive_cancel_and_snapshot(&self, command_id: &CommandId) -> OutputSnapshot {
+    async fn cancel_and_snapshot(&self, command_id: &CommandId) -> OutputSnapshot {
         let pre_snap = self.output.snapshot_command(command_id).await.ok();
         // Best-effort: a transport-level failure on the cancel call
         // does not abort the operation. The SSH adapter may drive the
         // status transition through other paths.
         let _ = self.ssh.cancel(command_id).await;
-        self.wait_for_status_transition(command_id).await;
+        self.await_status_change(command_id).await;
         sleep(POST_DRAIN_SLEEP).await;
         self.output
             .snapshot_command(command_id)
@@ -235,7 +235,7 @@ where
     /// command leaves [`CommandStatus::Running`] or [`CANCEL_WAIT_BUDGET`]
     /// elapses. Either way the snapshot read still happens — the cancel
     /// pipeline is best-effort by design.
-    async fn wait_for_status_transition(&self, command_id: &CommandId) {
+    async fn await_status_change(&self, command_id: &CommandId) {
         let deadline = Instant::now() + CANCEL_WAIT_BUDGET;
         loop {
             if Self::has_left_running(&self.commands, command_id).await {

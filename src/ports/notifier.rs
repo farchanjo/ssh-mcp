@@ -116,7 +116,7 @@ pub trait ProducerForwarder: Send + Sync + Debug + 'static {
     /// implementations that only care about the legacy debouncer
     /// remain unchanged. The composition root forwarder overrides to
     /// also drive the inline-push lane fan-out.
-    fn forward_record_bytes_with_tail(
+    fn forward_tail_bytes(
         &self,
         kind: super::subscriber_registry::ResourceKind,
         id: &str,
@@ -131,7 +131,7 @@ pub trait ProducerForwarder: Send + Sync + Debug + 'static {
     /// [`crate::adapters::subscription::legacy::SubscriptionRegistry::compensate_truncation`]
     /// after its local cursor walk so both cursor indexes move together.
     /// Default impl is a no-op for fakes that keep no hexagonal cursors.
-    fn forward_compensate_truncation(&self, _uri: &str, _bytes_dropped: u64) {}
+    fn forward_truncation(&self, _uri: &str, _bytes_dropped: u64) {}
 
     /// Forward a terminal resource to the hexagonal registry.
     ///
@@ -146,7 +146,7 @@ pub trait ProducerForwarder: Send + Sync + Debug + 'static {
     /// Called once per peer-GC tick by
     /// [`crate::adapters::subscription::legacy`]. Returns the number of
     /// peers dropped. Default impl reports `0`.
-    fn forward_gc_closed_lanes(&self) -> usize {
+    fn forward_lane_gc(&self) -> usize {
         0
     }
 }
@@ -282,9 +282,9 @@ mod tests {
     #[test]
     fn producer_forwarder_defaults_are_noops() {
         let forwarder = ForwarderStub;
-        forwarder.forward_compensate_truncation("shell://x/output", 16);
+        forwarder.forward_truncation("shell://x/output", 16);
         forwarder.forward_resource_end(crate::ports::subscriber_registry::ResourceKind::Shell, "x");
-        assert_eq!(forwarder.forward_gc_closed_lanes(), 0);
+        assert_eq!(forwarder.forward_lane_gc(), 0);
     }
 
     #[tokio::test]

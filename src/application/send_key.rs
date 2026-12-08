@@ -518,7 +518,7 @@ mod tests {
         let (uc, ssh, shells, _clock) = build_use_case();
         let _ = seed_shell(&shells, "sh-1", "sess-1");
         let bad = ShellId::new("sh-1".to_string());
-        ssh.queue_write_shell_error(DomainError::ShellNotFound(bad));
+        ssh.queue_write_err(DomainError::ShellNotFound(bad));
 
         let err = uc
             .execute(build_req("sh-1", ShellKey::CtrlC, no_mods(), 1))

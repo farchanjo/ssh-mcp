@@ -280,7 +280,7 @@ where
         let scan_start = usize::try_from(overlap.saturating_sub(evicted))
             .unwrap_or(usize::MAX)
             .min(snapshot.stdout.len());
-        if let Some(matched) = scan_for_first_match(&snapshot.stdout, &req.patterns, scan_start) {
+        if let Some(matched) = find_first_match(&snapshot.stdout, &req.patterns, scan_start) {
             return Ok(Some(build_matched(
                 req,
                 &snapshot.stdout,
@@ -332,11 +332,7 @@ struct PatternHit {
 
 /// Scan `buffer[scan_start..]` for the earliest occurrence of any pattern.
 /// Ties broken by the order of the `patterns` slice (first wins).
-fn scan_for_first_match(
-    buffer: &[u8],
-    patterns: &[String],
-    scan_start: usize,
-) -> Option<PatternHit> {
+fn find_first_match(buffer: &[u8], patterns: &[String], scan_start: usize) -> Option<PatternHit> {
     if scan_start >= buffer.len() {
         return None;
     }
@@ -451,8 +447,7 @@ fn head_truncate(buf: Bytes, max: Option<usize>) -> Bytes {
 mod tests {
     use super::{
         MAX_PATTERN_BYTES, WaitForPatternOutcome, WaitForPatternRequest, WaitForPatternStatus,
-        WaitForPatternUseCase, find_subslice, head_truncate, scan_for_first_match,
-        validate_patterns,
+        WaitForPatternUseCase, find_first_match, find_subslice, head_truncate, validate_patterns,
     };
     use crate::adapters::clock::fake::FakeClock;
     use crate::adapters::config::memory::MapConfig;
@@ -619,7 +614,7 @@ mod tests {
         validate_patterns(&[pattern]).expect("must accept exactly 1024");
     }
 
-    // --- find_subslice + scan_for_first_match ----------------------------
+    // --- find_subslice + find_first_match ----------------------------
 
     #[test]
     fn find_subslice_locates_needle() {
@@ -632,14 +627,14 @@ mod tests {
     #[test]
     fn scan_returns_none_when_no_pattern_matches() {
         let patterns = vec!["foo".to_string(), "bar".to_string()];
-        assert!(scan_for_first_match(b"baz qux", &patterns, 0).is_none());
+        assert!(find_first_match(b"baz qux", &patterns, 0).is_none());
     }
 
     #[test]
     fn scan_picks_earliest_position_across_patterns() {
         // "world" begins at 6, "hello" begins at 0; earliest must win.
         let patterns = vec!["world".to_string(), "hello".to_string()];
-        let hit = scan_for_first_match(b"hello world", &patterns, 0).expect("must match");
+        let hit = find_first_match(b"hello world", &patterns, 0).expect("must match");
         assert_eq!(hit.pattern, "hello");
     }
 
@@ -649,21 +644,21 @@ mod tests {
         // it precedes "alphabet" in the slice (and "alpha" is a prefix of
         // "alphabet" so both find pos=0).
         let patterns = vec!["alpha".to_string(), "alphabet".to_string()];
-        let hit = scan_for_first_match(b"alphabet rocks", &patterns, 0).expect("must match");
+        let hit = find_first_match(b"alphabet rocks", &patterns, 0).expect("must match");
         assert_eq!(hit.pattern, "alpha");
     }
 
     #[test]
     fn scan_skips_empty_patterns() {
         let patterns = vec![String::new(), "ok".to_string()];
-        let hit = scan_for_first_match(b"is ok now", &patterns, 0).expect("must match");
+        let hit = find_first_match(b"is ok now", &patterns, 0).expect("must match");
         assert_eq!(hit.pattern, "ok");
     }
 
     #[test]
     fn scan_returns_none_when_scan_start_past_buffer_end() {
         let patterns = vec!["x".to_string()];
-        assert!(scan_for_first_match(b"abc", &patterns, 10).is_none());
+        assert!(find_first_match(b"abc", &patterns, 10).is_none());
     }
 
     // --- head_truncate ---------------------------------------------------

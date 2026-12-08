@@ -186,7 +186,7 @@ where
     /// Close every `sub_open` lane bound to a resource id.
     /// Best-effort: per-lane close failures are swallowed so one bad
     /// lane does not abort the wider cleanup.
-    async fn close_lanes_for_resource(&self, resource_id: &str) {
+    async fn close_resource_lanes(&self, resource_id: &str) {
         let Some(lane_admin) = self.lane_admin.as_ref() else {
             return;
         };
@@ -229,7 +229,7 @@ where
         // must not survive it. The child resources above already closed
         // theirs; this covers `session://<id>/health` and the remaining
         // per-resource state.
-        self.close_lanes_for_resource(req.session_id.as_str()).await;
+        self.close_resource_lanes(req.session_id.as_str()).await;
         if let Some(sink) = self.resource_end.as_ref() {
             sink.terminal(ResourceKind::Session, req.session_id.as_str());
         }
@@ -262,7 +262,7 @@ where
             if let Some(lifecycle) = self.lifecycle.as_ref() {
                 let _ = lifecycle.force_close(ResourceKind::Command, cmd.id.as_str());
             }
-            self.close_lanes_for_resource(cmd.id.as_str()).await;
+            self.close_resource_lanes(cmd.id.as_str()).await;
             self.commands.remove(&cmd.id).await?;
         }
         Ok(cancelled)
@@ -278,7 +278,7 @@ where
             if let Some(lifecycle) = self.lifecycle.as_ref() {
                 let _ = lifecycle.force_close(ResourceKind::Shell, shell.id.as_str());
             }
-            self.close_lanes_for_resource(shell.id.as_str()).await;
+            self.close_resource_lanes(shell.id.as_str()).await;
             self.shells.remove(&shell.id).await?;
         }
         Ok(count)
@@ -299,7 +299,7 @@ where
             if let Some(lifecycle) = self.lifecycle.as_ref() {
                 let _ = lifecycle.force_close(ResourceKind::Transfer, xfer.id.as_str());
             }
-            self.close_lanes_for_resource(xfer.id.as_str()).await;
+            self.close_resource_lanes(xfer.id.as_str()).await;
             self.transfers.remove(&xfer.id).await?;
         }
         Ok(aborted)

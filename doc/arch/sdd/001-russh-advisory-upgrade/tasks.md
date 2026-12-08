@@ -49,8 +49,8 @@ one verifiable alone. Every file named below is in the file map of `plan.md`.
 - [x] **T004 Classify channel-open failures on the typed error, at both call sites.**
   - **Files:** `src/adapters/ssh/internal/client.rs`.
   - **Requirements:** FR-006.
-  - **Do:** replace `is_transient_open_error(msg: &str) -> bool` (`:684-694`)
-    with the typed `const fn` of `plan.md`; change `open_session_with_retry`
+  - **Do:** replace `is_transient_open(msg: &str) -> bool` (`:684-694`)
+    with the typed `const fn` of `plan.md`; change `open_session_retry`
     (`:526`) to pass `&e` and drop its now-unused `let msg = e.to_string();`;
     change `handle_open_error` (`:672`) to pass `err`, keeping `msg` for the
     `warn!` above it. Replace the five string assertions at `:1398-1414` with

@@ -86,7 +86,7 @@ Requirements: FR-001, FR-002, FR-003, FR-004, FR-017 (map and allocator part).
   - **Files:** `tests/allocation_free_fast_path.rs` (new).
   - **Requirements:** FR-017.
   - **Do:** install a counting `#[global_allocator]`, warm one resource, then
-    assert zero allocations for `record_bytes_with_tail`, `next_seq` and
+    assert zero allocations for `record_tail_bytes`, `next_seq` and
     `poke`; assert one allocation on a cold key.
   - **Check:** the test passes in its own binary; `cargo nextest run --tests
     --features test-fixtures -E 'test(allocation_free)'` exits 0.
@@ -112,9 +112,9 @@ FR-013, FR-019.
 - [x] **T007 Add the three defaulted `ProducerForwarder` methods.**
   - **Files:** `src/ports/notifier.rs`.
   - **Requirements:** FR-005, FR-011, FR-016.
-  - **Do:** add exactly `fn forward_compensate_truncation(&self, uri: &str,
+  - **Do:** add exactly `fn forward_truncation(&self, uri: &str,
     bytes_dropped: u64)`, `fn forward_resource_end(&self, kind: ResourceKind,
-    id: &str)` and `fn forward_gc_closed_lanes(&self) -> usize`, each with a
+    id: &str)` and `fn forward_lane_gc(&self) -> usize`, each with a
     no-op default body and a doc comment naming its caller.
   - **Check:** every existing `ProducerForwarder` fake compiles without an
     edit; a unit test calls each default and asserts the no-op (`0` for the
@@ -168,7 +168,7 @@ FR-013, FR-019.
   - **Files:** `src/application/disconnect_session.rs`,
     `src/application/disconnect_agent.rs`.
   - **Requirements:** FR-005, FR-006.
-  - **Do:** call `close_lanes_for_resource(session_id)` and
+  - **Do:** call `close_resource_lanes(session_id)` and
     `resource_end.terminal(Session, session_id)` after the other resources;
     adapt and rename the two tests.
   - **Check:** `session_disconnect_closes_the_health_lane_too` and
@@ -193,7 +193,7 @@ FR-013, FR-019.
   - **Files:** `src/adapters/subscription/legacy.rs`,
     `src/adapters/subscription/memory_registry.rs`.
   - **Requirements:** FR-011.
-  - **Do:** call `forward_gc_closed_lanes` from `run_peer_gc_tick`; implement
+  - **Do:** call `forward_lane_gc` from `run_peer_gc_tick`; implement
     it as `gc_closed_peers`, `bridge.gc_closed_lanes()` and one
     `end_resource` per URI.
   - **Check:** `gc_closes_lanes_of_closed_peers` and
@@ -250,7 +250,7 @@ Requirements: FR-014, FR-015, FR-016.
     `src/adapters/subscription/memory_registry.rs`,
     `src/adapters/serial/state.rs`.
   - **Requirements:** FR-016.
-  - **Do:** call `forward_compensate_truncation` from the legacy method;
+  - **Do:** call `forward_truncation` from the legacy method;
     implement it over `compensate_truncation`; add
     `compensate_peer_cursor` and call it from `flush_serial_buffer`.
   - **Check:** `compensate_truncation_reaches_the_hexagonal_cursor`,
@@ -282,7 +282,7 @@ Requirements: FR-017 (inline gate), FR-018, FR-020.
   - **Do:** add `inline_lanes: AtomicUsize`, increment on `false -> true`,
     decrement on `true -> false` and on removal of an opted-in lane, expose
     `has_inline_lanes` on the bridge, and short-circuit
-    `record_bytes_with_tail` before `format_uri`.
+    `record_tail_bytes` before `format_uri`.
   - **Check:** `inline_lane_counter_tracks_opt_in_and_close` and the
     allocation test pass.
 

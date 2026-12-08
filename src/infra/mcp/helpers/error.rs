@@ -6,7 +6,7 @@
 
 use serde_json::{Value, json};
 
-use crate::infra::mcp::helpers::output::{sanitize_value, truncate_utf8_safe_head};
+use crate::infra::mcp::helpers::output::{sanitize_value, truncate_head_utf8};
 
 /// Default maximum bytes allowed in an error DETAIL field. Mirrors v3
 /// `DEFAULT_ERROR_DETAIL_MAX_BYTES` so the cap stays binary-compatible.
@@ -41,7 +41,7 @@ pub fn format_error(tool: &str, code: &str, reason: &str, detail: Option<&str>) 
     if let Some(d) = detail
         && !d.is_empty()
     {
-        let (truncated, was_truncated) = truncate_utf8_safe_head(d, DEFAULT_ERROR_DETAIL_MAX_BYTES);
+        let (truncated, was_truncated) = truncate_head_utf8(d, DEFAULT_ERROR_DETAIL_MAX_BYTES);
         let safe_detail = sanitize_value(truncated);
         out.push_str("\nDETAIL: ");
         out.push_str(&safe_detail);
@@ -80,8 +80,7 @@ pub fn format_error_structured(
     let detail_value = detail
         .filter(|d| !d.is_empty())
         .map(|d| {
-            let (truncated, was_truncated) =
-                truncate_utf8_safe_head(d, DEFAULT_ERROR_DETAIL_MAX_BYTES);
+            let (truncated, was_truncated) = truncate_head_utf8(d, DEFAULT_ERROR_DETAIL_MAX_BYTES);
             if was_truncated {
                 format!("{truncated} (truncated)")
             } else {

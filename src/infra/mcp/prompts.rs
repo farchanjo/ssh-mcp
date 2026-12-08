@@ -218,15 +218,15 @@ pub fn get_prompt(name: &str, args: &PromptArguments) -> Result<GetPromptResult,
 /// Build the parameterised prompt text for a single workflow.
 fn render_prompt_text(def: &PromptDef, args: &PromptArguments) -> Result<String, McpError> {
     match def.name {
-        "run_one_shot_command" => render_run_one_shot(args),
-        "investigate_session" => render_investigate_session(args),
-        "upload_and_verify" => render_upload_and_verify(args),
-        "interactive_shell_drive" => render_interactive_shell_drive(args),
+        "run_one_shot_command" => render_one_shot(args),
+        "investigate_session" => render_investigate(args),
+        "upload_and_verify" => render_upload_verify(args),
+        "interactive_shell_drive" => render_shell_drive(args),
         "cleanup_agent" => render_cleanup_agent(args),
-        "push_first_long_command" => render_push_first_long_command(args),
-        "push_first_interactive_shell" => render_push_first_interactive_shell(args),
-        "push_first_file_transfer" => render_push_first_file_transfer(args),
-        "subscription_hygiene_audit" => render_subscription_hygiene_audit(args),
+        "push_first_long_command" => render_push_command(args),
+        "push_first_interactive_shell" => render_push_shell(args),
+        "push_first_file_transfer" => render_push_transfer(args),
+        "subscription_hygiene_audit" => render_hygiene_audit(args),
         "chaos_resume_after_disconnect" => render_chaos_resume(args),
         other => Err(McpError::invalid_request(
             format!("unknown prompt body: {other}"),
@@ -246,7 +246,7 @@ fn required_str<'a>(args: &'a PromptArguments, name: &str) -> Result<&'a str, Mc
         .ok_or_else(|| McpError::invalid_params(format!("argument {name} must be a string"), None))
 }
 
-fn render_run_one_shot(args: &PromptArguments) -> Result<String, McpError> {
+fn render_one_shot(args: &PromptArguments) -> Result<String, McpError> {
     let address = required_str(args, "address")?;
     let username = required_str(args, "username")?;
     let command = required_str(args, "command")?;
@@ -256,7 +256,7 @@ fn render_run_one_shot(args: &PromptArguments) -> Result<String, McpError> {
     ))
 }
 
-fn render_investigate_session(args: &PromptArguments) -> Result<String, McpError> {
+fn render_investigate(args: &PromptArguments) -> Result<String, McpError> {
     let session_id = required_str(args, "session_id")?;
     Ok(format!(
         "Investigate the SSH session {session_id}:\n\
@@ -266,7 +266,7 @@ fn render_investigate_session(args: &PromptArguments) -> Result<String, McpError
     ))
 }
 
-fn render_upload_and_verify(args: &PromptArguments) -> Result<String, McpError> {
+fn render_upload_verify(args: &PromptArguments) -> Result<String, McpError> {
     let session_id = required_str(args, "session_id")?;
     let local_path = required_str(args, "local_path")?;
     let remote_path = required_str(args, "remote_path")?;
@@ -278,7 +278,7 @@ fn render_upload_and_verify(args: &PromptArguments) -> Result<String, McpError> 
     ))
 }
 
-fn render_interactive_shell_drive(args: &PromptArguments) -> Result<String, McpError> {
+fn render_shell_drive(args: &PromptArguments) -> Result<String, McpError> {
     let session_id = required_str(args, "session_id")?;
     let prompt_pattern = required_str(args, "prompt_pattern")?;
     Ok(format!(
@@ -298,7 +298,7 @@ fn render_cleanup_agent(args: &PromptArguments) -> Result<String, McpError> {
     ))
 }
 
-fn render_push_first_long_command(args: &PromptArguments) -> Result<String, McpError> {
+fn render_push_command(args: &PromptArguments) -> Result<String, McpError> {
     let session_id = required_str(args, "session_id")?;
     let command = required_str(args, "command")?;
     Ok(format!(
@@ -310,7 +310,7 @@ fn render_push_first_long_command(args: &PromptArguments) -> Result<String, McpE
     ))
 }
 
-fn render_push_first_interactive_shell(args: &PromptArguments) -> Result<String, McpError> {
+fn render_push_shell(args: &PromptArguments) -> Result<String, McpError> {
     let session_id = required_str(args, "session_id")?;
     let prompt_pattern = required_str(args, "prompt_pattern")?;
     Ok(format!(
@@ -322,7 +322,7 @@ fn render_push_first_interactive_shell(args: &PromptArguments) -> Result<String,
     ))
 }
 
-fn render_push_first_file_transfer(args: &PromptArguments) -> Result<String, McpError> {
+fn render_push_transfer(args: &PromptArguments) -> Result<String, McpError> {
     let session_id = required_str(args, "session_id")?;
     let local_path = required_str(args, "local_path")?;
     let remote_path = required_str(args, "remote_path")?;
@@ -335,7 +335,7 @@ fn render_push_first_file_transfer(args: &PromptArguments) -> Result<String, Mcp
     ))
 }
 
-fn render_subscription_hygiene_audit(args: &PromptArguments) -> Result<String, McpError> {
+fn render_hygiene_audit(args: &PromptArguments) -> Result<String, McpError> {
     // The dispatch signature must match the other renderers; reject a
     // non-string `uri_prefix` so the prompt body stays well-formed.
     let prefix = match args.get("uri_prefix") {
@@ -468,7 +468,7 @@ mod tests {
     }
 
     #[test]
-    fn investigate_session_lists_three_steps() {
+    fn render_investigate_lists_three_steps() {
         let args = build_args(&[("session_id", json!("sess-x"))]);
         let result = get_prompt("investigate_session", &args).expect("body");
         let ContentBlock::Text(content) = &result.messages[0].content else {
@@ -551,7 +551,7 @@ mod tests {
     }
 
     #[test]
-    fn subscription_hygiene_audit_supports_optional_prefix() {
+    fn subscription_render_hygiene_audit_supports_optional_prefix() {
         let mut args = PromptArguments::new();
         let result = get_prompt("subscription_hygiene_audit", &args).expect("body");
         let ContentBlock::Text(content) = &result.messages[0].content else {
@@ -581,7 +581,7 @@ mod tests {
     }
 
     #[test]
-    fn subscription_hygiene_audit_rejects_non_string_uri_prefix() {
+    fn subscription_render_hygiene_audit_rejects_non_string_uri_prefix() {
         let mut args = PromptArguments::new();
         args.insert("uri_prefix".to_string(), json!(123));
         let err = get_prompt("subscription_hygiene_audit", &args).expect_err("must fail");

@@ -40,7 +40,7 @@ an ADR before the code. Lock freedom is P-02: no hot-path state type carries a
 The same feature bounds the health probe end to end. Today
 `health_probe_timeout` (10 s default, `src/adapters/ssh/russh_adapter.rs:125-145`)
 wraps only `collect_sync_output` (`src/adapters/ssh/internal/client.rs:464-468`);
-`open_and_exec_command` (`:497-509`) is unbounded, so a silent peer waits for
+`open_exec_command` (`:497-509`) is unbounded, so a silent peer waits for
 the keepalive budget (30 s x 3, `:116-122`). That decision is adapter-local and
 is recorded here only so the feature has one decision record.
 
@@ -100,7 +100,7 @@ leader's entity rather than a second connection.
   than a hang.
 - A follower returns `ConnectOutcome::Reused` with its own `persistent` flag,
   exactly like a normal reuse.
-- `ssh_run` gains the connect origin: `session_id_from_connect` returns it and
+- `ssh_run` gains the connect origin: `connect_session_id` returns it and
   the disconnect step runs only for `Connected`. `DISCONNECTED` keeps its
   line, key and type and reports the truth.
 - `execute_ssh_command` computes one deadline and bounds the channel open, the

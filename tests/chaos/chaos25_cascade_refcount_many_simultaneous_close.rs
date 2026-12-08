@@ -26,7 +26,7 @@ fn chaos25_cascade_simultaneous_close_fires_hook_once() {
     // Install hook that counts firings.
     let hook_calls = Arc::new(AtomicUsize::new(0));
     let captured = Arc::clone(&hook_calls);
-    cascade.install_auto_disconnect_hook(Arc::new(move |_session_id| {
+    cascade.install_disconnect_hook(Arc::new(move |_session_id| {
         captured.fetch_add(1, Ordering::AcqRel);
     }));
 

@@ -22,8 +22,8 @@ Lints are in the `rust-lints` skill; layering in `.claude/rules/architecture.md`
   lets infra promote a specific wire code.
 - Infra renders: `classify_error` (`src/infra/mcp/tool_router.rs`) peels tags
   (`ARG_TAGS`, `TRANSPORT_TAGS`, `SFTP_TAGS`) into `(code, reason, detail)`;
-  `render_tool_error` builds the three-line error plus its structured twin;
-  `render_tool_error_smart` adds closest-match ids on NOT_FOUND;
+  `render_error` builds the three-line error plus its structured twin;
+  `render_error_smart` adds closest-match ids on NOT_FOUND;
   `src/infra/mcp/error_detail.rs::detail_for` gives the per-category hint.
 - Every fallible port method documents `# Errors`.
 

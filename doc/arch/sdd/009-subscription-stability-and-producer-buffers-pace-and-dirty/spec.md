@@ -528,7 +528,7 @@ All sync `#[test]` wrappers.
 
 ### FR-017 The no-inline fast path allocates nothing
 
-With no lane on the URI opted into inline push, `record_bytes_with_tail`
+With no lane on the URI opted into inline push, `record_tail_bytes`
 performs no heap allocation for subscription bookkeeping: no `format_uri`, no
 lane `Vec`, and no key `String` on a warm resource. `next_seq` and `poke` are
 allocation-free on a warm resource too. The opt-in counter is a lock-free
@@ -539,7 +539,7 @@ bridge.
 **Acceptance.**
 `tests/allocation_free_fast_path.rs` installs a counting global allocator,
 warms one resource, and asserts zero allocations across
-`record_bytes_with_tail`, `next_seq` and `poke`.
+`record_tail_bytes`, `next_seq` and `poke`.
 `crate::adapters::subscription::subscriber_lane::tests::inline_lane_counter_tracks_opt_in_and_close`
 asserts 0 → 1 → 0 across `set_inline_push(true)`, `set_inline_push(false)` and
 close, and 0 after a close of an opted-in lane.
@@ -555,7 +555,7 @@ bounded to a multiple of that cap. `seq` is allocated at flush time, one slot
 per fragment, and `cursor_after` is computed after the concatenation, so both
 stay strictly monotonic and gap-free. UTF-8 back-walk and
 `truncated` marking are unchanged. A paused lane is skipped at ship time. The
-async `notify_lanes_inline_bytes` path stays immediate. The legacy
+async `notify_inline_bytes` path stays immediate. The legacy
 `notify_lanes` entry passes the real byte count to `ship_legacy_notify`
 instead of the empty slice it passes today (`lane_bridge.rs:505-522`), so the
 lane `bytes_sent` counter moves for a delivered window.
@@ -724,7 +724,7 @@ the `_meta` envelope.
 
 ### NFR-006 Hot-path allocation
 
-`record_bytes_with_tail`, `next_seq` and `poke` allocate zero bytes on a warm
+`record_tail_bytes`, `next_seq` and `poke` allocate zero bytes on a warm
 resource with no inline lane (FR-017).
 
 ### NFR-007 Lock freedom
@@ -814,7 +814,7 @@ Every artifact and code comment is en-US. No attribution line is added.
   resource is visible as the absence of notifications.
 - **Error-handling information exposure.** The read errors keep their
   `map_resource_error` mapping; the end operation is infallible and swallows
-  only best-effort transport errors, as `close_lanes_for_resource` does today
+  only best-effort transport errors, as `close_resource_lanes` does today
   (`disconnect_session.rs:185-187`).
 
 ## Acceptance Scenarios
@@ -931,7 +931,7 @@ and are marked as such.
 
 - `broadcast_close` (`client.rs:1144`): incoming from
   `finish_open_channel` (`:661`), `exec_async_command` (`:727`),
-  `run_with_cancellation_and_timeout` (`:762`), `handle_cancellation` (`:801`),
+  `run_cancel_timeout` (`:762`), `handle_cancellation` (`:801`),
   `handle_timeout` (`:815`) and the PTY collector (`:929`).
 - `flush_shell_buffer` (`russh_adapter.rs:1574`): incoming from the reader
   tail (`:1516`) and `handle_reader_msg` (`:1553`); the two unit tests call it
@@ -947,7 +947,7 @@ and are marked as such.
 - `close_shell` (`russh_adapter.rs:784`): incoming from
   `CloseShellUseCase::execute` (`close_shell.rs:107`).
 - `cancel` (`russh_adapter.rs:746`): incoming from
-  `CancelCommandUseCase::drive_cancel_and_snapshot` (`cancel_command.rs:225`)
+  `CancelCommandUseCase::cancel_and_snapshot` (`cancel_command.rs:225`)
   and the two disconnect cascades (text, `disconnect_session.rs:235`,
   `disconnect_agent.rs:253`).
 - `close_forward` (`russh_adapter.rs:890`): no caller (text);
@@ -998,7 +998,7 @@ recomputed on the next read from `0`; leaving it would keep one entry per
 
 A successful notification delivery to the lane (`LaneState::record_notify`,
 `subscriber_lane.rs:271-273`) and a successful cursor advance from a read
-(`advance_peer_byte_cursor`, `memory_registry.rs:877-881`). `sub_stats` and
+(`advance_peer_cursor`, `memory_registry.rs:877-881`). `sub_stats` and
 `sub_list` do not reset the grace. A paused lane still expires.
 
 ### Q-7 How the zero-allocation property is proven

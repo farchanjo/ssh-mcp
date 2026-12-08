@@ -108,7 +108,7 @@ impl BlockSet {
             block_count: 0,
             block_len: 0,
             remainder: 0,
-            strong_len: u32_as_strong_len_default(),
+            strong_len: strong_len_default(),
             blocks: Vec::new(),
         }
     }
@@ -132,7 +132,7 @@ impl BlockSet {
     clippy::as_conversions,
     reason = "CSUM_LENGTH_PHASE2 is the compile-time constant 16; the cast to u32 cannot truncate. `const fn` cannot use u32::try_from so the `as` keyword is the only option."
 )]
-const fn u32_as_strong_len_default() -> u32 {
+const fn strong_len_default() -> u32 {
     CSUM_LENGTH_PHASE2 as u32
 }
 
@@ -216,7 +216,7 @@ where
         remainder,
         "read_prologue"
     );
-    validate_prologue_invariants(block_count, block_len, strong_len, remainder)?;
+    validate_prologue(block_count, block_len, strong_len, remainder)?;
     Ok(BlockSetPrologue {
         block_count,
         block_len,
@@ -229,7 +229,7 @@ where
 /// `blk_recv` guards plus the upstream `null_sum` (count = 0 → all
 /// fields 0) tolerance per `generator.c::generate_and_send_sums` lines
 /// 1948..1958.
-fn validate_prologue_invariants(
+fn validate_prologue(
     block_count: u32,
     block_len: u32,
     strong_len: u32,
@@ -240,7 +240,7 @@ fn validate_prologue_invariants(
             "blk_recv: remainder {remainder} >= block_len {block_len}"
         )));
     }
-    let max_strong = u32_as_strong_len_default();
+    let max_strong = strong_len_default();
     if block_count != 0 && (strong_len == 0 || strong_len > max_strong) {
         return Err(DomainError::RsyncProtocolError(format!(
             "blk_recv: strong_len {strong_len} not in 1..={CSUM_LENGTH_PHASE2}"

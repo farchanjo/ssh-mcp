@@ -5,6 +5,23 @@ All notable changes to ssh-mcp are documented here.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+Code-quality only: **no wire, behaviour, config or default change**. Tool names,
+argument names, response keys, env vars, error codes and push schemes stay as
+they are; the public library paths of the renamed functions changed.
+
+### Changed
+
+- **350 production functions and methods renamed to shorter, plainer names**
+  across `src/adapters/**`, `src/application/**`, `src/domain/**`,
+  `src/infra/**` and `src/ports/**`. Long `_with_*`, `resolve_*`, `*_render`
+  and `next_hint_for_*` forms collapse to the noun the call site reads
+  (`connect_to_ssh_with_retry` -> `connect_with_retry`,
+  `record_bytes_with_tail` -> `record_tail_bytes`, `render_tool_error_smart` ->
+  `render_error_smart`, `gen_flist_local_with_opts` -> `gen_flist_preserve`).
+  The 10 MCP prompt names and the `run_one_shot` orchestrators keep their names.
+
 ## [7.2.0] — 2026-12-07
 
 Minor release. Session reuse safety: concurrent `ssh_connect(reuse=auto)` calls

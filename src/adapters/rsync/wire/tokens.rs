@@ -33,16 +33,16 @@ use tokio::io::AsyncWrite;
 use crate::adapters::rsync::wire::blocks::{BlockSet, MAX_CHUNK};
 use crate::adapters::rsync::wire::hash::FileHasher;
 use crate::adapters::rsync::wire::io::MplexWriter;
-use crate::adapters::rsync::wire::match_path::{BlockHashtable, emit_block_match_tokens};
+use crate::adapters::rsync::wire::match_path::{BlockHashtable, emit_match_tokens};
 use crate::adapters::rsync::wire::session::WireSession;
 use crate::domain::error::DomainError;
 
 /// Dispatch on `blockset.is_whole_file()`.
 ///
-/// Routes through [`emit_whole_file_tokens`] when the receiver
+/// Routes through [`emit_whole_tokens`] when the receiver
 /// streamed `count == 0` (the fast path — every byte goes out as a
 /// literal), otherwise routes through
-/// [`emit_block_match_tokens`](crate::adapters::rsync::wire::match_path::emit_block_match_tokens)
+/// [`emit_match_tokens`](crate::adapters::rsync::wire::match_path::emit_match_tokens)
 /// (slice 6 — Adler32 rolling-hash matcher).
 ///
 /// Both paths return the 16-byte per-file transfer digest written
@@ -55,7 +55,7 @@ use crate::domain::error::DomainError;
 ///
 /// `table` is the caller-owned block-match hashtable pool for this
 /// session (see [`BlockHashtable::reset_for`]) — only consulted on
-/// the [`emit_block_match_tokens`] branch; the whole-file branch
+/// the [`emit_match_tokens`] branch; the whole-file branch
 /// ignores it.
 ///
 /// # Errors
@@ -75,9 +75,9 @@ where
     W: AsyncWrite + Unpin + Send,
 {
     if blockset.is_whole_file() {
-        emit_whole_file_tokens(writer, sess, blockset, bytes, seed, negotiated).await
+        emit_whole_tokens(writer, sess, blockset, bytes, seed, negotiated).await
     } else {
-        emit_block_match_tokens(writer, sess, blockset, bytes, seed, negotiated, table).await
+        emit_match_tokens(writer, sess, blockset, bytes, seed, negotiated, table).await
     }
 }
 
@@ -104,7 +104,7 @@ where
 ///
 /// - [`DomainError::RsyncProtocolError`] when `blockset.is_whole_file()`
 ///   returns false (slice-4 territory) or the underlying writer fails.
-pub async fn emit_whole_file_tokens<W>(
+pub async fn emit_whole_tokens<W>(
     writer: &mut MplexWriter<W>,
     sess: &mut WireSession,
     blockset: &BlockSet,
@@ -186,7 +186,7 @@ where
     reason = "test code uses unwrap/expect for brevity per project convention"
 )]
 mod tests {
-    use super::{MAX_CHUNK, emit_whole_file_tokens};
+    use super::{MAX_CHUNK, emit_whole_tokens};
     use crate::adapters::rsync::wire::blocks::{BlockSet, BlockSig};
     use crate::adapters::rsync::wire::hash::FileHasher;
     use crate::adapters::rsync::wire::io::{MplexReader, MplexWriter};
@@ -213,7 +213,7 @@ mod tests {
         // Pin negotiated = 27 to keep the legacy MD4 + seed shape so
         // the assertion against `FileHasher::start(seed)` (which is
         // MD4-with-seed) keeps holding.
-        let digest = emit_whole_file_tokens(&mut writer, &mut sess_w, &blockset, bytes, seed, 27)
+        let digest = emit_whole_tokens(&mut writer, &mut sess_w, &blockset, bytes, seed, 27)
             .await
             .expect("emit");
 
@@ -262,7 +262,7 @@ mod tests {
         let mut sess_w = drain_to_buf();
         // Pin negotiated = 27 — keep the legacy MD4-with-seed shape
         // so the local `FileHasher::start(seed)` reference matches.
-        emit_whole_file_tokens(&mut writer, &mut sess_w, &blockset, &bytes, seed, 27)
+        emit_whole_tokens(&mut writer, &mut sess_w, &blockset, &bytes, seed, 27)
             .await
             .expect("emit");
 
@@ -314,7 +314,7 @@ mod tests {
         let mut writer = MplexWriter::new(lw);
         let mut sess_w = drain_to_buf();
         // Pin negotiated = 27 to exercise the legacy MD4 + seed path.
-        emit_whole_file_tokens(&mut writer, &mut sess_w, &blockset, bytes, seed, 27)
+        emit_whole_tokens(&mut writer, &mut sess_w, &blockset, bytes, seed, 27)
             .await
             .expect("emit");
 
@@ -350,7 +350,7 @@ mod tests {
         drop(lr);
         let mut writer = MplexWriter::new(lw);
         let mut sess_w = drain_to_buf();
-        emit_whole_file_tokens(&mut writer, &mut sess_w, &blockset, bytes, seed, 31)
+        emit_whole_tokens(&mut writer, &mut sess_w, &blockset, bytes, seed, 31)
             .await
             .expect("emit");
 
@@ -402,7 +402,7 @@ mod tests {
         drop(lr);
         let mut writer = MplexWriter::new(lw);
         let mut sess_w = drain_to_buf();
-        let err = emit_whole_file_tokens(&mut writer, &mut sess_w, &blockset, bytes, seed, 31)
+        let err = emit_whole_tokens(&mut writer, &mut sess_w, &blockset, bytes, seed, 31)
             .await
             .expect_err("must err");
         assert!(format!("{err}").contains("slice 4"));

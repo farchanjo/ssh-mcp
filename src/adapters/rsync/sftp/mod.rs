@@ -885,7 +885,7 @@ where
         stats: &mut ExecutorStats,
     ) {
         if self.dry_run {
-            self.send_skip_dry_run(rel_path, stats).await;
+            self.send_skip(rel_path, stats).await;
             return;
         }
         let abs = join_root(&self.dst_root, rel_path);
@@ -902,7 +902,7 @@ where
         stats: &mut ExecutorStats,
     ) {
         if self.dry_run {
-            self.send_skip_dry_run(rel_path, stats).await;
+            self.send_skip(rel_path, stats).await;
             return;
         }
         self.send(RsyncProgressEvent::FileStarted {
@@ -1134,7 +1134,7 @@ where
         stats: &mut ExecutorStats,
     ) {
         if self.dry_run {
-            self.send_skip_dry_run(rel_path, stats).await;
+            self.send_skip(rel_path, stats).await;
             return;
         }
         let abs = join_root(&self.dst_root, rel_path);
@@ -1161,7 +1161,7 @@ where
         }
         let abs = join_root(&self.dst_root, rel_path);
         // `None` fields collapse to the `0` skip-sentinel both SFTP
-        // adapters honour (`remote_meta_to_attrs` in production, the
+        // adapters honour (`meta_to_attrs` in production, the
         // fake's merge) — a field the caller opted out of via
         // PreserveFlags is never re-applied to the destination.
         let meta = RemoteMetadata {
@@ -1195,7 +1195,7 @@ where
         stats: &mut ExecutorStats,
     ) {
         if self.dry_run {
-            self.send_skip_dry_run(rel_path, stats).await;
+            self.send_skip(rel_path, stats).await;
             return;
         }
         let abs = join_root(&self.dst_root, rel_path);
@@ -1212,7 +1212,7 @@ where
         }
     }
 
-    async fn send_skip_dry_run(&self, rel_path: &str, stats: &mut ExecutorStats) {
+    async fn send_skip(&self, rel_path: &str, stats: &mut ExecutorStats) {
         stats.files_skipped = stats.files_skipped.saturating_add(1);
         self.send(RsyncProgressEvent::FileSkipped {
             rel_path: rel_path.to_string(),

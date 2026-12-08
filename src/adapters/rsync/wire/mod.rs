@@ -26,13 +26,13 @@
 //!   port of `hash.c` (Tridgell rolling 32-bit + per-file MD4 with
 //!   prepended seed). MD4 is delegated to the `md4` crate from the
 //!   `RustCrypto` family.
-//! - [`tokens::emit_whole_file_tokens`] — sender token stream emit for
+//! - [`tokens::emit_whole_tokens`] — sender token stream emit for
 //!   the whole-file path (`BLKSTAT_DATA` + `BLKSTAT_TOK` + `BLKSTAT_HASH`
 //!   arms of `sender.c::send_up_fsm`).
 //! - [`tokens::emit_token_stream`] — slice-6 dispatcher that routes
 //!   on `blockset.is_whole_file()` to either the whole-file path or
 //!   the block-match path.
-//! - [`match_path::emit_block_match_tokens`] — slice-6 block-match
+//! - [`match_path::emit_match_tokens`] — slice-6 block-match
 //!   path. Adler32 rolling-hash hashtable + MD4-with-seed strong
 //!   verification + literal/match token emit. Direct port of
 //!   `blocks.c::blk_match` driven by `blocks.c::blk_find` + the
@@ -42,7 +42,7 @@
 //!   token streams, terminates with the doubled `-1` sentinel.
 //! - [`receiver::drive_receiver`] — port of `receiver.c::rsync_receiver`
 //!   followed by `downloader.c::rsync_downloader`. Slice 7 wires the
-//!   whole-file pull path through `drive_post_handshake_pull`. The
+//!   whole-file pull path through `post_handshake_pull`. The
 //!   receiver emits `null_sum` blocksets, drains literal-only token
 //!   streams into per-file tempfiles, verifies the MD5 (proto >= 30)
 //!   or MD4-with-seed (proto < 30) trailer, and atomically renames
@@ -104,10 +104,10 @@ use tokio_util::sync::CancellationToken;
 use crate::adapters::rsync::sftp::walker::build_globset;
 use crate::adapters::rsync::types::{RsyncProgressEvent, RsyncTransportKind};
 use crate::adapters::rsync::wire::flist::{
-    Flist, FlistFilters, FlistSendOpts, gen_flist_local_with_filters, is_reg, send_flist,
+    Flist, FlistFilters, FlistSendOpts, gen_flist_filtered, is_reg, send_flist,
 };
 use crate::adapters::rsync::wire::io::{MplexReader, MplexWriter};
-use crate::adapters::rsync::wire::receiver::{ReceiverApplyOpts, drive_receiver_with_opts};
+use crate::adapters::rsync::wire::receiver::{ReceiverApplyOpts, drive_receiver_opts};
 use crate::adapters::rsync::wire::sender::drive_sender as drive_sender_state_machine;
 use crate::adapters::rsync::wire::session::{RSYNC_PROTOCOL, RSYNC_PROTOCOL_MIN, WireSession};
 use crate::adapters::sftp::russh_sftp_adapter::SshHandleRegistry;
@@ -352,10 +352,10 @@ async fn drive_push_session(
     cancel: &CancellationToken,
 ) -> Result<RsyncStats, DomainError> {
     let mut channel = open_rsync_channel(handle, strip_host_prefix(&request.dst), request).await?;
-    let (mut sess, leftover) = run_handshake_via_msg(&mut channel, cancel).await?;
-    let entries = walk_local_flist_for_push(request).await?;
+    let (mut sess, leftover) = handshake_via_msg(&mut channel, cancel).await?;
+    let entries = walk_push_flist(request).await?;
     emit_session_started(tx, &entries).await;
-    drive_post_handshake_push(
+    post_handshake_push(
         channel,
         &mut sess,
         leftover,
@@ -374,8 +374,8 @@ async fn drive_push_session(
 /// transport is the sender for push; filtering at flist generation is
 /// equivalent to the upstream `--exclude` / `--include` cmdline emit
 /// and avoids re-engineering the filter-frame writer (see
-/// [`build_rsync_server_cmdline`] for the rationale).
-async fn walk_local_flist_for_push(request: &RsyncStartRequest) -> Result<Vec<Flist>, DomainError> {
+/// [`server_cmdline`] for the rationale).
+async fn walk_push_flist(request: &RsyncStartRequest) -> Result<Vec<Flist>, DomainError> {
     let excludes = build_globset(&request.exclude)?;
     let includes = build_globset(&request.include)?;
     let filters = FlistFilters {
@@ -387,7 +387,7 @@ async fn walk_local_flist_for_push(request: &RsyncStartRequest) -> Result<Vec<Fl
     } else {
         Some(&filters)
     };
-    gen_flist_local_with_filters(Path::new(&request.src), request.preserve, filters_arg).await
+    gen_flist_filtered(Path::new(&request.src), request.preserve, filters_arg).await
 }
 
 /// Pull direction — remote tree → local tree. Drives the receiver
@@ -399,8 +399,8 @@ async fn drive_pull_session(
     cancel: &CancellationToken,
 ) -> Result<RsyncStats, DomainError> {
     let mut channel = open_rsync_channel(handle, strip_host_prefix(&request.src), request).await?;
-    let (mut sess, leftover) = run_handshake_via_msg(&mut channel, cancel).await?;
-    drive_post_handshake_pull(channel, &mut sess, leftover, request, tx, cancel).await
+    let (mut sess, leftover) = handshake_via_msg(&mut channel, cancel).await?;
+    post_handshake_pull(channel, &mut sess, leftover, request, tx, cancel).await
 }
 
 /// Push the `SessionStarted` beacon onto the lane. Computes
@@ -433,7 +433,7 @@ async fn emit_session_started(tx: &Sender<RsyncProgressEvent>, entries: &[Flist]
     clippy::too_many_arguments,
     reason = "post-handshake push pipeline threads channel + session + leftover + src path + flist + per-call request + lane sender + cancel; collapsing into a struct just for one call is more obscuring than helpful and the threshold is bumped one slot above the project default."
 )]
-async fn drive_post_handshake_push(
+async fn post_handshake_push(
     channel: russh::Channel<Msg>,
     sess: &mut WireSession,
     leftover: Vec<u8>,
@@ -460,7 +460,7 @@ async fn drive_post_handshake_push(
         preserve_gids: request.preserve.group,
         preserve_links: request.preserve.links,
     };
-    send_filter_terminator_and_flist_ext(&mut writer, sess, entries, send_opts).await?;
+    send_filter_flist(&mut writer, sess, entries, send_opts).await?;
     // At protocol < 30 the receiver reads a trailing io_error int32
     // after the flist (`recv_file_list` line 2728: `if
     // (protocol_version < 30) { ... read_int(f); ... }`). At protocol
@@ -470,7 +470,7 @@ async fn drive_post_handshake_push(
     // for clean flists. We never have an io_error to report so we
     // simply omit the trailing int32 at proto >= 30.
     if sess.negotiated < 30 {
-        write_io_error_sentinel(&mut writer, sess).await?;
+        write_io_sentinel(&mut writer, sess).await?;
     }
     drive_sender_state_machine(
         &mut reader,
@@ -498,7 +498,7 @@ async fn drive_post_handshake_push(
 ///   sender;
 /// - emit `SessionStarted` with planned files / bytes;
 /// - drive the receiver state machine to completion.
-async fn drive_post_handshake_pull(
+async fn post_handshake_pull(
     channel: russh::Channel<Msg>,
     sess: &mut WireSession,
     leftover: Vec<u8>,
@@ -544,7 +544,7 @@ async fn drive_post_handshake_pull(
         // PreserveFlags value object.
         sparse: request.preserve.sparse,
     };
-    drive_receiver_with_opts(
+    drive_receiver_opts(
         &mut reader,
         &mut writer,
         sess,
@@ -576,7 +576,7 @@ async fn drive_post_handshake_pull(
 /// varlong30 per upstream rsync 3.2.7. The slice-4 driver pins our
 /// local protocol to 31 (see [`session::RSYNC_PROTOCOL`]) so the
 /// wire negotiates to 31 against any rsync 3.x server.
-async fn send_filter_terminator_and_flist_ext<W>(
+async fn send_filter_flist<W>(
     writer: &mut MplexWriter<W>,
     sess: &mut WireSession,
     entries: &[Flist],
@@ -601,7 +601,7 @@ where
 /// 0)`). The rsync server uses this as "end of flist, my IO error
 /// counter is 0" — without it the generator never starts emitting
 /// per-file requests.
-async fn write_io_error_sentinel<W>(
+async fn write_io_sentinel<W>(
     writer: &mut MplexWriter<W>,
     sess: &mut WireSession,
 ) -> Result<(), DomainError>
@@ -637,7 +637,7 @@ async fn open_rsync_channel(
         .channel_open_session()
         .await
         .map_err(|e| DomainError::Transport(format!("CHANNEL_FAILED: {e}")))?;
-    let cmdline = build_rsync_server_cmdline(remote_path, request);
+    let cmdline = server_cmdline(remote_path, request);
     tracing::info!(
         target: "rsync.wire",
         cmd = cmdline.as_str(),
@@ -681,16 +681,16 @@ fn strip_host_prefix(spec: &str) -> &str {
 /// Bundling `-n` with the leading shortflags resolves the hang.
 ///
 /// Bug-B fix — exclude / include patterns flow through to the wire
-/// client's local flist walker (see [`gen_flist_local_with_filters`]),
+/// client's local flist walker (see [`gen_flist_filtered`]),
 /// not through extra cmdline flags. Reason: `rsync --server`'s filter
 /// pipeline expects the rules over a delimited frame after handshake
 /// (see `exclude.c::send_filter_list`), but our protocol-30+ filter
 /// channel today writes a single empty terminator per the upstream
 /// "client is sender, no `--delete`/`--prune-empty-dirs`" branch
-/// (see [`drive_post_handshake_push`]). Filtering at flist generation
+/// (see [`post_handshake_push`]). Filtering at flist generation
 /// is equivalent for the non-delete case and avoids re-engineering the
 /// filter-frame writer.
-fn build_rsync_server_cmdline(remote_path: &str, request: &RsyncStartRequest) -> String {
+fn server_cmdline(remote_path: &str, request: &RsyncStartRequest) -> String {
     let short_flags = build_short_flags(request);
     let delete_flag = if request.delete { " --delete" } else { "" };
     match request.direction {
@@ -698,7 +698,7 @@ fn build_rsync_server_cmdline(remote_path: &str, request: &RsyncStartRequest) ->
             format!("rsync --server{delete_flag} {short_flags} -r . {remote_path}")
         }
         RsyncDirection::Pull => {
-            let with_slash = pull_path_with_trailing_slash(remote_path);
+            let with_slash = trailing_slash_path(remote_path);
             format!("rsync --server --sender{delete_flag} {short_flags} -r . {with_slash}")
         }
     }
@@ -751,7 +751,7 @@ fn build_short_flags(request: &RsyncStartRequest) -> String {
 /// Append a trailing `/` to `remote_path` when it is missing — pull
 /// direction always passes the source dir's *contents* to the
 /// server-sender (mirrors a stock `rsync src/ dst/` invocation).
-fn pull_path_with_trailing_slash(remote_path: &str) -> String {
+fn trailing_slash_path(remote_path: &str) -> String {
     if remote_path.ends_with('/') {
         remote_path.to_string()
     } else {
@@ -774,14 +774,14 @@ fn pull_path_with_trailing_slash(remote_path: &str) -> String {
 ///   byte exists in pre-mplex rsync (e.g. when our lver = 27 forces
 ///   the negotiation down).
 /// - rver >= 30: rver (4) + `compat_flags` varint (1..=5) + seed (4).
-async fn run_handshake_via_msg(
+async fn handshake_via_msg(
     channel: &mut russh::Channel<Msg>,
     cancel: &CancellationToken,
 ) -> Result<(WireSession, Vec<u8>), DomainError> {
-    write_lver_through_channel(channel).await?;
+    write_lver(channel).await?;
     let mut accum = read_at_least(channel, cancel, 4).await?;
     let mut sess = WireSession::new();
-    sess.rver = parse_le_i32_at(&accum, 0)?;
+    sess.rver = parse_le_i32(&accum, 0)?;
     if sess.rver < RSYNC_PROTOCOL_MIN {
         return Err(DomainError::RsyncVersionTooOld(format!(
             "remote protocol {}",
@@ -791,10 +791,10 @@ async fn run_handshake_via_msg(
     sess.negotiated = sess.rver.min(sess.lver);
     let mut cursor_pos = 4_usize;
     if sess.negotiated >= MPLEX_FRAMING_MIN_PROTOCOL_RUNTIME {
-        cursor_pos = drain_compat_flags_from_accum(channel, cancel, &mut accum, cursor_pos).await?;
+        cursor_pos = drain_compat_flags(channel, cancel, &mut accum, cursor_pos).await?;
     }
     accum = read_until_total(channel, cancel, accum, cursor_pos.saturating_add(4)).await?;
-    sess.seed = parse_le_i32_at(&accum, cursor_pos)?;
+    sess.seed = parse_le_i32(&accum, cursor_pos)?;
     cursor_pos = cursor_pos.saturating_add(4);
     // openrsync `client.c` line 76: `sess.mplex_reads = 1` is set
     // unconditionally after handshake — even at protocol 27 the
@@ -822,7 +822,7 @@ async fn run_handshake_via_msg(
 const MPLEX_FRAMING_MIN_PROTOCOL_RUNTIME: i32 = 30;
 
 /// Decode a 4-byte little-endian i32 at offset `pos` of `buf`.
-fn parse_le_i32_at(buf: &[u8], pos: usize) -> Result<i32, DomainError> {
+fn parse_le_i32(buf: &[u8], pos: usize) -> Result<i32, DomainError> {
     let slice = buf.get(pos..pos.saturating_add(4)).ok_or_else(|| {
         DomainError::RsyncProtocolError(format!(
             "handshake: short read while parsing i32 at offset {pos}"
@@ -836,8 +836,8 @@ fn parse_le_i32_at(buf: &[u8], pos: usize) -> Result<i32, DomainError> {
 
 /// Drain the `compat_flags` varint off the accumulator, pulling more
 /// bytes off the channel as needed. Returns the new cursor position.
-/// Mirrors `compat_flags_extra_bytes` (in the unchanged helper below).
-async fn drain_compat_flags_from_accum(
+/// Mirrors `compat_extra_bytes` (in the unchanged helper below).
+async fn drain_compat_flags(
     channel: &mut russh::Channel<Msg>,
     cancel: &CancellationToken,
     accum: &mut Vec<u8>,
@@ -851,7 +851,7 @@ async fn drain_compat_flags_from_accum(
     if first & 0x80 == 0 {
         return Ok(next_pos);
     }
-    let extra = compat_flags_extra_bytes(first);
+    let extra = compat_extra_bytes(first);
     let target = next_pos.saturating_add(extra);
     *accum = read_until_total(channel, cancel, mem::take(accum), target).await?;
     Ok(target)
@@ -898,7 +898,7 @@ async fn read_at_least(
 /// the [`MplexWriter`] for this single field because the wire is still
 /// in pre-mplex mode at this point and the writer half is owned by a
 /// different code path.
-async fn write_lver_through_channel(channel: &russh::Channel<Msg>) -> Result<(), DomainError> {
+async fn write_lver(channel: &russh::Channel<Msg>) -> Result<(), DomainError> {
     let mut raw_writer = channel.make_writer();
     let lver_bytes = i32::to_le_bytes(RSYNC_PROTOCOL);
     raw_writer
@@ -915,8 +915,8 @@ async fn write_lver_through_channel(channel: &russh::Channel<Msg>) -> Result<(),
 
 /// Map a `compat_flags` varint prefix byte to the count of extra
 /// bytes that follow on the wire. Mirrors the same table used inside
-/// the cursor-backed handshake (see `session::compat_flags_extra_bytes`).
-const fn compat_flags_extra_bytes(prefix: u8) -> usize {
+/// the cursor-backed handshake (see `session::compat_extra_bytes`).
+const fn compat_extra_bytes(prefix: u8) -> usize {
     if prefix & 0xc0 == 0x80 {
         1
     } else if prefix & 0xe0 == 0xc0 {
@@ -1010,7 +1010,7 @@ fn error_code(err: &DomainError) -> String {
     reason = "test code uses unwrap/expect for brevity per project convention"
 )]
 mod tests {
-    use super::{STUB_DETAIL, WireRsyncTransport, build_rsync_server_cmdline};
+    use super::{STUB_DETAIL, WireRsyncTransport, server_cmdline};
     use crate::adapters::rsync::types::PreserveFlags;
     use crate::domain::error::DomainError;
     use crate::domain::ids::SessionId;
@@ -1061,7 +1061,7 @@ mod tests {
         let mut req = start_request();
         req.preserve = PreserveFlags::none();
         req.delete = false;
-        let cmd = build_rsync_server_cmdline("/tmp/dst", &req);
+        let cmd = server_cmdline("/tmp/dst", &req);
         assert_eq!(cmd, "rsync --server -e.LsfxC -r . /tmp/dst");
     }
 
@@ -1079,7 +1079,7 @@ mod tests {
             devices: false,
         };
         req.delete = false;
-        let cmd = build_rsync_server_cmdline("/tmp/dst", &req);
+        let cmd = server_cmdline("/tmp/dst", &req);
         assert_eq!(cmd, "rsync --server -e.LsfxCpt -r . /tmp/dst");
     }
 
@@ -1088,7 +1088,7 @@ mod tests {
         let mut req = start_request();
         req.preserve = PreserveFlags::archive();
         req.delete = false;
-        let cmd = build_rsync_server_cmdline("/tmp/dst", &req);
+        let cmd = server_cmdline("/tmp/dst", &req);
         assert_eq!(cmd, "rsync --server -e.LsfxClptgo -r . /tmp/dst");
     }
 
@@ -1097,7 +1097,7 @@ mod tests {
         let mut req = start_request();
         req.preserve = PreserveFlags::none();
         req.delete = true;
-        let cmd = build_rsync_server_cmdline("/tmp/dst", &req);
+        let cmd = server_cmdline("/tmp/dst", &req);
         assert_eq!(cmd, "rsync --server --delete -e.LsfxC -r . /tmp/dst");
     }
 
@@ -1106,7 +1106,7 @@ mod tests {
         let mut req = start_request();
         req.direction = RsyncDirection::Pull;
         req.preserve = PreserveFlags::none();
-        let cmd = build_rsync_server_cmdline("/tmp/src", &req);
+        let cmd = server_cmdline("/tmp/src", &req);
         assert_eq!(cmd, "rsync --server --sender -e.LsfxC -r . /tmp/src/");
     }
 
@@ -1125,7 +1125,7 @@ mod tests {
             devices: false,
         };
         req.delete = true;
-        let cmd = build_rsync_server_cmdline("/tmp/src/", &req);
+        let cmd = server_cmdline("/tmp/src/", &req);
         assert_eq!(
             cmd,
             "rsync --server --sender --delete -e.LsfxClpt -r . /tmp/src/"
@@ -1143,7 +1143,7 @@ mod tests {
         req.preserve = PreserveFlags::none();
         req.delete = false;
         req.dry_run = true;
-        let cmd = build_rsync_server_cmdline("/tmp/dst", &req);
+        let cmd = server_cmdline("/tmp/dst", &req);
         assert_eq!(cmd, "rsync --server -ne.LsfxC -r . /tmp/dst");
     }
 
@@ -1155,7 +1155,7 @@ mod tests {
         req.direction = RsyncDirection::Pull;
         req.preserve = PreserveFlags::none();
         req.dry_run = true;
-        let cmd = build_rsync_server_cmdline("/tmp/src", &req);
+        let cmd = server_cmdline("/tmp/src", &req);
         assert_eq!(cmd, "rsync --server --sender -ne.LsfxC -r . /tmp/src/");
     }
 
@@ -1167,7 +1167,7 @@ mod tests {
         req.preserve = PreserveFlags::none();
         req.delete = true;
         req.dry_run = true;
-        let cmd = build_rsync_server_cmdline("/tmp/dst", &req);
+        let cmd = server_cmdline("/tmp/dst", &req);
         assert_eq!(cmd, "rsync --server --delete -ne.LsfxC -r . /tmp/dst");
     }
 }

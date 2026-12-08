@@ -168,7 +168,7 @@ crossing wins over the sleep; when it does, the arm increments
 `byte_triggered_flushes` even though the outer `flush_now` arm did not run.
 `Option<Instant>` removes the `Instant::now() - cooldown` underflow panic.
 `bytes.saturating_add(b2)` removes the overflow panic. Abort cancels a
-cooldown sleep. The cooldown is `resolve_notify_flush_now_min_ms()` (new
+cooldown sleep. The cooldown is `flush_now_ms()` (new
 resolver, default 10, clamp `[0, 1_000]`); `0` skips the sleep. A clean
 `waker` wake still `continue`s before `pace`.
 
@@ -181,9 +181,9 @@ and the same resolver. Its `byte_triggered_flushes` counter keeps its name.
 methods so every existing fake compiles:
 
 ```rust
-fn forward_compensate_truncation(&self, uri: &str, bytes_dropped: u64);
+fn forward_truncation(&self, uri: &str, bytes_dropped: u64);
 fn forward_resource_end(&self, kind: ResourceKind, id: &str);
-fn forward_gc_closed_lanes(&self) -> usize;
+fn forward_lane_gc(&self) -> usize;
 ```
 
 `LaneNotifierBridge` (`:139-182`) gains two methods:
@@ -196,7 +196,7 @@ fn remove_inline_channel(&self, uri: &str) {}
 ```
 
 `LaneFanoutBridge` implements `close_lanes` by collecting
-`lanes_for_uri_public(uri)` and awaiting `SubscriberLaneAsync::close_lane` for
+`lanes_for_uri(uri)` and awaiting `SubscriberLaneAsync::close_lane` for
 each id; errors are swallowed. `gc_closed_lanes` scans `lanes.list()`, spawns
 one close task for every lane whose `LaneState.peer()` is `Some(peer)` and
 `peer.is_closed()`, and returns the distinct URIs. `remove_inline_channel`
@@ -279,7 +279,7 @@ through the installed `ProducerForwarder`, collect the URI's peer ids and
 `drop_peer` each, stop the task, then remove its own `bytes_since_flush`,
 `sequence_counters`, `wakers`, `flush_now`, `debounce_tasks`, and every
 `peer_progress` key for the URI. Its local `compensate_truncation` calls
-`forward_compensate_truncation` after the local walk.
+`forward_truncation` after the local walk.
 
 Terminal callers (all one line, after the existing terminal work):
 
@@ -297,13 +297,13 @@ Terminal callers (all one line, after the existing terminal work):
 | rsync terminal | `src/application/rsync_sync.rs:795-813` | `resource_end.as_ref().map(\|s\| s.terminal(Rsync, id))` |
 | forward close | `src/adapters/ssh/russh_adapter.rs:890-897` | `end_resource(Forward, id)` |
 | session forward teardown | `:437-450` | same per record |
-| session disconnect | `src/application/disconnect_session.rs:202-222` | `close_lanes_for_resource(session_id)` and `resource_end.as_ref().map(\|s\| s.end(Session, session_id))` |
+| session disconnect | `src/application/disconnect_session.rs:202-222` | `close_resource_lanes(session_id)` and `resource_end.as_ref().map(\|s\| s.end(Session, session_id))` |
 | agent disconnect | `src/application/disconnect_agent.rs:200-221` | same |
 
 `ForwardRecord` (`:900-907`) gains `forward_id: Arc<str>`, set from
 `route.forward_id` before the task moves it, so both close paths know the id.
 `run_peer_gc_tick` (`legacy.rs:663-675`) calls
-`forwarder.forward_gc_closed_lanes()`; `MemoryRegistry` implements it as
+`forwarder.forward_lane_gc()`; `MemoryRegistry` implements it as
 `gc_closed_peers()` followed by `bridge.gc_closed_lanes()` and one
 `end_resource` per returned URI.
 
@@ -369,7 +369,7 @@ the first tick. A paused lane still expires. Expiry calls the normal
 ### 4. Read cap and compensation (FR-014 to FR-016, Q-3; D-3)
 
 Resolver in `src/adapters/config/internal/mod.rs`:
-`resolve_resource_read_max_bytes() -> usize`, default
+`resource_read_cap() -> usize`, default
 `DEFAULT_RESOURCE_READ_MAX_BYTES = 64 * 1024`, clamp
 `[RESOURCE_READ_MAX_BYTES_MIN = 1_024, RESOURCE_READ_MAX_BYTES_MAX = 1_048_576]`,
 `0` returns `0` (disabled). `COMMAND_BLOCK_CAP_BYTES` stays as the default
@@ -395,7 +395,7 @@ remaining budget; `cursor = start + delivered`. `forward_events_tail` and
 advances by the returned length.
 
 `ReadResourceUseCase` gains a `max_read_bytes: usize` field set by `new` from
-`resolve_resource_read_max_bytes()` plus a `pub const fn max_read_bytes(&self)
+`resource_read_cap()` plus a `pub const fn max_read_bytes(&self)
 -> usize` getter; `read_resource_impl` passes `use_case.max_read_bytes()` to
 `try_serial_read`, so one resolution serves both paths. `render_outcome` and
 `render_command_body` take the value; `render_output_block` receives
@@ -429,7 +429,7 @@ traversal of D-5, so a read materializes only the window.
 `stdout`/`stderr` to the returned slices.
 
 `compensate_truncation` in `legacy.rs` calls
-`forwarder.forward_compensate_truncation(uri, bytes_dropped)` after its local
+`forwarder.forward_truncation(uri, bytes_dropped)` after its local
 walk; `MemoryRegistry` implements the forwarder method with its existing
 `compensate_truncation`. `serial/state.rs` gains
 `compensate_peer_cursor(uri, dropped)` with `fetch_update`/saturating store,
@@ -456,12 +456,12 @@ with `String: Borrow<str>`; insert is
 `SubscriberLaneAdapter` gains `inline_lanes: AtomicUsize`; `set_inline_push`
 increments only on a `false -> true` swap and decrements on `true -> false`;
 `remove_lane` decrements when the removed lane had `inline_push`. The bridge
-exposes `has_inline_lanes()`. `MemoryRegistry::record_bytes_with_tail` loads
+exposes `has_inline_lanes()`. `MemoryRegistry::record_tail_bytes` loads
 the bridge, checks `has_inline_lanes()` and only then calls `format_uri` and
 `notify_lanes_inline`; the `Forward` event-tail append runs either way.
 
 Warm-path allocation count: `poke`, `next_seq`, `record_bytes` and
-`record_bytes_with_tail` perform zero heap allocations. A cold key allocates
+`record_tail_bytes` perform zero heap allocations. A cold key allocates
 one `String` on insert. The counting-allocator test warms the key first.
 
 ### 6. Inline coalescing (FR-018; D-4)
@@ -482,7 +482,7 @@ slice once and `try_send`s it. `run_inline_consumer` accumulates:
 `pending` is capped at `4 * inline_max_bytes.max(32 * 1024)`; the channel
 stays `INLINE_DISPATCH_CHANNEL_CAP = 1024`, and a full channel drops the
 newest window with the existing debug line. `coalesce_ms == 0` skips step 3.
-`notify_lanes_inline_bytes` (async) stays immediate. The idle consumer reap
+`notify_inline_bytes` (async) stays immediate. The idle consumer reap
 (`INLINE_CONSUMER_IDLE_CHECK = 30 s`) stays and also removes the
 `inline_channels` entry.
 
@@ -626,7 +626,7 @@ Rules that make it acyclic:
    `release`.
 2. `consumers_empty` runs under the entry and takes `subscribers` read, then
    the presence query takes `by_uri` read then `lanes` read.
-3. `snapshot_lanes_for_uri` takes `by_uri` then `lanes` inside one closure;
+3. `snapshot_uri_lanes` takes `by_uri` then `lanes` inside one closure;
    `remove_lane` takes `lanes` to completion, then `by_uri`; the two orders
    never overlap inside one guard.
 4. `broadcast` collects the peer `Vec` under a `subscribers` read and drops
@@ -652,7 +652,7 @@ Rules that make it acyclic:
 | `insert_subscriber` | `subscribers` write | returns; caller ensures |
 | `broadcast` | `subscribers` read | collected `Vec` |
 | `finish_resource` | none across awaits | each step |
-| `snapshot_lanes_for_uri` | `by_uri` read, `lanes` read | returns |
+| `snapshot_uri_lanes` | `by_uri` read, `lanes` read | returns |
 | `remove_lane` | `lanes` write, then `by_uri` write | sequential |
 | `reaper` | `lanes` iter, collected | before `close_lane` |
 | `gc_closed_lanes` | `lanes` iter, collected | before close |
@@ -687,7 +687,7 @@ application modules.
 
 The allocation test lives in `tests/allocation_free_fast_path.rs` with a
 counting `#[global_allocator]`; it warms one resource, then asserts zero
-allocations for `record_bytes_with_tail`, `next_seq` and `poke`. It runs in
+allocations for `record_tail_bytes`, `next_seq` and `poke`. It runs in
 its own test binary so the counter is not shared.
 
 ### 13. Documents
@@ -729,7 +729,7 @@ imports `crate::adapters`.
 
 ### D-3 Read cap
 
-`resolve_resource_read_max_bytes` with `0` disable; one shared UTF-8-safe
+`resource_read_cap` with `0` disable; one shared UTF-8-safe
 window helper; the cap is applied in the use case and the serial
 short-circuit; the renderer receives the same value and never truncates a
 counted byte. Windowed `OutputStreamPort` methods keep a read O(window).

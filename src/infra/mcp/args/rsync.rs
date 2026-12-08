@@ -174,7 +174,7 @@ pub struct RsyncOptsArg {
     clippy::unnecessary_wraps,
     reason = "serde requires the default fn return type to match the field type Option<bool>"
 )]
-const fn default_release_when_no_subs() -> Option<bool> {
+const fn default_release() -> Option<bool> {
     Some(false)
 }
 
@@ -207,7 +207,7 @@ pub struct SshRsyncArgs {
     /// v6.1 manual-close semantics.
     ///
     /// Type: boolean (JSON `true` or `false` — NOT the strings `"true"`/`"false"`). Default: false.
-    #[schemars(default = "default_release_when_no_subs")]
+    #[schemars(default = "default_release")]
     pub release_when_no_subs: Option<bool>,
 }
 

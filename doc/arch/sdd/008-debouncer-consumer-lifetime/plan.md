@@ -132,7 +132,7 @@ independent shards, so their order among themselves is free). No path takes the
 entry while holding a `subscribers`, `by_uri` or `lanes` guard:
 `insert_subscriber` and `unsubscribe_sync` release the `subscribers` shard
 before they call the ensure or the release. `allocate_lane_checked` and
-`snapshot_lanes_for_uri` nest `by_uri` then `lanes`; `remove_lane` is
+`snapshot_uri_lanes` nest `by_uri` then `lanes`; `remove_lane` is
 sequential — `lanes.remove` returns before `by_uri.get_mut` — so the two orders
 never interleave inside one guard. `consumers_empty` is called with the entry
 held and takes the `subscribers` read, then the query takes `by_uri` and
@@ -155,8 +155,8 @@ entries together (`remove_debouncer`, `:334-348`).
 | `drop_peer_sync` | none | calls `unsubscribe_sync` per URI | `:513-518` |
 | `poke` | `wakers` read | returns | `:761-765` |
 | `record_bytes` | `bytes_since_flush` entry | drops before the `flush_now` read | `:767-793` |
-| `record_bytes_with_tail` | none on registry maps | bridge load, `event_tails` rcu | `:795-826` |
-| `snapshot_lanes_for_uri` | `by_uri` then `lanes` reads | returns | `subscriber_lane.rs:453-461` |
+| `record_tail_bytes` | none on registry maps | bridge load, `event_tails` rcu | `:795-826` |
+| `snapshot_uri_lanes` | `by_uri` then `lanes` reads | returns | `subscriber_lane.rs:453-461` |
 | `allocate_lane_checked` | `by_uri` write, then `lanes` write | block ends before open returns | `:520-547` |
 | `remove_lane` | `lanes` write, then, after it returns, `by_uri` write | function end; close sink after | `:560-570` |
 | `close_lane` | none | fires the sink after `remove_lane` | `:824-834` |
@@ -166,7 +166,7 @@ The anchors were printed with:
 
 ```
 cd /var/tmp/ssh-mcp/deb-spike
-grep -n 'fn consumers_empty\|fn release_if_idle_uri\|fn remove_debouncer\|fn ensure_debouncer\|async fn debouncer_task\|fn insert_subscriber\|fn unsubscribe_sync\|async fn broadcast\|fn gc_closed_peers\|fn drop_peer_sync\|fn poke\|fn record_bytes\|fn record_bytes_with_tail\|fn snapshot_lanes_for_uri\|fn allocate_lane_checked\|fn remove_lane\|async fn close_lane\|fn install_lane_lifetime' \
+grep -n 'fn consumers_empty\|fn release_if_idle_uri\|fn remove_debouncer\|fn ensure_debouncer\|async fn debouncer_task\|fn insert_subscriber\|fn unsubscribe_sync\|async fn broadcast\|fn gc_closed_peers\|fn drop_peer_sync\|fn poke\|fn record_bytes\|fn record_tail_bytes\|fn snapshot_uri_lanes\|fn allocate_lane_checked\|fn remove_lane\|async fn close_lane\|fn install_lane_lifetime' \
   src/adapters/subscription/memory_registry.rs src/adapters/subscription/subscriber_lane.rs src/adapters/subscription/lane_bridge.rs
 ```
 

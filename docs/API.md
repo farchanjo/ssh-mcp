@@ -520,7 +520,7 @@ NEXT: sub_open uri=shell://4b9c8e2a-.../output (PREFERRED — push-first) | ssh_
 
 `TERM` carries the terminal type and the geometry on a single line (`<term> <cols>x<rows>`). `AGENT_ID:` (renamed from `AGENT:` in v4.6) is omitted when no agent owns the session. The v4.6 `HINT:` steers toward push notifications; `NEXT:` names the three successor calls.
 
-**v4.7 `INITIAL_BUFFER:` line.** When the PTY emits stdout within `SSH_SHELL_OPEN_INITIAL_PEEK_MS` (default 100 ms; tick `SSH_SHELL_OPEN_INITIAL_PEEK_TICK_MS` default 5 ms) of the open call, the response embeds a single `INITIAL_BUFFER:` line with the head-truncated bytes (cap `SSH_SHELL_OPEN_INITIAL_BUFFER_MAX_BYTES`, default 4 KiB). CR/LF escaped to `\r`/`\n`. Structured twin emits `initial_buffer`. Omitted when no stdout arrived within the budget. Smaller LLMs sometimes skip the first `resources/read` round-trip when the prompt is already visible. Reference: `src/infra/mcp/render/shell.rs::shell_open_render_with_initial`. See [LLM_GUIDE.md section O](./LLM_GUIDE.md#o-initial_buffer-on-ssh_shell_open-v47).
+**v4.7 `INITIAL_BUFFER:` line.** When the PTY emits stdout within `SSH_SHELL_OPEN_INITIAL_PEEK_MS` (default 100 ms; tick `SSH_SHELL_OPEN_INITIAL_PEEK_TICK_MS` default 5 ms) of the open call, the response embeds a single `INITIAL_BUFFER:` line with the head-truncated bytes (cap `SSH_SHELL_OPEN_INITIAL_BUFFER_MAX_BYTES`, default 4 KiB). CR/LF escaped to `\r`/`\n`. Structured twin emits `initial_buffer`. Omitted when no stdout arrived within the budget. Smaller LLMs sometimes skip the first `resources/read` round-trip when the prompt is already visible. Reference: `src/infra/mcp/render/shell.rs::shell_open_initial`. See [LLM_GUIDE.md section O](./LLM_GUIDE.md#o-initial_buffer-on-ssh_shell_open-v47).
 
 **Errors**: `SESSION_NOT_FOUND`, `MAX_SHELLS_EXCEEDED`, `CHANNEL_FAILED`, `TRANSPORT_ERROR`.
 
@@ -740,7 +740,7 @@ NEXT: ssh_transfer_progress(transfer_id=8f7e6d5c-..., wait=true)
 
 **Errors**: `SESSION_NOT_FOUND`, `MAX_TRANSFERS_EXCEEDED`, `LOCAL_FILE_ERROR`, `LOCAL_NOT_FILE`, `SFTP_ERROR`.
 
-**Wire codes**: `SESSION_NOT_FOUND`, `MAX_TRANSFERS_EXCEEDED`, `LOCAL_FILE_ERROR` (tagged SFTP — `fs::metadata` failed), `LOCAL_NOT_FILE` (live in v4.6 — emitted from `application/upload_file.rs::guard_local_path_is_file` when the local path resolves but is not a regular file), `SFTP_ERROR` (untagged catch-all).
+**Wire codes**: `SESSION_NOT_FOUND`, `MAX_TRANSFERS_EXCEEDED`, `LOCAL_FILE_ERROR` (tagged SFTP — `fs::metadata` failed), `LOCAL_NOT_FILE` (live in v4.6 — emitted from `application/upload_file.rs::guard_local_file` when the local path resolves but is not a regular file), `SFTP_ERROR` (untagged catch-all).
 
 #### v6.1 / ADR 0010 — resume + verify
 

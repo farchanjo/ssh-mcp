@@ -138,7 +138,7 @@ impl LifecyclePolicy {
     /// Convenience constructor for the v5 opt-in shape: refcount-driven
     /// release with the default grace window.
     #[must_use]
-    pub const fn release_with_default_grace() -> Self {
+    pub const fn release_default_grace() -> Self {
         Self {
             release_when_no_subs: true,
             grace_ms: DEFAULT_GRACE_MS,
@@ -251,8 +251,8 @@ mod tests {
     }
 
     #[test]
-    fn release_with_default_grace_helper_enables_release_only() {
-        let p = LifecyclePolicy::release_with_default_grace();
+    fn release_default_grace_helper_enables_release_only() {
+        let p = LifecyclePolicy::release_default_grace();
         assert!(p.release_when_no_subs);
         assert_eq!(p.grace_ms, DEFAULT_GRACE_MS);
         assert!(!p.cascade_session);
@@ -311,7 +311,7 @@ mod tests {
 
     #[test]
     fn policy_serde_round_trips_release_variant() {
-        let p = LifecyclePolicy::release_with_default_grace();
+        let p = LifecyclePolicy::release_default_grace();
         let json = serde_json::to_string(&p).expect("ser");
         let back: LifecyclePolicy = serde_json::from_str(&json).expect("de");
         assert_eq!(back, p);
@@ -319,7 +319,7 @@ mod tests {
 
     #[test]
     fn policy_serde_carries_grace_ms_field() {
-        let mut p = LifecyclePolicy::release_with_default_grace();
+        let mut p = LifecyclePolicy::release_default_grace();
         p.grace_ms = 10_000;
         let json = serde_json::to_string(&p).expect("ser");
         assert!(
@@ -336,7 +336,7 @@ mod tests {
             state: LifecycleState::Observed,
             sub_count: 3,
             grace_remaining_ms: None,
-            policy: LifecyclePolicy::release_with_default_grace(),
+            policy: LifecyclePolicy::release_default_grace(),
         };
         let json = serde_json::to_string(&snap).expect("ser");
         let back: LifecycleSnapshot = serde_json::from_str(&json).expect("de");
@@ -359,7 +359,7 @@ mod tests {
             state: LifecycleState::Releasing,
             sub_count: 0,
             grace_remaining_ms: Some(2_500),
-            policy: LifecyclePolicy::release_with_default_grace(),
+            policy: LifecyclePolicy::release_default_grace(),
         };
         assert_eq!(owned.state, LifecycleState::Owned);
         assert_eq!(releasing.grace_remaining_ms, Some(2_500));
@@ -385,14 +385,14 @@ mod tests {
 
     #[test]
     fn policy_grace_ms_can_be_zero_for_immediate_release() {
-        let mut p = LifecyclePolicy::release_with_default_grace();
+        let mut p = LifecyclePolicy::release_default_grace();
         p.grace_ms = 0;
         assert_eq!(p.grace_ms, 0);
     }
 
     #[test]
     fn policy_grace_ms_supports_long_windows() {
-        let mut p = LifecyclePolicy::release_with_default_grace();
+        let mut p = LifecyclePolicy::release_default_grace();
         p.grace_ms = u32::MAX;
         assert_eq!(p.grace_ms, u32::MAX);
     }
@@ -494,7 +494,7 @@ mod tests {
 
     #[test]
     fn policy_clone_creates_independent_copy() {
-        let original = LifecyclePolicy::release_with_default_grace();
+        let original = LifecyclePolicy::release_default_grace();
         let mut twin = original;
         twin.grace_ms = 10_000;
         assert_eq!(original.grace_ms, super::DEFAULT_GRACE_MS);
@@ -534,7 +534,7 @@ mod tests {
             state: LifecycleState::Releasing,
             sub_count: 0,
             grace_remaining_ms: Some(u32::MAX),
-            policy: LifecyclePolicy::release_with_default_grace(),
+            policy: LifecyclePolicy::release_default_grace(),
         };
         assert_eq!(snap.grace_remaining_ms, Some(u32::MAX));
     }

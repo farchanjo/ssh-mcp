@@ -61,7 +61,7 @@ Accepted under the program delegation of ADR 0015.
   `LeakWatcherProbe` and `alert_canonical_uri`.
 - `rmcp_peer.rs` keeps `PeerTable` and `new_peer_table`, because `infra` is
   allowed to import only that module. `rmcp_peer_handle.rs` takes `PeerKey`,
-  `peer_key_from_context` and `RmcpPeerHandle`. `rmcp_peer.rs` keeps a type
+  `peer_key` and `RmcpPeerHandle`. `rmcp_peer.rs` keeps a type
   alias `pub type RmcpPeerHandle = ...` so `infra::mcp::peer_handle` keeps its
   surface; a type alias is not a `pub use`. The aliases kept for `infra`
   around `PeerTable` and `RmcpPeerHandle` are type aliases, never `pub use`

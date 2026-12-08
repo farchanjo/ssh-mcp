@@ -333,7 +333,7 @@ impl Flist {
     /// encoder behaves the same on Windows hosts (the rsync wire
     /// format never carries Windows path separators).
     fn path_bytes(&self) -> Vec<u8> {
-        path_to_posix_bytes(&self.path)
+        posix_path_bytes(&self.path)
     }
 }
 
@@ -341,7 +341,7 @@ impl Flist {
 /// flipped to forward slashes so a Windows host produces the same wire
 /// shape as Linux. Lossy UTF-8 conversion is acceptable here — non-UTF
 /// pathnames don't survive the rsync wire format anyway.
-fn path_to_posix_bytes(path: &Path) -> Vec<u8> {
+fn posix_path_bytes(path: &Path) -> Vec<u8> {
     let s = path.to_string_lossy();
     s.bytes()
         .map(|b| if b == b'\\' { b'/' } else { b })
@@ -546,7 +546,7 @@ fn encode_varint(val: i32) -> ([u8; 5], usize) {
         slot.copy_from_slice(&payload);
     }
     let mut cnt = trim_trailing_zeros(&buf, 4, 1);
-    let bit = leading_bit_for_varint(cnt, 1);
+    let bit = varint_leading_bit(cnt, 1);
     let head_byte = buf.get(cnt).copied().unwrap_or(0);
     if head_byte >= bit {
         cnt = cnt.saturating_add(1);
@@ -586,7 +586,7 @@ fn trim_trailing_zeros(buf: &[u8], start: usize, min_bytes: usize) -> usize {
 /// Compute the `bit = 1 << (8 - cnt + min_bytes - 1)` boundary for the
 /// varint / varlong head-byte branch. Mirrors the C `bit = ((uchar)1 <<
 /// (7 - cnt + min_bytes))` arithmetic.
-fn leading_bit_for_varint(cnt: usize, min_bytes: usize) -> u8 {
+fn varint_leading_bit(cnt: usize, min_bytes: usize) -> u8 {
     let cnt_u32 = u32::try_from(cnt).unwrap_or(0);
     let min_u32 = u32::try_from(min_bytes).unwrap_or(0);
     let shift = 7_u32.saturating_sub(cnt_u32).saturating_add(min_u32);
@@ -626,7 +626,7 @@ fn encode_varlong(val: i64, min_bytes: usize) -> ([u8; 9], usize) {
         slot.copy_from_slice(&payload);
     }
     let mut cnt = trim_trailing_zeros(&buf, 8, min_bytes);
-    let bit = leading_bit_for_varint(cnt, min_bytes);
+    let bit = varint_leading_bit(cnt, min_bytes);
     let head_byte = buf.get(cnt).copied().unwrap_or(0);
     if head_byte >= bit {
         cnt = cnt.saturating_add(1);
@@ -696,8 +696,8 @@ where
         if flags == 0 {
             break;
         }
-        if is_io_error_endlist_marker(flags) {
-            drain_io_error_endlist(reader, sess).await?;
+        if is_io_endlist(flags) {
+            drain_io_endlist(reader, sess).await?;
             break;
         }
         let entry = recv_one_entry(
@@ -711,7 +711,7 @@ where
         )
         .await?;
         log_recv_entry(&entry, entries.len(), flags);
-        last_path = path_to_posix_bytes(&entry.path);
+        last_path = posix_path_bytes(&entry.path);
         entries.push(entry);
     }
     Ok(entries)
@@ -723,7 +723,7 @@ where
 /// threshold.
 ///
 /// Mirrors rsync 3.2.7's `flist.c::recv_file_list` lines 2631..2640.
-async fn drain_io_error_endlist<R>(
+async fn drain_io_endlist<R>(
     reader: &mut MplexReader<R>,
     sess: &mut WireSession,
 ) -> Result<(), DomainError>
@@ -760,7 +760,7 @@ fn log_recv_entry(entry: &Flist, idx: usize, wire_flags: u16) {
 /// `true` when the 16-bit flag short carries the proto-31+ end-of-list
 /// `io_error` sentinel (`XMIT_EXTENDED_FLAGS | XMIT_IO_ERROR_ENDLIST`).
 /// Mirrors rsync 3.2.7's `flist.c::recv_file_list` line 2631.
-const fn is_io_error_endlist_marker(flags: u16) -> bool {
+const fn is_io_endlist(flags: u16) -> bool {
     flags == (XMIT_EXTENDED_FLAGS | XMIT_IO_ERROR_ENDLIST)
 }
 
@@ -840,7 +840,7 @@ where
     let mtime = recv_mtime(reader, sess, flag_low, negotiated, last_entry).await?;
     skip_mod_nsec(reader, sess, flags).await?;
     let mode = if (flag_low & FLIST_MODE_SAME) == 0 {
-        cast_i32_to_u32(reader.read_int(sess).await?)
+        u32_from_i32(reader.read_int(sess).await?)
     } else {
         last_entry.map_or(0, |e| e.mode)
     };
@@ -967,9 +967,9 @@ where
     }
     let raw = read_varint30(reader, sess, negotiated).await?;
     if (flags & XMIT_USER_NAME_FOLLOWS) != 0 {
-        skip_id_name_suffix(reader, sess).await?;
+        skip_name_suffix(reader, sess).await?;
     }
-    Ok(cast_i32_to_u32(raw))
+    Ok(u32_from_i32(raw))
 }
 
 /// Decode the optional gid field. Mirrors the `if preserve_gids` block
@@ -995,9 +995,9 @@ where
     }
     let raw = read_varint30(reader, sess, negotiated).await?;
     if (flags & XMIT_GROUP_NAME_FOLLOWS) != 0 {
-        skip_id_name_suffix(reader, sess).await?;
+        skip_name_suffix(reader, sess).await?;
     }
-    Ok(cast_i32_to_u32(raw))
+    Ok(u32_from_i32(raw))
 }
 
 /// Pull and discard a `read_byte`-prefixed username / groupname string.
@@ -1005,7 +1005,7 @@ where
 /// `recv_group_name` length+payload codec — the value is discarded
 /// because the [`Flist`] value-object stores numeric ids only and the
 /// receiver re-resolves names locally during the apply pass.
-async fn skip_id_name_suffix<R>(
+async fn skip_name_suffix<R>(
     reader: &mut MplexReader<R>,
     sess: &mut WireSession,
 ) -> Result<(), DomainError>
@@ -1194,7 +1194,7 @@ where
 
 /// Reinterpret an `i32` wire value as a `u32` field (mode / uid / gid).
 /// Mirrors openrsync's implicit `(uint32_t)` cast.
-const fn cast_i32_to_u32(v: i32) -> u32 {
+const fn u32_from_i32(v: i32) -> u32 {
     u32::from_ne_bytes(v.to_ne_bytes())
 }
 
@@ -1442,7 +1442,7 @@ where
             entry.path.display()
         ))
     })?;
-    let target_bytes = path_to_posix_bytes(target);
+    let target_bytes = posix_path_bytes(target);
     if target_bytes.is_empty() {
         return Err(DomainError::RsyncProtocolError(format!(
             "flist: symlink entry {} has empty link target",
@@ -1501,7 +1501,7 @@ where
 /// - [`DomainError::RsyncProtocolError`] on filesystem-walk failure
 ///   (the caller wraps it as a session start error).
 pub async fn gen_flist_local(root: &Path) -> Result<Vec<Flist>, DomainError> {
-    gen_flist_local_with_opts(root, PreserveFlags::none()).await
+    gen_flist_preserve(root, PreserveFlags::none()).await
 }
 
 /// Slice 9 — walker variant that consults [`PreserveFlags`] before
@@ -1522,11 +1522,11 @@ pub async fn gen_flist_local(root: &Path) -> Result<Vec<Flist>, DomainError> {
 /// # Errors
 ///
 /// Same shape as [`gen_flist_local`].
-pub async fn gen_flist_local_with_opts(
+pub async fn gen_flist_preserve(
     root: &Path,
     preserve: PreserveFlags,
 ) -> Result<Vec<Flist>, DomainError> {
-    gen_flist_local_with_filters(root, preserve, None).await
+    gen_flist_filtered(root, preserve, None).await
 }
 
 /// Bug-B fix — slice 9.5 — walker variant that consults
@@ -1537,7 +1537,7 @@ pub async fn gen_flist_local_with_opts(
 /// [`crate::adapters::rsync::sftp::walker`]):
 ///
 /// - When `filters` is `None`, every entry passes through (back-compat
-///   with the legacy [`gen_flist_local`] / [`gen_flist_local_with_opts`]
+///   with the legacy [`gen_flist_local`] / [`gen_flist_preserve`]
 ///   callers).
 /// - When `filters` is `Some(...)`, the entry's `/`-separated relative
 ///   path (POSIX style — Windows hosts also use forward slashes on the
@@ -1553,7 +1553,7 @@ pub async fn gen_flist_local_with_opts(
 /// Same shape as [`gen_flist_local`]. Globset compilation lives at the
 /// caller site (the wire transport's [`crate::adapters::rsync::wire`]
 /// module builds the sets from the inbound `RsyncStartRequest`).
-pub async fn gen_flist_local_with_filters(
+pub async fn gen_flist_filtered(
     root: &Path,
     preserve: PreserveFlags,
     filters: Option<&FlistFilters<'_>>,
@@ -1883,7 +1883,7 @@ mod tests {
     use super::{
         FLIST_GID_SAME, FLIST_MODE_SAME, FLIST_NAME_LONG, FLIST_NAME_SAME, FLIST_TIME_SAME,
         FLIST_TOP_LEVEL, FLIST_UID_SAME, Flist, FlistRecvOpts, FlistSendOpts, gen_flist_local,
-        is_dir, is_lnk, is_reg, path_has_backtrack, path_to_posix_bytes, recv_flist, send_flist,
+        is_dir, is_lnk, is_reg, path_has_backtrack, posix_path_bytes, recv_flist, send_flist,
     };
     use crate::adapters::rsync::wire::io::{MplexReader, MplexWriter};
     use crate::adapters::rsync::wire::session::{RSYNC_PROTOCOL, WireSession};
@@ -1932,8 +1932,8 @@ mod tests {
     }
 
     #[test]
-    fn path_to_posix_bytes_replaces_backslashes() {
-        let bytes = path_to_posix_bytes(&PathBuf::from("a\\b/c"));
+    fn posix_path_bytes_replaces_backslashes() {
+        let bytes = posix_path_bytes(&PathBuf::from("a\\b/c"));
         assert_eq!(bytes, b"a/b/c");
     }
 
@@ -2318,8 +2318,8 @@ mod tests {
     /// synthetic `0o755` / `0o644` defaults.
     #[cfg(unix)]
     #[tokio::test]
-    async fn gen_flist_local_with_opts_preserves_real_mode_when_perms_set() {
-        use super::gen_flist_local_with_opts;
+    async fn gen_flist_preserve_preserves_real_mode_when_perms_set() {
+        use super::gen_flist_preserve;
         use crate::adapters::rsync::types::PreserveFlags;
         use std::os::unix::fs::PermissionsExt;
 
@@ -2338,7 +2338,7 @@ mod tests {
             sparse: false,
             devices: false,
         };
-        let got = gen_flist_local_with_opts(dir.path(), preserve)
+        let got = gen_flist_preserve(dir.path(), preserve)
             .await
             .expect("walk");
         let entry = got
@@ -2353,14 +2353,14 @@ mod tests {
     /// the mtime field so the rsync server never pins a fingerprint
     /// against it.
     #[tokio::test]
-    async fn gen_flist_local_with_opts_zeroes_mtime_when_preserve_unset() {
-        use super::gen_flist_local_with_opts;
+    async fn gen_flist_preserve_zeroes_mtime_when_preserve_unset() {
+        use super::gen_flist_preserve;
         use crate::adapters::rsync::types::PreserveFlags;
 
         let dir = tempfile::tempdir().expect("tempdir");
         std::fs::write(dir.path().join("a.txt"), b"hi").expect("write");
         let preserve = PreserveFlags::none();
-        let got = gen_flist_local_with_opts(dir.path(), preserve)
+        let got = gen_flist_preserve(dir.path(), preserve)
             .await
             .expect("walk");
         let entry = got
@@ -2373,8 +2373,8 @@ mod tests {
     /// Bug-B regression — exclude pattern drops matching files from the
     /// local flist before send.
     #[tokio::test]
-    async fn gen_flist_local_with_filters_drops_excluded_files() {
-        use super::{FlistFilters, gen_flist_local_with_filters};
+    async fn gen_flist_filtered_drops_excluded_files() {
+        use super::{FlistFilters, gen_flist_filtered};
         use crate::adapters::rsync::sftp::walker::build_globset;
         use crate::adapters::rsync::types::PreserveFlags;
 
@@ -2387,7 +2387,7 @@ mod tests {
             excludes: &excludes,
             includes: &includes,
         };
-        let got = gen_flist_local_with_filters(dir.path(), PreserveFlags::none(), Some(&filters))
+        let got = gen_flist_filtered(dir.path(), PreserveFlags::none(), Some(&filters))
             .await
             .expect("walk");
         let names: Vec<&str> = got.iter().filter_map(|e| e.path.to_str()).collect();
@@ -2398,8 +2398,8 @@ mod tests {
     /// Bug-B regression — non-empty include set rescues a matching
     /// exclude.
     #[tokio::test]
-    async fn gen_flist_local_with_filters_include_overrides_exclude() {
-        use super::{FlistFilters, gen_flist_local_with_filters};
+    async fn gen_flist_filtered_include_overrides_exclude() {
+        use super::{FlistFilters, gen_flist_filtered};
         use crate::adapters::rsync::sftp::walker::build_globset;
         use crate::adapters::rsync::types::PreserveFlags;
 
@@ -2412,7 +2412,7 @@ mod tests {
             excludes: &excludes,
             includes: &includes,
         };
-        let got = gen_flist_local_with_filters(dir.path(), PreserveFlags::none(), Some(&filters))
+        let got = gen_flist_filtered(dir.path(), PreserveFlags::none(), Some(&filters))
             .await
             .expect("walk");
         let names: Vec<&str> = got.iter().filter_map(|e| e.path.to_str()).collect();
@@ -2423,14 +2423,14 @@ mod tests {
     /// Bug-B regression — `None` filters preserves the legacy walk
     /// shape so v6.x callers keep emitting every file.
     #[tokio::test]
-    async fn gen_flist_local_with_filters_none_keeps_all_entries() {
-        use super::gen_flist_local_with_filters;
+    async fn gen_flist_filtered_none_keeps_all_entries() {
+        use super::gen_flist_filtered;
         use crate::adapters::rsync::types::PreserveFlags;
 
         let dir = tempfile::tempdir().expect("tempdir");
         std::fs::write(dir.path().join("a.tmp"), b"a").expect("write");
         std::fs::write(dir.path().join("b.txt"), b"b").expect("write");
-        let got = gen_flist_local_with_filters(dir.path(), PreserveFlags::none(), None)
+        let got = gen_flist_filtered(dir.path(), PreserveFlags::none(), None)
             .await
             .expect("walk");
         let names: Vec<&str> = got.iter().filter_map(|e| e.path.to_str()).collect();

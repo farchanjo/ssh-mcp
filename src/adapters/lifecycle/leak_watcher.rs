@@ -30,9 +30,7 @@ use tokio::time::interval;
 use tokio_util::sync::CancellationToken;
 
 use crate::adapters::clock::system::SystemClock;
-use crate::adapters::config::internal::{
-    resolve_sub_leak_risk_kill_s, resolve_sub_leak_risk_warn_s,
-};
+use crate::adapters::config::internal::{leak_kill_secs, leak_warn_secs};
 use crate::adapters::lifecycle::leak_risk::{LeakRiskAlert, LeakRiskSeverity, LeakWatcherProbe};
 use crate::adapters::lifecycle::refcount::{
     CLOSED_RETENTION_MS, LifecycleScanEntry, RefcountedLifecycleAdapter,
@@ -189,8 +187,8 @@ pub struct LeakWatcherHandle {
 /// Pulls the thresholds from the env via the config resolvers.
 #[must_use]
 pub fn spawn_default(adapter: &Arc<RefcountedLifecycleAdapter<SystemClock>>) -> LeakWatcherHandle {
-    let warn = resolve_sub_leak_risk_warn_s();
-    let kill = resolve_sub_leak_risk_kill_s();
+    let warn = leak_warn_secs();
+    let kill = leak_kill_secs();
     LeakWatcher::spawn(
         adapter,
         LeakWatcherConfig {

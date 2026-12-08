@@ -117,19 +117,19 @@ pub trait SubscriberRegistryPort: Send + Sync + 'static {
     /// count only, preserving the v4 / Phase 4 semantics for stubs and
     /// the legacy adapter. The production `MemoryRegistry` overrides
     /// to also call the installed `LaneNotifierBridge`.
-    fn record_bytes_with_tail(&self, kind: ResourceKind, resource_id: &str, bytes_added: &[u8]) {
+    fn record_tail_bytes(&self, kind: ResourceKind, resource_id: &str, bytes_added: &[u8]) {
         self.record_bytes(kind, resource_id, bytes_added.len());
     }
 
     /// Read back the accumulated raw tail recorded via
-    /// [`Self::record_bytes_with_tail`] for `(kind, resource_id)`.
+    /// [`Self::record_tail_bytes`] for `(kind, resource_id)`.
     ///
     /// Resource kinds that already serve their bytes through a
     /// dedicated [`crate::ports::output_stream::OutputStreamPort`]
     /// snapshot (shell, command) or a point-in-time entity snapshot
     /// with no byte stream (transfer, session) never call this.
     /// `forward://` events have neither — they are only ever fed
-    /// through `record_bytes_with_tail` — so `resources/read` reads
+    /// through `record_tail_bytes` — so `resources/read` reads
     /// them back from here instead of only rendering a static entity
     /// snapshot (see BUG #3 / ADR 0012 phase 9 follow-up).
     ///
@@ -154,13 +154,13 @@ pub trait SubscriberRegistryPort: Send + Sync + 'static {
 
     /// Advance the per-peer byte cursor for `(peer_id, uri)` to at least
     /// `target` (atomic max). Returns the cursor value AFTER the bump.
-    fn advance_peer_byte_cursor(&self, peer_id: &PeerId, uri: &str, target: u64) -> u64;
+    fn advance_peer_cursor(&self, peer_id: &PeerId, uri: &str, target: u64) -> u64;
 
     /// Walk every subscriber and drop the ones whose transport has
     /// closed. Returns the number of peers dropped. Used by the
     /// [`crate::application::peer_gc`] use case as a periodic GC pass
     /// (rmcp 3.11 does not raise a peer-disconnect callback).
-    fn gc_closed_peers(&self) -> usize;
+    fn sweep_peers(&self) -> usize;
 }
 
 /// What a [`LocalSubscriberRegistryAsync::subscribe`] call did to the

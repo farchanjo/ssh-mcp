@@ -19,8 +19,8 @@
 //!    render a "showing N of M" hint without losing the unbounded figure.
 //! 4. Truncate the result to `req.max_items.unwrap_or(default).clamp(1, cap)`,
 //!    where the default and cap come from
-//!    [`ConfigPort::list_max_items_default`] and
-//!    [`ConfigPort::list_max_items_cap`].
+//!    [`ConfigPort::list_items_default`] and
+//!    [`ConfigPort::list_items_cap`].
 //!
 //! # Concurrency contract
 //!
@@ -46,8 +46,8 @@ pub struct ListCommandsRequest {
     /// Optional lifecycle filter. `None` returns every status.
     pub filter_status: Option<CommandStatusFilter>,
     /// Optional caller-supplied truncation cap. `None` defers to
-    /// [`ConfigPort::list_max_items_default`]; supplied values are clamped
-    /// to `1..=ConfigPort::list_max_items_cap`.
+    /// [`ConfigPort::list_items_default`]; supplied values are clamped
+    /// to `1..=ConfigPort::list_items_cap`.
     pub max_items: Option<usize>,
 }
 
@@ -118,8 +118,8 @@ where
     /// falls back to the configured default; supplied values are clamped to
     /// `1..=cap`.
     fn resolve_max_items(&self, requested: Option<usize>) -> usize {
-        let default = self.config.list_max_items_default();
-        let cap = self.config.list_max_items_cap();
+        let default = self.config.list_items_default();
+        let cap = self.config.list_items_cap();
         requested.unwrap_or(default).clamp(1, cap)
     }
 }
@@ -294,8 +294,8 @@ mod tests {
     #[tokio::test(flavor = "multi_thread")]
     async fn max_items_truncates_but_preserves_total() {
         let cfg = MapConfig::default_v3()
-            .with_list_max_items_default(10)
-            .with_list_max_items_cap(10);
+            .with_list_default(10)
+            .with_list_cap(10);
         let (uc, repo) = build_use_case_with_config(cfg);
         let _ = seed(&repo, "c1", "s1", CommandStatus::Running, ts(2025, 1, 1)).await;
         let _ = seed(&repo, "c2", "s1", CommandStatus::Running, ts(2025, 1, 2)).await;
@@ -317,8 +317,8 @@ mod tests {
     #[tokio::test(flavor = "multi_thread")]
     async fn max_items_above_cap_is_clamped_to_cap() {
         let cfg = MapConfig::default_v3()
-            .with_list_max_items_default(2)
-            .with_list_max_items_cap(2);
+            .with_list_default(2)
+            .with_list_cap(2);
         let (uc, repo) = build_use_case_with_config(cfg);
         for idx in 0..5 {
             let _ = seed(

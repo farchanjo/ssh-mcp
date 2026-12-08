@@ -16,10 +16,8 @@ use crate::application::list_commands::ListCommandsOutcome;
 use crate::domain::command::{CommandEntity, CommandStatus};
 use crate::domain::ids::AgentId;
 use crate::infra::mcp::helpers::nonce::generate_nonce;
-use crate::infra::mcp::helpers::output::{
-    render_output_block, sanitize_value, truncate_utf8_safe_tail,
-};
-use crate::infra::mcp::render::connection::{append_sub_leak_risk_warnings, warnings_value};
+use crate::infra::mcp::helpers::output::{render_output_block, sanitize_value, truncate_tail_utf8};
+use crate::infra::mcp::render::connection::{append_leak_warnings, warnings_value};
 use crate::infra::mcp::render::{append_next_line, append_subscribe_hint};
 
 /// Default byte cap applied to output blocks when the request did not
@@ -55,7 +53,7 @@ pub fn execute_render(outcome: ExecuteOutcome) -> String {
             cmd = command_id.as_str(),
         ),
     );
-    append_next_line(&mut out, &next_hint_for_execute(command_id.as_str()));
+    append_next_line(&mut out, &next_for_execute(command_id.as_str()));
     out
 }
 
@@ -63,7 +61,7 @@ pub fn execute_render(outcome: ExecuteOutcome) -> String {
 ///
 /// v5 Phase 3 ordering: `sub_open` FIRST (push), then the drive ops,
 /// with the long-poll fallback listed last.
-fn next_hint_for_execute(command_id: &str) -> String {
+fn next_for_execute(command_id: &str) -> String {
     format!(
         "sub_open uri=command://{command_id}/output | \
          ssh_exec_cancel(command_id={command_id}) | \
@@ -74,7 +72,7 @@ fn next_hint_for_execute(command_id: &str) -> String {
 /// Render a [`GetCommandOutputResult`] as the v3
 /// `SSH_EXEC_OUTPUT` block.
 #[must_use]
-pub fn get_command_output_render(result: GetCommandOutputResult) -> String {
+pub fn command_output_render(result: GetCommandOutputResult) -> String {
     let GetCommandOutputResult {
         command_id,
         status,
@@ -89,7 +87,7 @@ pub fn get_command_output_render(result: GetCommandOutputResult) -> String {
     let (status_label, hint, exit) = classify_state(status, exit_code, timed_out);
     let stdout_block = render_output_block("stdout", &nonce, &stdout, DEFAULT_OUTPUT_BYTES, hint);
     let stderr_block = render_output_block("stderr", &nonce, &stderr, DEFAULT_OUTPUT_BYTES, hint);
-    let mut out = build_get_command_output_head(
+    let mut out = build_output_head(
         status_label,
         command_id.as_str(),
         exit,
@@ -97,10 +95,7 @@ pub fn get_command_output_render(result: GetCommandOutputResult) -> String {
         &stderr_block,
     );
     if matches!(status, CommandStatus::Running) {
-        append_next_line(
-            &mut out,
-            &next_hint_for_running_command(command_id.as_str()),
-        );
+        append_next_line(&mut out, &next_for_running(command_id.as_str()));
     }
     out
 }
@@ -108,7 +103,7 @@ pub fn get_command_output_render(result: GetCommandOutputResult) -> String {
 /// Compose the static head of `SSH_EXEC_OUTPUT` (status + ids +
 /// optional exit + stdout/stderr blocks). Pulled out so the entry point
 /// stays under the 30-line cognitive threshold.
-fn build_get_command_output_head(
+fn build_output_head(
     status_label: &str,
     command_id: &str,
     exit: Option<i32>,
@@ -133,7 +128,7 @@ fn build_get_command_output_head(
 
 /// Successor advisory for an in-flight command — subscribe for push
 /// updates or long-poll the same tool.
-fn next_hint_for_running_command(command_id: &str) -> String {
+fn next_for_running(command_id: &str) -> String {
     format!(
         "sub_open uri=command://{command_id}/output (preferred) | \
          ssh_exec_output(command_id={command_id}, wait=true) (poll fallback)"
@@ -161,20 +156,17 @@ const fn classify_state(
 
 /// Render a [`ListCommandsOutcome`] as the v3 `SSH_COMMANDS` block.
 ///
-/// Equivalent to [`list_commands_render_with_warnings`] with no
+/// Equivalent to [`list_commands_render`] with no
 /// [`LeakRiskAlert`] entries. Kept for legacy callers.
 #[must_use]
 pub fn list_commands_render(outcome: ListCommandsOutcome) -> String {
-    list_commands_render_with_warnings(outcome, &[])
+    commands_warned_render(outcome, &[])
 }
 
 /// Render a [`ListCommandsOutcome`] and append a `WARN: SUB_LEAK_RISK
 /// <uri>` line per supplied [`LeakRiskAlert`].
 #[must_use]
-pub fn list_commands_render_with_warnings(
-    outcome: ListCommandsOutcome,
-    alerts: &[LeakRiskAlert],
-) -> String {
+pub fn commands_warned_render(outcome: ListCommandsOutcome, alerts: &[LeakRiskAlert]) -> String {
     let ListCommandsOutcome { commands, total } = outcome;
     if commands.is_empty() && total == 0 && alerts.is_empty() {
         return String::from(
@@ -195,15 +187,15 @@ pub fn list_commands_render_with_warnings(
         out.push_str("\n- ");
         append_command_item(&mut out, c);
     }
-    append_sub_leak_risk_warnings(&mut out, alerts);
-    append_next_for_running(&mut out, &commands);
+    append_leak_warnings(&mut out, alerts);
+    append_next_running(&mut out, &commands);
     out
 }
 
 /// Append a `NEXT:` line steering toward `sub_open` (preferred) for
 /// the first running command in a list. Honours v5 narrative closure:
 /// discovery flows terminate in a push lane, with poll listed as fallback.
-fn append_next_for_running(out: &mut String, commands: &[CommandEntity]) {
+fn append_next_running(out: &mut String, commands: &[CommandEntity]) {
     if let Some(running) = commands
         .iter()
         .find(|c| matches!(c.status, CommandStatus::Running))
@@ -337,15 +329,15 @@ const fn command_status_lower(status: CommandStatus) -> &'static str {
     }
 }
 
-/// Build the get-command-output structured payload mirroring [`get_command_output_render`].
+/// Build the get-command-output structured payload mirroring [`command_output_render`].
 ///
 /// Stdout/stderr are tail-truncated using the same UTF-8-safe helper so
 /// the structured payload matches the rendered Markdown block
 /// byte-for-byte.
 #[must_use]
-pub fn get_command_output_structured(result: &GetCommandOutputResult) -> Value {
-    let (stdout, stdout_info) = truncate_utf8_safe_tail(&result.stdout, DEFAULT_OUTPUT_BYTES);
-    let (stderr, stderr_info) = truncate_utf8_safe_tail(&result.stderr, DEFAULT_OUTPUT_BYTES);
+pub fn command_output_structured(result: &GetCommandOutputResult) -> Value {
+    let (stdout, stdout_info) = truncate_tail_utf8(&result.stdout, DEFAULT_OUTPUT_BYTES);
+    let (stderr, stderr_info) = truncate_tail_utf8(&result.stderr, DEFAULT_OUTPUT_BYTES);
     let status_label = if result.timed_out && matches!(result.status, CommandStatus::Completed) {
         "timeout"
     } else {
@@ -389,16 +381,13 @@ fn command_json(c: &CommandEntity) -> Value {
 /// [`list_commands_render`]. Empty warnings — kept for legacy callers.
 #[must_use]
 pub fn list_commands_structured(outcome: &ListCommandsOutcome) -> Value {
-    list_commands_structured_with_warnings(outcome, &[])
+    commands_warned_json(outcome, &[])
 }
 
 /// Build the list-commands structured payload mirroring
-/// [`list_commands_render_with_warnings`]. Adds a `warnings` array.
+/// [`list_commands_render`]. Adds a `warnings` array.
 #[must_use]
-pub fn list_commands_structured_with_warnings(
-    outcome: &ListCommandsOutcome,
-    alerts: &[LeakRiskAlert],
-) -> Value {
+pub fn commands_warned_json(outcome: &ListCommandsOutcome, alerts: &[LeakRiskAlert]) -> Value {
     let commands: Vec<Value> = outcome.commands.iter().map(command_json).collect();
     json!({
         "tool":   "ssh_commands",
@@ -420,8 +409,8 @@ pub fn cancel_command_structured(outcome: &CancelCommandOutcome) -> Value {
             stdout,
             stderr,
         } => {
-            let (stdout_str, stdout_info) = truncate_utf8_safe_tail(stdout, DEFAULT_OUTPUT_BYTES);
-            let (stderr_str, stderr_info) = truncate_utf8_safe_tail(stderr, DEFAULT_OUTPUT_BYTES);
+            let (stdout_str, stdout_info) = truncate_tail_utf8(stdout, DEFAULT_OUTPUT_BYTES);
+            let (stderr_str, stderr_info) = truncate_tail_utf8(stderr, DEFAULT_OUTPUT_BYTES);
             json!({
                 "tool":   "ssh_exec_cancel",
                 "status": "ok",
@@ -503,7 +492,7 @@ pub fn run_render(result: &GetCommandOutputResult, session_id: &str, disconnecte
     out.push('\n');
     out.push_str(&stderr_block);
     if !disconnected {
-        append_next_line(&mut out, &next_hint_for_run_kept_alive(session_id));
+        append_next_line(&mut out, &next_run_alive(session_id));
     }
     out
 }
@@ -511,7 +500,7 @@ pub fn run_render(result: &GetCommandOutputResult, session_id: &str, disconnecte
 /// NEXT advisory when `ssh_run` kept the session alive — mirrors the
 /// `ssh_connect` post-spawn chain so the LLM knows the `session_id` is
 /// reusable and lists the most-likely successor calls.
-fn next_hint_for_run_kept_alive(session_id: &str) -> String {
+fn next_run_alive(session_id: &str) -> String {
     format!(
         "ssh_exec(session_id={session_id}, command=...) | \
          ssh_shell_open(session_id={session_id}) | \
@@ -542,8 +531,8 @@ pub fn run_structured(
     session_id: &str,
     disconnected: bool,
 ) -> Value {
-    let (stdout, stdout_info) = truncate_utf8_safe_tail(&result.stdout, DEFAULT_OUTPUT_BYTES);
-    let (stderr, stderr_info) = truncate_utf8_safe_tail(&result.stderr, DEFAULT_OUTPUT_BYTES);
+    let (stdout, stdout_info) = truncate_tail_utf8(&result.stdout, DEFAULT_OUTPUT_BYTES);
+    let (stderr, stderr_info) = truncate_tail_utf8(&result.stderr, DEFAULT_OUTPUT_BYTES);
     json!({
         "tool":     "ssh_run",
         "status":   run_status_lower(result),
@@ -578,8 +567,8 @@ pub fn batch_entry_structured(
     command_text: &str,
     result: &GetCommandOutputResult,
 ) -> Value {
-    let (stdout, stdout_info) = truncate_utf8_safe_tail(&result.stdout, DEFAULT_OUTPUT_BYTES);
-    let (stderr, stderr_info) = truncate_utf8_safe_tail(&result.stderr, DEFAULT_OUTPUT_BYTES);
+    let (stdout, stdout_info) = truncate_tail_utf8(&result.stdout, DEFAULT_OUTPUT_BYTES);
+    let (stderr, stderr_info) = truncate_tail_utf8(&result.stderr, DEFAULT_OUTPUT_BYTES);
     json!({
         "index":      index,
         "command":    command_text,
@@ -640,7 +629,7 @@ pub fn batch_render(
                 index,
                 command,
                 result,
-            } => append_batch_executed_block(&mut out, *index, command, result),
+            } => append_batch_block(&mut out, *index, command, result),
             BatchEntryView::Skipped { index, command } => {
                 out.push_str("--- skipped #");
                 out.push_str(&index.to_string());
@@ -650,13 +639,13 @@ pub fn batch_render(
             }
         }
     }
-    append_next_line(&mut out, &next_hint_for_batch(session_id));
+    append_next_line(&mut out, &next_for_batch(session_id));
     out
 }
 
 /// NEXT advisory after `ssh_exec_batch` — steers smaller LLMs back to
 /// the push-first single-command path for any further async work.
-fn next_hint_for_batch(session_id: &str) -> String {
+fn next_for_batch(session_id: &str) -> String {
     format!(
         "ssh_exec(session_id={session_id}, command=...) + sub_open uri=command://<COMMAND_ID>/output (PREFERRED for further async work — push delivery, no poll loop) | \
          ssh_exec_batch(session_id={session_id}, ...) (next sequential batch) | \
@@ -678,7 +667,7 @@ pub enum BatchEntryView<'a> {
     Skipped { index: usize, command: &'a str },
 }
 
-fn append_batch_executed_block(
+fn append_batch_block(
     out: &mut String,
     index: usize,
     command: &str,
@@ -717,7 +706,7 @@ fn append_batch_executed_block(
 #[cfg(test)]
 mod tests {
     use super::{
-        cancel_command_render, execute_render, get_command_output_render, list_commands_render,
+        cancel_command_render, command_output_render, execute_render, list_commands_render,
     };
     use crate::application::cancel_command::CancelCommandOutcome;
     use crate::application::execute_command::ExecuteOutcome;
@@ -764,7 +753,7 @@ mod tests {
 
     #[test]
     fn get_command_output_completed_includes_exit() {
-        let m = get_command_output_render(GetCommandOutputResult {
+        let m = command_output_render(GetCommandOutputResult {
             command_id: CommandId::new("c-1".to_string()),
             status: CommandStatus::Completed,
             stdout: Bytes::from_static(b"ok"),
@@ -957,7 +946,7 @@ mod tests {
 
     // -- v5 Phase 3 — SUB_LEAK_RISK warnings -----------------------------
 
-    use super::{list_commands_render_with_warnings, list_commands_structured_with_warnings};
+    use super::{commands_warned_json, commands_warned_render};
     use crate::adapters::lifecycle::leak_risk::{LeakRiskAlert, LeakRiskSeverity};
     use crate::ports::subscriber_registry::ResourceKind;
 
@@ -971,13 +960,13 @@ mod tests {
     }
 
     #[test]
-    fn list_commands_render_with_warnings_appends_warn_line() {
+    fn commands_warned_render_appends_warn_line() {
         let outcome = ListCommandsOutcome {
             commands: vec![],
             total: 0,
         };
         let alerts = vec![warn_alert(ResourceKind::Command, "leaky-cmd", 4_500)];
-        let body = list_commands_render_with_warnings(outcome, &alerts);
+        let body = commands_warned_render(outcome, &alerts);
         assert!(
             body.contains("WARN: SUB_LEAK_RISK command://leaky-cmd/output age_ms=4500"),
             "missing WARN line, body: {body}"
@@ -990,20 +979,20 @@ mod tests {
             commands: vec![],
             total: 0,
         };
-        let body = list_commands_render_with_warnings(outcome, &[]);
+        let body = commands_warned_render(outcome, &[]);
         assert!(body.starts_with("SSH_COMMANDS: OK\nCOUNT: 0"));
         assert!(body.contains("NEXT: ssh_exec("));
         assert!(body.contains("sub_open uri=command://"));
     }
 
     #[test]
-    fn list_commands_structured_with_warnings_includes_array() {
+    fn commands_warned_json_includes_array() {
         let outcome = ListCommandsOutcome {
             commands: vec![],
             total: 0,
         };
         let alerts = vec![warn_alert(ResourceKind::Command, "leaky", 3_000)];
-        let json = list_commands_structured_with_warnings(&outcome, &alerts);
+        let json = commands_warned_json(&outcome, &alerts);
         let arr = json["warnings"].as_array().expect("warnings");
         assert_eq!(arr.len(), 1);
         assert_eq!(arr[0]["code"], "SUB_LEAK_RISK");

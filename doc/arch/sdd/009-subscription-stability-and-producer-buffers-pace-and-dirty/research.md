@@ -39,7 +39,7 @@ function and its callers follow in the section named by the row.
 | C3 | Command reads advance the cursor over bytes the render then truncates to 64 KiB per stream, so a cap above 64 KiB or `0` drops counted bytes | `read_resource.rs:538-546`; `resource_handlers.rs:393`, `:742-758` |
 | C4 | `compensate_truncation` updates only the legacy singleton and never the `MemoryRegistry` cursors, so `?cursor=auto` stalls at `0` bytes after a wrap | `legacy.rs:372-384`; callers `client.rs:1068`, `:1105`, `russh_adapter.rs:1618-1620`; `MemoryRegistry` impl `memory_registry.rs:831-854` |
 | C5 | Serial ring truncation compensates no cursor at all | `serial/state.rs:635-663` |
-| D1 | `record_bytes_with_tail` allocates `format_uri` and a lane `Vec` on every packet even with no inline lane | `memory_registry.rs:792-823`; `lane_bridge.rs:259-281`, `:377-386` |
+| D1 | `record_tail_bytes` allocates `format_uri` and a lane `Vec` on every packet even with no inline lane | `memory_registry.rs:792-823`; `lane_bridge.rs:259-281`, `:377-386` |
 | D2 | The synchronous inline path sends one `notifications/ssh/output` per producer write | `lane_bridge.rs:377-386`, `:411-423`; measured 10,032 notifications and 428 MB of JSON in 5 s on `dd` |
 | D3 | `peer_progress` is never removed by `sub_close` or by resource end | insertion `memory_registry.rs:397-409`, `:695-700`; removal only at `:552-556` |
 | D4 | `bytes_since_flush` is lazily inserted on every producer write and survives when no task is later stopped | `memory_registry.rs:764-790`; removal only at `:331-345` |
@@ -233,7 +233,7 @@ the resource ring, so the bytes are readable; only the wake-up is missing.
 
 ### 3.3 The health lane and the cascades
 
-`DisconnectSessionUseCase::close_lanes_for_resource` (`disconnect_session.rs:175-188`)
+`DisconnectSessionUseCase::close_resource_lanes` (`disconnect_session.rs:175-188`)
 lists every lane and filters by `resource_id`; `cancel_session_commands`
 (`:230-247`), `close_session_shells` (`:252-263`) and the transfer abort
 (`:265-281`) call it. `purge_session_entry` (~`:290-340`) removes the session
@@ -249,7 +249,7 @@ calls at `:261`, `:283`, `:311`) with the same gap. The two tests
 
 `spawn_peer_gc` (`legacy.rs:635-659`) ticks `run_peer_gc_tick` (`:663-675`),
 which calls `SUBSCRIPTION_REGISTRY.gc_closed_peers()` (`:664`) and
-`PeerTable::gc_closed_peers_with` (`:665-671`). It never reaches
+`PeerTable::sweep_peers_with` (`:665-671`). It never reaches
 `MemoryRegistry::gc_closed_peers` (`memory_registry.rs:883-898`) and never
 closes a lane whose `LaneState.peer` is closed. The production spawn sites are
 `prod.rs:833` (HTTP, no table) and `:871-876` (stdio). `PeerGcUseCase`
@@ -325,7 +325,7 @@ JSON-RPC line. The shell default cap is 10 MiB
 concatenated stdout+stderr (`:538-546`), and `split_combined_slice`
 (`:563-578`) slices both. The renderer then truncates each stream to
 `COMMAND_BLOCK_CAP_BYTES = 64 * 1024` (`resource_handlers.rs:393`,
-`:742-758`) with `truncate_utf8_safe_tail`, while the cursor already advanced
+`:742-758`) with `truncate_tail_utf8`, while the cursor already advanced
 over every delivered byte. The head of a window larger than 64 KiB is
 therefore rendered away and never re-delivered.
 
@@ -377,7 +377,7 @@ command publisher (`client.rs:1064-1069`, `:1101-1106`) and the shell flush
 (`russh_adapter.rs:1614-1620`). `MemoryRegistry::compensate_truncation`
 (`memory_registry.rs:831-854`) does the same walk over its own two maps but is
 called only by tests. Production reads for shell and command use
-`SubscriberRegistryPort::peer_byte_cursor` / `advance_peer_byte_cursor`
+`SubscriberRegistryPort::peer_byte_cursor` / `advance_peer_cursor`
 (`read_resource.rs:763-765`, `:507`, `:546`), which resolve to the
 `MemoryRegistry` (`prod.rs:503-511`). After the ring wraps, the legacy cursors
 are decremented and the `MemoryRegistry` cursors keep their old, too-high
@@ -387,7 +387,7 @@ starts at the end and returns zero bytes forever.
 The fix is a forwarder method that mirrors the legacy compensation into the
 hexagonal registry. The `ProducerForwarder` trait (`ports/notifier.rs:100-127`)
 already has the default-method pattern for the byte-tail variant (`:114-126`),
-so a defaulted `forward_compensate_truncation` keeps the fakes unchanged.
+so a defaulted `forward_truncation` keeps the fakes unchanged.
 
 Serial keeps a separate cursor cache (`serial/state.rs:461-496`) because the
 read short-circuit cannot reach the registry (comment `:452-459`). The serial
@@ -418,7 +418,7 @@ dropped byte.
 
 ### 5.1 Per-packet cost with no inline lane
 
-`MemoryRegistry::record_bytes_with_tail` (`memory_registry.rs:792-823`):
+`MemoryRegistry::record_tail_bytes` (`memory_registry.rs:792-823`):
 
 1. loads the bridge `ArcSwap` (`:807`);
 2. when a bridge is installed, `format_uri(kind, resource_id)` allocates a
@@ -426,8 +426,8 @@ dropped byte.
 3. `bridge.notify_lanes_inline(&uri, bytes_added)` (`:810`) reaches
    `dispatch_inline_now` (`lane_bridge.rs:377-386`);
 4. `prepare_inline_dispatch` (`:259-281`) calls
-   `lanes_for_uri_public(uri)` (`:263`), which allocates a `Vec` in
-   `snapshot_lanes_for_uri` (`subscriber_lane.rs:453-461`), and each lane
+   `lanes_for_uri(uri)` (`:263`), which allocates a `Vec` in
+   `snapshot_uri_lanes` (`subscriber_lane.rs:453-461`), and each lane
    `compose_inline_payload` returns an empty `Vec` when `inline_push` is false
    (`lane_bridge.rs:185-190`);
 5. `record_bytes` (`memory_registry.rs:764-790`) builds
@@ -442,7 +442,7 @@ The lane adapter knows the opt-in state on `LaneState.inline_push`
 `subscribe_admin.rs:184-190` after the capability check (`:192-203`). A
 lock-free `AtomicUsize` counter on the adapter, incremented on the false→true
 transition and decremented in `remove_lane` (`:560-570`) and on a true→false
-flip, gives an O(1) gate. The bridge exposes it and `record_bytes_with_tail`
+flip, gives an O(1) gate. The bridge exposes it and `record_tail_bytes`
 returns before `format_uri` when it is zero. The hot maps must also stop
 allocating on a hit: nested keys (`DashMap<ResourceKind, DashMap<String, _>>`)
 let `get(&kind)?.get(resource_id)` borrow `&str` and allocate only on insert.
@@ -464,7 +464,7 @@ sequence slots (`lane_bridge.rs:191-214`). Coalescing must preserve both
 properties.
 
 The synchronous producer hook is the only path that needs pacing: the async
-`notify_lanes_inline_bytes` (`:240-249`) is driven by tests and by the
+`notify_inline_bytes` (`:240-249`) is driven by tests and by the
 `v5_smoke` round trip (`tests/v5_smoke.rs:833-955`), which expects one
 fragment after a 10 ms sleep. Coalescing can therefore live entirely in the
 sync path: the channel carries raw byte windows, and the single consumer

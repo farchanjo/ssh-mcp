@@ -15,23 +15,23 @@
 //!   [`FakeSshClient::queue_disconnect_error`] in FIFO order. Each
 //!   `disconnect` call pops the head; an empty queue defaults to success.
 //! - **`execute_async` outcomes**: pushed via
-//!   [`FakeSshClient::queue_execute_async_ok`] /
-//!   [`FakeSshClient::queue_execute_async_error`] in FIFO order. Each
+//!   [`FakeSshClient::queue_exec_ok`] /
+//!   [`FakeSshClient::queue_exec_err`] in FIFO order. Each
 //!   `execute_async` call pops the head; an empty queue defaults to a
 //!   success that mints a [`CommandHandle`] from the supplied request.
 //! - **`open_shell` outcomes**: pushed via
-//!   [`FakeSshClient::queue_open_shell_ok`] /
-//!   [`FakeSshClient::queue_open_shell_error`] in FIFO order. Each
+//!   [`FakeSshClient::queue_open_ok`] /
+//!   [`FakeSshClient::queue_open_err`] in FIFO order. Each
 //!   `open_shell` call pops the head; an empty queue defaults to a success
 //!   that mints a [`ShellEntity`] from the supplied terminal description.
 //! - **`write_shell` outcomes**: pushed via
-//!   [`FakeSshClient::queue_write_shell_ok`] /
-//!   [`FakeSshClient::queue_write_shell_error`] in FIFO order. Each
+//!   [`FakeSshClient::queue_write_ok`] /
+//!   [`FakeSshClient::queue_write_err`] in FIFO order. Each
 //!   `write_shell` call pops the head; an empty queue defaults to success
 //!   reporting `bytes.len()` written.
 //! - **`close_shell` outcomes**: pushed via
-//!   [`FakeSshClient::queue_close_shell_ok`] /
-//!   [`FakeSshClient::queue_close_shell_error`] in FIFO order. Each
+//!   [`FakeSshClient::queue_close_ok`] /
+//!   [`FakeSshClient::queue_close_err`] in FIFO order. Each
 //!   `close_shell` call pops the head; an empty queue defaults to success.
 //!
 //! The remaining port methods (`execute`, `cancel`) are not exercised by the
@@ -364,12 +364,12 @@ impl FakeSshClient {
     /// Queue a successful `execute_async` outcome. The fake derives the
     /// returned [`CommandHandle`] from the request handed to the trait
     /// method, so callers script behaviour purely through queue order.
-    pub fn queue_execute_async_ok(&self) {
+    pub fn queue_exec_ok(&self) {
         Self::push(&self.inner.execute_async_queue, ExecuteAsyncOutcome::Ok);
     }
 
     /// Queue a failed `execute_async` outcome with the supplied domain error.
-    pub fn queue_execute_async_error(&self, error: DomainError) {
+    pub fn queue_exec_err(&self, error: DomainError) {
         Self::push(
             &self.inner.execute_async_queue,
             ExecuteAsyncOutcome::Err(error),
@@ -380,7 +380,7 @@ impl FakeSshClient {
     /// [`ShellId`]. The fake mints the returned [`ShellEntity`] from the
     /// session id and terminal description handed to the trait method,
     /// so callers script behaviour purely through the queue.
-    pub fn queue_open_shell_ok(&self, shell_id: ShellId) {
+    pub fn queue_open_ok(&self, shell_id: ShellId) {
         Self::push(
             &self.inner.open_shell_queue,
             OpenShellOutcome::Ok { shell_id },
@@ -388,27 +388,27 @@ impl FakeSshClient {
     }
 
     /// Queue a failed `open_shell` outcome with the supplied domain error.
-    pub fn queue_open_shell_error(&self, error: DomainError) {
+    pub fn queue_open_err(&self, error: DomainError) {
         Self::push(&self.inner.open_shell_queue, OpenShellOutcome::Err(error));
     }
 
     /// Queue a successful `write_shell` outcome.
-    pub fn queue_write_shell_ok(&self) {
+    pub fn queue_write_ok(&self) {
         Self::push(&self.inner.write_shell_queue, WriteShellOutcome::Ok);
     }
 
     /// Queue a failed `write_shell` outcome with the supplied domain error.
-    pub fn queue_write_shell_error(&self, error: DomainError) {
+    pub fn queue_write_err(&self, error: DomainError) {
         Self::push(&self.inner.write_shell_queue, WriteShellOutcome::Err(error));
     }
 
     /// Queue a successful `close_shell` outcome.
-    pub fn queue_close_shell_ok(&self) {
+    pub fn queue_close_ok(&self) {
         Self::push(&self.inner.close_shell_queue, CloseShellOutcome::Ok);
     }
 
     /// Queue a failed `close_shell` outcome with the supplied domain error.
-    pub fn queue_close_shell_error(&self, error: DomainError) {
+    pub fn queue_close_err(&self, error: DomainError) {
         Self::push(&self.inner.close_shell_queue, CloseShellOutcome::Err(error));
     }
 
@@ -425,7 +425,7 @@ impl FakeSshClient {
     ///
     /// Used before releasing the gate so a test never depends on task
     /// scheduling order. Each call publishes one permit on entry.
-    pub async fn wait_for_connect_entries(&self, count: u32) {
+    pub async fn wait_connect_entries(&self, count: u32) {
         let _permits = self.inner.connect_entries.acquire_many(count).await;
     }
 
@@ -529,7 +529,7 @@ impl FakeSshClient {
         )
     }
 
-    fn pop_execute_async_outcome(&self) -> ExecuteAsyncOutcome {
+    fn pop_exec_outcome(&self) -> ExecuteAsyncOutcome {
         self.inner.execute_async_queue.lock().map_or_else(
             |_| ExecuteAsyncOutcome::Ok,
             |mut guard| {
@@ -542,15 +542,15 @@ impl FakeSshClient {
         )
     }
 
-    fn pop_open_shell_outcome(&self, session_id: &SessionId) -> OpenShellOutcome {
+    fn pop_open_outcome(&self, session_id: &SessionId) -> OpenShellOutcome {
         self.inner.open_shell_queue.lock().map_or_else(
             |_| OpenShellOutcome::Ok {
-                shell_id: self.mint_default_shell_id(session_id),
+                shell_id: self.mint_shell_id(session_id),
             },
             |mut guard| {
                 if guard.is_empty() {
                     OpenShellOutcome::Ok {
-                        shell_id: self.mint_default_shell_id(session_id),
+                        shell_id: self.mint_shell_id(session_id),
                     }
                 } else {
                     guard.remove(0)
@@ -559,7 +559,7 @@ impl FakeSshClient {
         )
     }
 
-    fn pop_write_shell_outcome(&self) -> WriteShellOutcome {
+    fn pop_write_outcome(&self) -> WriteShellOutcome {
         self.inner.write_shell_queue.lock().map_or_else(
             |_| WriteShellOutcome::Ok,
             |mut guard| {
@@ -572,7 +572,7 @@ impl FakeSshClient {
         )
     }
 
-    fn pop_close_shell_outcome(&self) -> CloseShellOutcome {
+    fn pop_close_outcome(&self) -> CloseShellOutcome {
         self.inner.close_shell_queue.lock().map_or_else(
             |_| CloseShellOutcome::Ok,
             |mut guard| {
@@ -589,7 +589,7 @@ impl FakeSshClient {
     /// pre-scripted. Mirrors the production shape `<session>-shell-<n>`
     /// used by [`crate::adapters::ssh::russh_adapter::RusshAdapter`] so
     /// tests reading back the id observe the same convention.
-    fn mint_default_shell_id(&self, session_id: &SessionId) -> ShellId {
+    fn mint_shell_id(&self, session_id: &SessionId) -> ShellId {
         let next = self.inner.shell_open_counter.lock().map_or_else(
             |poison| {
                 let mut guard = poison.into_inner();
@@ -682,7 +682,7 @@ impl SshClientPort for FakeSshClient {
             timeout: request.timeout,
             pty: request.pty,
         });
-        match self.pop_execute_async_outcome() {
+        match self.pop_exec_outcome() {
             ExecuteAsyncOutcome::Ok => Ok(CommandHandle {
                 entity: CommandEntity::new(
                     command_id,
@@ -712,7 +712,7 @@ impl SshClientPort for FakeSshClient {
             rows: terminal.rows,
             max_buffer_size,
         });
-        match self.pop_open_shell_outcome(session_id) {
+        match self.pop_open_outcome(session_id) {
             OpenShellOutcome::Ok { shell_id } => Ok(ShellEntity::new(
                 shell_id,
                 session_id.clone(),
@@ -731,7 +731,7 @@ impl SshClientPort for FakeSshClient {
             shell_id: shell_id.clone(),
             bytes,
         });
-        match self.pop_write_shell_outcome() {
+        match self.pop_write_outcome() {
             WriteShellOutcome::Ok => Ok(len),
             WriteShellOutcome::Err(err) => Err(err),
         }
@@ -741,7 +741,7 @@ impl SshClientPort for FakeSshClient {
         self.record(FakeSshCall::CloseShell {
             shell_id: shell_id.clone(),
         });
-        match self.pop_close_shell_outcome() {
+        match self.pop_close_outcome() {
             CloseShellOutcome::Ok => Ok(()),
             CloseShellOutcome::Err(err) => Err(err),
         }
@@ -918,7 +918,7 @@ mod tests {
     async fn queued_open_shell_ok_binds_supplied_shell_id() {
         let client = FakeSshClient::new();
         let sid = SessionId::new("s-1".to_string());
-        client.queue_open_shell_ok(ShellId::new("custom-shell".to_string()));
+        client.queue_open_ok(ShellId::new("custom-shell".to_string()));
         let entity = client
             .open_shell(&sid, sample_terminal(), None)
             .await
@@ -930,7 +930,7 @@ mod tests {
     async fn queued_open_shell_error_propagates() {
         let client = FakeSshClient::new();
         let sid = SessionId::new("s-1".to_string());
-        client.queue_open_shell_error(DomainError::MaxShellsExceeded { limit: 4 });
+        client.queue_open_err(DomainError::MaxShellsExceeded { limit: 4 });
         let err = client
             .open_shell(&sid, sample_terminal(), None)
             .await
@@ -969,7 +969,7 @@ mod tests {
     async fn queued_write_shell_error_propagates() {
         let client = FakeSshClient::new();
         let shell_id = ShellId::new("sh-1".to_string());
-        client.queue_write_shell_error(DomainError::ShellNotFound(shell_id.clone()));
+        client.queue_write_err(DomainError::ShellNotFound(shell_id.clone()));
         let err = client
             .write_shell(&shell_id, Bytes::from_static(b"x"))
             .await
@@ -996,7 +996,7 @@ mod tests {
     async fn queued_close_shell_error_propagates() {
         let client = FakeSshClient::new();
         let shell_id = ShellId::new("sh-1".to_string());
-        client.queue_close_shell_error(DomainError::ShellNotFound(shell_id.clone()));
+        client.queue_close_err(DomainError::ShellNotFound(shell_id.clone()));
         let err = client
             .close_shell(&shell_id)
             .await

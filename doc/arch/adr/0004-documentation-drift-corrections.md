@@ -55,7 +55,7 @@ daemon op also parses `lifetime`, `grace_ms`, `lag_policy`, `filter` and
 (`src/embed/dispatcher.rs:578-583`).
 
 `docs/CONFIGURATION.md:153` promises that a pattern over `SSH_FILTER_REGEX_MAX`
-is rejected. `resolve_filter_regex_max` (`src/adapters/config/internal/mod.rs:906-911`)
+is rejected. `filter_regex_max` (`src/adapters/config/internal/mod.rs:906-911`)
 has no production caller, so the cap is a code defect a later feature repairs:
 the operator-facing promise stays as written, and the threat model records the
 gap.

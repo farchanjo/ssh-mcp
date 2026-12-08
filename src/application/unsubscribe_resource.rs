@@ -159,10 +159,10 @@ mod tests {
         fn peer_byte_cursor(&self, _p: &PeerId, _u: &str) -> u64 {
             0
         }
-        fn advance_peer_byte_cursor(&self, _p: &PeerId, _u: &str, t: u64) -> u64 {
+        fn advance_peer_cursor(&self, _p: &PeerId, _u: &str, t: u64) -> u64 {
             t
         }
-        fn gc_closed_peers(&self) -> usize {
+        fn sweep_peers(&self) -> usize {
             0
         }
     }
@@ -327,7 +327,7 @@ mod tests {
 
         // Track + subscribe a release_when_no_subs resource so the last
         // unsubscribe drives Observed -> Releasing.
-        let mut policy = LifecyclePolicy::release_with_default_grace();
+        let mut policy = LifecyclePolicy::release_default_grace();
         policy.grace_ms = 1_000;
         let session = SessionId::new("s-1".to_string());
         lifecycle_concrete.track_resource(ResourceKind::Shell, "sh-1", &session, policy);

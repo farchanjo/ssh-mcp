@@ -85,14 +85,14 @@ pub fn spawn_bridge(emitter: ProgressEmitter, watcher: &LeakWatcher) -> LeakWarn
         return LeakWarnBridgeHandle::noop();
     }
     let receiver = watcher.subscribe();
-    spawn_bridge_with_receiver(emitter, receiver)
+    spawn_with_receiver(emitter, receiver)
 }
 
 /// Same as [`spawn_bridge`] but takes a pre-built receiver. Useful in
 /// tests so callers can drive the bridge with an in-memory broadcast
 /// channel without touching the production watcher.
 #[must_use]
-pub fn spawn_bridge_with_receiver(
+pub fn spawn_with_receiver(
     emitter: ProgressEmitter,
     receiver: broadcast::Receiver<LeakRiskAlert>,
 ) -> LeakWarnBridgeHandle {
@@ -203,7 +203,7 @@ const _UNUSED_DURATION_KEEPALIVE: Duration = Duration::from_millis(0);
     reason = "tests use unwrap/expect for brevity per AGENTS.md test policy"
 )]
 mod tests {
-    use super::{LeakWarnBridgeHandle, progress_value, severity_label, spawn_bridge_with_receiver};
+    use super::{LeakWarnBridgeHandle, progress_value, severity_label, spawn_with_receiver};
     use crate::adapters::lifecycle::leak_risk::{LeakRiskAlert, LeakRiskSeverity};
     use crate::adapters::lifecycle::leak_watcher::LEAK_BROADCAST_CAPACITY;
     use crate::infra::mcp::progress::ProgressEmitter;
@@ -247,7 +247,7 @@ mod tests {
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
     async fn bridge_with_disabled_emitter_returns_noop() {
         let (_, rx) = broadcast::channel::<LeakRiskAlert>(LEAK_BROADCAST_CAPACITY);
-        let h = spawn_bridge_with_receiver(ProgressEmitter::disabled(), rx);
+        let h = spawn_with_receiver(ProgressEmitter::disabled(), rx);
         assert!(
             h.task.is_none(),
             "disabled emitter must collapse to a no-op handle"
@@ -262,7 +262,7 @@ mod tests {
         let (_, rx) = broadcast::channel::<LeakRiskAlert>(LEAK_BROADCAST_CAPACITY);
         // Use a disabled emitter so the spawn is a no-op (we exercise
         // the cancellation path separately with the receiver path).
-        let h = spawn_bridge_with_receiver(ProgressEmitter::disabled(), rx);
+        let h = spawn_with_receiver(ProgressEmitter::disabled(), rx);
         h.shutdown().await;
     }
 
@@ -273,7 +273,7 @@ mod tests {
         // drained by the bridge — the tx must still report receiver
         // count == 0 on the bridge side.
         let (tx, rx) = broadcast::channel::<LeakRiskAlert>(LEAK_BROADCAST_CAPACITY);
-        let h = spawn_bridge_with_receiver(ProgressEmitter::disabled(), rx);
+        let h = spawn_with_receiver(ProgressEmitter::disabled(), rx);
         // Drop the test-side receiver via shutdown.
         let _ = tx.send(sample_alert(LeakRiskSeverity::Warn));
         h.shutdown().await;

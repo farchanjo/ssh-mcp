@@ -496,7 +496,7 @@ mod tests {
     }
 
     #[tokio::test(flavor = "multi_thread")]
-    async fn subscribe_max_subs_per_uri_returns_typed_error() {
+    async fn subscribe_max_subs_uri_cap_returns_typed_error() {
         let adapter = SubscriberLaneAdapter::new(Arc::new(UuidIds), 16, 1, 64);
         let lane: Arc<dyn LaneAdmin> = adapter as Arc<dyn LaneAdmin>;
         let uc = SubscribeUseCase::new(Arc::clone(&lane));

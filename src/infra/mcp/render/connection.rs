@@ -69,7 +69,7 @@ fn render_connected(
     }
     out.push_str("\nRETRY: ");
     out.push_str(&retries.to_string());
-    append_persistent_or_expiry(
+    append_lifetime(
         &mut out,
         session.connected_at,
         persistent,
@@ -79,7 +79,7 @@ fn render_connected(
         out.push_str("\nREPLACED: ");
         out.push_str(&replaced.to_string());
     }
-    append_next_line(&mut out, &next_hint_for_session(session.id.as_str()));
+    append_next_line(&mut out, &next_for_session(session.id.as_str()));
     out
 }
 
@@ -101,13 +101,13 @@ fn render_reused(
         out.push_str("\nAGENT_ID: ");
         out.push_str(&sanitize_value(agent.as_str()));
     }
-    append_persistent_or_expiry(
+    append_lifetime(
         &mut out,
         session.connected_at,
         persistent,
         inactivity_timeout,
     );
-    append_next_line(&mut out, &next_hint_for_session(session.id.as_str()));
+    append_next_line(&mut out, &next_for_session(session.id.as_str()));
     out
 }
 
@@ -121,7 +121,7 @@ fn render_reused(
 /// v5 narrative closure: the trailing `(then sub_open ...)` reminds
 /// 27B-class models that every spawned ID is a push-stream entry point,
 /// not a poll target.
-fn next_hint_for_session(session_id: &str) -> String {
+fn next_for_session(session_id: &str) -> String {
     format!(
         "ssh_exec(session_id={session_id}, command=...) | \
          ssh_shell_open(session_id={session_id}) | \
@@ -135,7 +135,7 @@ fn next_hint_for_session(session_id: &str) -> String {
 /// inactivity sweeper) or `EXPIRES_AT: <rfc3339>` (deadline = `connected_at`
 /// plus the configured inactivity timeout). LLM steering: clients can ping
 /// before the TTL fires. Improvement B — see `feat/v4.4-llm-steering`.
-fn append_persistent_or_expiry(
+fn append_lifetime(
     out: &mut String,
     connected_at: DateTime<Utc>,
     persistent: bool,
@@ -202,7 +202,7 @@ fn render_suggested_single(m: &SessionEntity) -> String {
         "false"
     });
     out.push_str("\nHINT: use existing SESSION_ID, or retry with reuse=\"force_new\"");
-    append_next_line(&mut out, &next_hint_for_suggested(m.id.as_str()));
+    append_next_line(&mut out, &next_for_suggested(m.id.as_str()));
     out
 }
 
@@ -220,13 +220,13 @@ fn render_suggested_multi(matches: &[SessionEntity]) -> String {
         append_match_decorations(&mut out, m);
     }
     out.push_str("\nHINT: pick an existing SESSION_ID, or retry with reuse=\"force_new\"");
-    append_next_line(&mut out, &next_hint_for_suggested("<existing>"));
+    append_next_line(&mut out, &next_for_suggested("<existing>"));
     out
 }
 
 /// Successor tools after a `SUGGESTED` response — caller picks an
 /// existing `session_id` or forces a new connection.
-fn next_hint_for_suggested(session_id: &str) -> String {
+fn next_for_suggested(session_id: &str) -> String {
     format!(
         "ssh_connect(session_id={session_id}) | \
          ssh_connect(reuse=\"force_new\")"
@@ -299,22 +299,19 @@ pub fn disconnect_render(outcome: &DisconnectOutcome) -> String {
 
 /// Render a [`ListSessionsOutcome`] as the v3 `SSH_SESSIONS` block.
 ///
-/// Equivalent to [`list_sessions_render_with_warnings`] with an empty
+/// Equivalent to [`list_sessions_render`] with an empty
 /// alert slice. Kept as a thin shim so tests + downstream callers that
 /// have not migrated to the leak-watcher probe stay source-compatible.
 #[must_use]
 pub fn list_sessions_render(outcome: ListSessionsOutcome) -> String {
-    list_sessions_render_with_warnings(outcome, &[])
+    sessions_warned_render(outcome, &[])
 }
 
 /// Render a [`ListSessionsOutcome`] and append a `WARN: SUB_LEAK_RISK
 /// <uri>` line for each [`LeakRiskAlert`] supplied. Empty `alerts`
 /// produces the same output as [`list_sessions_render`].
 #[must_use]
-pub fn list_sessions_render_with_warnings(
-    outcome: ListSessionsOutcome,
-    alerts: &[LeakRiskAlert],
-) -> String {
+pub fn sessions_warned_render(outcome: ListSessionsOutcome, alerts: &[LeakRiskAlert]) -> String {
     let ListSessionsOutcome {
         healthy,
         removed_dead: _,
@@ -339,16 +336,16 @@ pub fn list_sessions_render_with_warnings(
         out.push_str("\n- ");
         append_session_item(&mut out, s);
     }
-    append_anti_leak_hint(&mut out, &healthy);
-    append_sub_leak_risk_warnings(&mut out, alerts);
-    append_next_line(&mut out, &next_hint_for_list_sessions(&healthy));
+    append_anti_leak(&mut out, &healthy);
+    append_leak_warnings(&mut out, alerts);
+    append_next_line(&mut out, &hint_list_sessions(&healthy));
     out
 }
 
 /// Append one `WARN: SUB_LEAK_RISK <uri> [severity=...]` line per
 /// alert. Used by every list-style render — kept here so the format is
 /// single-sourced.
-pub(crate) fn append_sub_leak_risk_warnings(out: &mut String, alerts: &[LeakRiskAlert]) {
+pub(crate) fn append_leak_warnings(out: &mut String, alerts: &[LeakRiskAlert]) {
     for alert in alerts {
         out.push_str("\nWARN: SUB_LEAK_RISK ");
         out.push_str(&alert_canonical_uri(alert));
@@ -360,7 +357,7 @@ pub(crate) fn append_sub_leak_risk_warnings(out: &mut String, alerts: &[LeakRisk
 }
 
 /// Build the `warnings` array for the structured-content payload.
-/// Mirrors the markdown emitted by [`append_sub_leak_risk_warnings`] so
+/// Mirrors the markdown emitted by [`append_leak_warnings`] so
 /// MCP clients can parse either surface to the same set of resources.
 pub(crate) fn warnings_value(alerts: &[LeakRiskAlert]) -> Value {
     let entries: Vec<Value> = alerts
@@ -409,7 +406,7 @@ const fn resource_kind_label(k: ResourceKind) -> &'static str {
 ///
 /// v5 narrative closure: subscribe listed FIRST so discovery flows
 /// terminate in a push lane, not in poll/teardown.
-fn next_hint_for_list_sessions(healthy: &[SessionEntity]) -> String {
+fn hint_list_sessions(healthy: &[SessionEntity]) -> String {
     let agent = healthy
         .iter()
         .find_map(|s| s.agent_id.as_ref().map(AgentId::as_str));
@@ -434,7 +431,7 @@ fn next_hint_for_list_sessions(healthy: &[SessionEntity]) -> String {
 /// When any agent owns more than [`ANTI_LEAK_HINT_THRESHOLD`] healthy
 /// sessions, append a `HINT` line nudging the LLM toward
 /// `ssh_disconnect_agent`. Improvement D — see `feat/v4.4-llm-steering`.
-fn append_anti_leak_hint(out: &mut String, healthy: &[SessionEntity]) {
+fn append_anti_leak(out: &mut String, healthy: &[SessionEntity]) {
     let mut counts: HashMap<&str, usize> = HashMap::new();
     for s in healthy {
         if let Some(agent) = s.agent_id.as_ref() {
@@ -669,27 +666,27 @@ pub fn disconnect_structured(outcome: &DisconnectOutcome) -> Value {
 /// Build the list-sessions structured payload mirroring
 /// [`list_sessions_render`]. Empty warnings list — kept for legacy
 /// callers; new code should use
-/// [`list_sessions_structured_with_warnings`].
+/// [`sessions_warned_json`].
 #[must_use]
 pub fn list_sessions_structured(
     outcome: &ListSessionsOutcome,
     filter_agent: Option<&str>,
 ) -> Value {
-    list_sessions_structured_with_warnings(outcome, filter_agent, &[])
+    sessions_warned_json(outcome, filter_agent, &[])
 }
 
 /// Build the list-sessions structured payload mirroring
-/// [`list_sessions_render_with_warnings`]. Adds a `warnings` array
+/// [`list_sessions_render`]. Adds a `warnings` array
 /// echoing the in-effect leak-risk alerts.
 #[must_use]
-pub fn list_sessions_structured_with_warnings(
+pub fn sessions_warned_json(
     outcome: &ListSessionsOutcome,
     filter_agent: Option<&str>,
     alerts: &[LeakRiskAlert],
 ) -> Value {
     let healthy: Vec<Value> = outcome.healthy.iter().map(session_json).collect();
-    let hint = anti_leak_hint_text(&outcome.healthy);
-    let next = next_for_list_sessions(&outcome.healthy, hint.is_some());
+    let hint = anti_leak_text(&outcome.healthy);
+    let next = next_list_sessions(&outcome.healthy, hint.is_some());
     json!({
         "tool":   "ssh_sessions",
         "status": "ok",
@@ -703,7 +700,7 @@ pub fn list_sessions_structured_with_warnings(
     })
 }
 
-fn anti_leak_hint_text(healthy: &[SessionEntity]) -> Option<String> {
+fn anti_leak_text(healthy: &[SessionEntity]) -> Option<String> {
     let mut counts: HashMap<&str, usize> = HashMap::new();
     for s in healthy {
         if let Some(agent) = s.agent_id.as_ref() {
@@ -721,7 +718,7 @@ fn anti_leak_hint_text(healthy: &[SessionEntity]) -> Option<String> {
         })
 }
 
-fn next_for_list_sessions(healthy: &[SessionEntity], leak: bool) -> Option<Value> {
+fn next_list_sessions(healthy: &[SessionEntity], leak: bool) -> Option<Value> {
     if healthy.is_empty() {
         return None;
     }
@@ -736,7 +733,7 @@ fn next_for_list_sessions(healthy: &[SessionEntity], leak: bool) -> Option<Value
 /// Build the disconnect-agent structured payload mirroring
 /// [`disconnect_agent_render`].
 #[must_use]
-pub fn disconnect_agent_structured(outcome: &DisconnectAgentOutcome) -> Value {
+pub fn disconnect_agent(outcome: &DisconnectAgentOutcome) -> Value {
     json!({
         "tool":   "ssh_disconnect_agent",
         "status": "ok",
@@ -816,7 +813,7 @@ pub fn disconnect_many_render(entries: &[DisconnectManyEntry]) -> String {
 /// Build the structured payload for `ssh_disconnect_many`. Mirrors the
 /// per-id list rendered by [`disconnect_many_render`].
 #[must_use]
-pub fn disconnect_many_structured(entries: &[DisconnectManyEntry]) -> Value {
+pub fn disconnect_many(entries: &[DisconnectManyEntry]) -> Value {
     let total = entries.len();
     let disconnected = entries.iter().filter(|e| e.result.is_ok()).count();
     let failed = total.saturating_sub(disconnected);
@@ -1061,7 +1058,7 @@ mod tests {
     }
 
     #[test]
-    fn disconnect_many_structured_mirrors_render() {
+    fn disconnect_many_mirrors_render() {
         use super::DisconnectManyEntry;
         let entries = vec![
             DisconnectManyEntry::ok("sess-a".to_string()),
@@ -1071,7 +1068,7 @@ mod tests {
                 "kaput".to_string(),
             ),
         ];
-        let json = super::disconnect_many_structured(&entries);
+        let json = super::disconnect_many(&entries);
         assert_eq!(json["tool"], "ssh_disconnect_many");
         assert_eq!(json["status"], "ok");
         assert_eq!(json["disconnected"], 1);
@@ -1088,10 +1085,7 @@ mod tests {
 
     // -- v5 Phase 3 — SUB_LEAK_RISK warnings -----------------------------
 
-    use super::{
-        list_sessions_render_with_warnings, list_sessions_structured,
-        list_sessions_structured_with_warnings,
-    };
+    use super::{list_sessions_structured, sessions_warned_json, sessions_warned_render};
     use crate::adapters::lifecycle::leak_risk::{LeakRiskAlert, LeakRiskSeverity};
     use crate::ports::subscriber_registry::ResourceKind;
 
@@ -1116,7 +1110,7 @@ mod tests {
             warn_alert(ResourceKind::Shell, "leaky-shell", 2_500),
             warn_alert(ResourceKind::Command, "leaky-cmd", 5_000),
         ];
-        let body = list_sessions_render_with_warnings(outcome, &alerts);
+        let body = sessions_warned_render(outcome, &alerts);
         assert!(
             body.contains(
                 "WARN: SUB_LEAK_RISK shell://leaky-shell/output age_ms=2500 severity=warn"
@@ -1138,7 +1132,7 @@ mod tests {
             removed_dead: vec![],
             total: 1,
         };
-        let body = list_sessions_render_with_warnings(outcome, &[]);
+        let body = sessions_warned_render(outcome, &[]);
         assert!(
             !body.contains("WARN: SUB_LEAK_RISK"),
             "must not emit WARN lines when alerts list is empty, body: {body}"
@@ -1161,14 +1155,14 @@ mod tests {
     }
 
     #[test]
-    fn list_sessions_structured_with_warnings_mirrors_render() {
+    fn sessions_warned_json_mirrors_render() {
         let outcome = ListSessionsOutcome {
             healthy: vec![sample_session("s-1", None)],
             removed_dead: vec![],
             total: 1,
         };
         let alerts = vec![warn_alert(ResourceKind::Shell, "leaky", 3_500)];
-        let json = list_sessions_structured_with_warnings(&outcome, None, &alerts);
+        let json = sessions_warned_json(&outcome, None, &alerts);
         let warnings = json["warnings"].as_array().expect("warnings array");
         assert_eq!(warnings.len(), 1);
         let entry = &warnings[0];
@@ -1180,7 +1174,7 @@ mod tests {
     }
 
     #[test]
-    fn list_sessions_render_with_warnings_handles_kill_severity() {
+    fn sessions_warned_render_handles_kill_severity() {
         let outcome = ListSessionsOutcome {
             healthy: vec![],
             removed_dead: vec![],
@@ -1192,7 +1186,7 @@ mod tests {
             age_ms: 30_000,
             severity: LeakRiskSeverity::Kill,
         }];
-        let body = list_sessions_render_with_warnings(outcome, &alerts);
+        let body = sessions_warned_render(outcome, &alerts);
         assert!(
             body.contains("severity=kill"),
             "kill severity must be reflected in WARN line, body: {body}"
@@ -1204,7 +1198,7 @@ mod tests {
     }
 
     #[test]
-    fn list_sessions_render_with_warnings_only_alerts_no_sessions() {
+    fn sessions_warned_render_only_alerts_no_sessions() {
         // Edge case: empty session list but watcher flagged a resource
         // (e.g. a leaky command on a session that was just disconnected).
         // The render should still emit the WARN line.
@@ -1214,7 +1208,7 @@ mod tests {
             total: 0,
         };
         let alerts = vec![warn_alert(ResourceKind::Transfer, "stuck", 4_000)];
-        let body = list_sessions_render_with_warnings(outcome, &alerts);
+        let body = sessions_warned_render(outcome, &alerts);
         assert!(
             body.contains("transfer://stuck/progress"),
             "WARN line must surface even when sessions list is empty, body: {body}"

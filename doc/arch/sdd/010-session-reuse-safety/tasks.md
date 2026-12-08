@@ -150,10 +150,10 @@ the next commit starts.
   - **Requirements:** FR-006.
   - **Agent:** implement-lead.
   - **Do:** add `ConnectOrigin { Created, Reused }`; make
-    `session_id_from_connect` return `(SessionId, ConnectOrigin)`; keep the
+    `connect_session_id` return `(SessionId, ConnectOrigin)`; keep the
     `Suggested` `Internal` arm.
   - **LSP:** `documentSymbol` on `tool_router.rs`; `findReferences` on
-    `session_id_from_connect` and `connect_for_run`.
+    `connect_session_id` and `connect_for_run`.
   - **Check:** `make check`.
 
 - [x] **T010 Gate the disconnect on the origin.**
@@ -233,7 +233,7 @@ the next commit starts.
   - **Requirements:** FR-008, NFR-002.
   - **Agent:** implement-lead.
   - **Do:** compute one `time::Instant::now() + timeout`; run
-    `open_and_exec_command` under `time::timeout_at` (pre-channel timeout
+    `open_exec_command` under `time::timeout_at` (pre-channel timeout
     returns `timed_out: true`, `exit_code: -1`, empty buffers) and
     `collect_sync_output` under the same deadline (timeout keeps partial
     buffers, logs the existing warning, then closes the channel). Remove the

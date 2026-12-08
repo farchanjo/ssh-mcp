@@ -344,7 +344,7 @@ mod tests {
     }
 
     #[test]
-    fn max_subs_per_uri_carries_uri_and_limit() {
+    fn max_subs_uri_cap_carries_uri_and_limit() {
         let err = DomainError::MaxSubsPerUriExceeded {
             uri: "shell://x/output".to_string(),
             limit: 16,

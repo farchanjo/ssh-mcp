@@ -12,7 +12,7 @@
 //!    side effect runs.
 //! 2. Enforce the per-session shell cap via
 //!    [`ShellRepository::count_by_session`] /
-//!    [`ConfigPort::max_shells_per_session`]. Hitting the cap yields
+//!    [`ConfigPort::shell_limit`]. Hitting the cap yields
 //!    [`DomainError::MaxShellsExceeded`] with the configured limit echoed
 //!    so the inbound adapter can render it on the canonical error block.
 //! 3. Build a [`ShellTerminal`] from the request, falling back to the v3
@@ -243,7 +243,7 @@ where
     /// Reject the request when the per-session shell cap is reached.
     /// Pulled out so the orchestration body stays narrative.
     async fn guard_shell_cap(&self, session_id: &SessionId) -> Result<(), DomainError> {
-        let limit = self.config.max_shells_per_session();
+        let limit = self.config.shell_limit();
         let current = self.shells.count_by_session(session_id).await?;
         if current >= limit {
             return Err(DomainError::MaxShellsExceeded { limit });
@@ -498,7 +498,7 @@ mod tests {
 
     #[tokio::test(flavor = "multi_thread")]
     async fn max_shells_exceeded_when_count_hits_cap() {
-        let cfg = MapConfig::default_v3().with_max_shells_per_session(2);
+        let cfg = MapConfig::default_v3().with_shell_limit(2);
         let wired = build_wired_with(cfg);
         let seeded = seed_session(&wired.sessions, "sess-cap", None);
         // Open two shells to fill the cap.
@@ -620,7 +620,7 @@ mod tests {
         let seeded = seed_session(&wired.sessions, "sess-ssh-fail", None);
         wired
             .ssh
-            .queue_open_shell_error(DomainError::Transport("pty rejected".to_string()));
+            .queue_open_err(DomainError::Transport("pty rejected".to_string()));
         let err = wired
             .uc
             .execute(base_request(seeded.id.clone()))
@@ -655,7 +655,7 @@ mod tests {
 
     #[tokio::test(flavor = "multi_thread")]
     async fn second_open_below_cap_persists_distinct_shell_id() {
-        let cfg = MapConfig::default_v3().with_max_shells_per_session(5);
+        let cfg = MapConfig::default_v3().with_shell_limit(5);
         let wired = build_wired_with(cfg);
         let seeded = seed_session(&wired.sessions, "sess-multi", None);
         let first = wired
@@ -733,7 +733,7 @@ mod tests {
         let wired = build_wired();
         let seeded = seed_session(&wired.sessions, "sess-id", None);
         let custom_id = ShellId::new("custom-shell-7".to_string());
-        wired.ssh.queue_open_shell_ok(custom_id.clone());
+        wired.ssh.queue_open_ok(custom_id.clone());
         let outcome = wired
             .uc
             .execute(base_request(seeded.id))

@@ -250,7 +250,7 @@ fn child_name<'a>(parent: &str, candidate: &'a str) -> Option<&'a str> {
 
 /// Merge a setstat payload onto existing node metadata, honouring the `0`
 /// skip-sentinel for every field the caller opted out of via `PreserveFlags`
-/// (mirrors production `remote_meta_to_attrs` skip-on-zero). Size and the
+/// (mirrors production `meta_to_attrs` skip-on-zero). Size and the
 /// kind flags are never carried by a setstat, so they stay untouched.
 const fn merge_setstat_meta(existing: RemoteMetadata, incoming: RemoteMetadata) -> RemoteMetadata {
     RemoteMetadata {

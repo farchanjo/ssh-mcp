@@ -514,21 +514,20 @@ and writes, that port's buffer.
 *Path 2, inline-push bytes, when the chain holds.* The chain has four links:
 
 1. `SUBSCRIPTION_REGISTRY` is one registry for the whole process and holds a
-   single forwarder slot (`src/adapters/subscription/legacy.rs:168`, `:185`),
-   which `install_forwarder` replaces rather than appends to (`:193-195`).
+   single forwarder slot (`src/adapters/subscription/legacy.rs:644`, `:189`),
+   which `install_forwarder` replaces rather than appends to (`:214-216`).
 2. The composition root installs the registry of the instance it is building as
-   that forwarder (`src/composition/prod.rs:542-544`). The HTTP transport builds
-   its server through a factory (`src/composition/prod.rs:750-756`) that the
-   composition root's own comment describes as running once per session
-   (`:798-802`), so the last HTTP session built holds the forwarder.
+   that forwarder (`src/composition/prod.rs:558-564`). The HTTP transport builds
+   its server through a per-session factory (`src/composition/prod.rs:801-807`),
+   so the last HTTP session built holds the forwarder.
 3. Producers of every session write into the process-wide legacy registry,
    which forwards the raw bytes into that one installed registry: the legacy
-   side calls `forward_record_bytes_with_tail` (`src/adapters/subscription/legacy.rs:454-461`),
+   side calls `forward_tail_bytes` (`src/adapters/subscription/legacy.rs:551`),
    and the instance registry hands `bytes_added` to the lane bridge
-   (`src/adapters/subscription/memory_registry.rs:718`), which composes an
+   (`src/adapters/subscription/memory_registry.rs:992`), which composes an
    inline payload for every lane it holds for that URI whose peer opted in
    (`src/adapters/subscription/lane_bridge.rs:512-516`, `:368-377`,
-   `:256-278`, `:176-184`).
+   `:256-278`, `:209-210`).
 4. `sub_open` never checks that the resource belongs to the caller's session: it
    parses the URI, canonicalizes it and opens a lane
    (`src/application/subscription_admin.rs:135-162`).
@@ -554,7 +553,7 @@ serial path it does so without any opt-in at all.
   only when the peer advertised the capability at `initialize`
   (`src/application/subscription_admin.rs:164-183`).
 - Each lane mints its own `seq` and `cursor_after`
-  (`src/adapters/subscription/lane_bridge.rs:176-206`), so a receiving caller
+  (`src/adapters/subscription/lane_bridge.rs:214-237`), so a receiving caller
   reads a coherent stream rather than a merge of two sessions.
 
 **Open risk:** Identifier secrecy is the whole control, and the serial path does
@@ -753,11 +752,12 @@ resource.
 
 - The pattern length is intended to be capped at 1024 characters by default,
   in the range 16 to 65536, but no production caller applies
-  `resolve_filter_regex_max` today; a pattern that fails to compile is rejected
-  with `INVALID_ARGUMENT` (`src/adapters/config/internal/mod.rs:217`,
-  `docs/CONFIGURATION.md:153`).
+  `filter_regex_max` today; a pattern that fails to compile is rejected
+  with `INVALID_ARGUMENT` (`src/adapters/config/internal/mod.rs:993`,
+  `docs/CONFIGURATION.md:164`).
 - The regex is compiled at subscribe time, so an invalid pattern is refused
-  before any traffic flows (`src/infra/mcp/tool_router.rs:2388`).
+  before any traffic flows
+  (`src/adapters/subscription/subscriber_lane.rs:139-148`).
 
 **Open risk:** Length is not complexity. A pattern under the cap can still be
 expensive, and the repository sets no evaluation budget.

@@ -73,7 +73,7 @@ pub fn hash_fast(buf: &[u8]) -> u32 {
     if len > 4 {
         let stop = len - 4;
         while i < stop {
-            hash_fast_block_of_four(buf, i, &mut a, &mut b);
+            hash_four_block(buf, i, &mut a, &mut b);
             i = i.saturating_add(4);
         }
     }
@@ -91,7 +91,7 @@ pub fn hash_fast(buf: &[u8]) -> u32 {
 /// Process one 4-byte block of the SIMD-style fast-hash inner loop.
 /// Mirrors the body of openrsync's `hash.c::hash_fast` for-loop (lines
 /// 41..50): four sign-extended bytes folded into both accumulators.
-fn hash_fast_block_of_four(buf: &[u8], i: usize, a: &mut u32, b: &mut u32) {
+fn hash_four_block(buf: &[u8], i: usize, a: &mut u32, b: &mut u32) {
     let b0 = sign_extended(buf, i);
     let b1 = sign_extended(buf, i.saturating_add(1));
     let b2 = sign_extended(buf, i.saturating_add(2));

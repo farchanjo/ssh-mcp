@@ -11,8 +11,8 @@
 //!    short-circuits with [`DomainError::SessionNotFound`] before any side
 //!    effect runs.
 //! 2. Enforce the per-session running-command cap via
-//!    [`CommandRepository::count_running_by_session`] /
-//!    [`ConfigPort::max_commands_per_session`]. Hitting the cap yields
+//!    [`CommandRepository::count_running`] /
+//!    [`ConfigPort::command_limit`]. Hitting the cap yields
 //!    [`DomainError::MaxCommandsExceeded`] with the configured limit echoed
 //!    so the inbound adapter can render it on the canonical error block.
 //! 3. Mint a fresh [`CommandId`] via [`IdGeneratorPort::new_command_id`].
@@ -250,8 +250,8 @@ where
     /// Reject the request when the per-session running cap is reached.
     /// Pulled out so the orchestration body stays narrative.
     async fn guard_command_cap(&self, session_id: &SessionId) -> Result<(), DomainError> {
-        let limit = self.config.max_commands_per_session();
-        let running = self.commands.count_running_by_session(session_id).await?;
+        let limit = self.config.command_limit();
+        let running = self.commands.count_running(session_id).await?;
         if running >= limit {
             return Err(DomainError::MaxCommandsExceeded { limit });
         }
@@ -329,7 +329,7 @@ mod tests {
             0
         }
 
-        fn advance_peer_byte_cursor(
+        fn advance_peer_cursor(
             &self,
             _peer_id: &crate::domain::ids::PeerId,
             _uri: &str,
@@ -338,7 +338,7 @@ mod tests {
             target
         }
 
-        fn gc_closed_peers(&self) -> usize {
+        fn sweep_peers(&self) -> usize {
             0
         }
     }
@@ -514,7 +514,7 @@ mod tests {
     #[tokio::test(flavor = "multi_thread")]
     async fn max_commands_exceeded_when_running_count_hits_cap() {
         // Lower cap so the test runs in milliseconds.
-        let cfg = MapConfig::default_v3().with_max_commands_per_session(2);
+        let cfg = MapConfig::default_v3().with_command_limit(2);
         let wired = build_wired_with(cfg);
         let seeded = seed_session(&wired.sessions, "sess-cap", None);
         seed_running_commands(&wired.commands, &seeded.id, 2);
@@ -655,7 +655,7 @@ mod tests {
         let seeded = seed_session(&wired.sessions, "sess-ssh-fail", None);
         wired
             .ssh
-            .queue_execute_async_error(DomainError::Transport("channel closed".to_string()));
+            .queue_exec_err(DomainError::Transport("channel closed".to_string()));
         let err = wired
             .uc
             .execute(base_request(seeded.id.clone()))
@@ -737,7 +737,7 @@ mod tests {
 
     #[tokio::test(flavor = "multi_thread")]
     async fn second_execute_below_cap_succeeds_with_distinct_command_id() {
-        let cfg = MapConfig::default_v3().with_max_commands_per_session(5);
+        let cfg = MapConfig::default_v3().with_command_limit(5);
         let wired = build_wired_with(cfg);
         let seeded = seed_session(&wired.sessions, "sess-multi", None);
         let first = wired

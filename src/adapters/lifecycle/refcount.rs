@@ -265,7 +265,7 @@ impl ResourceLifecycle {
     /// Borrow the raw grace-deadline atomic. Used by the grace timer
     /// to clear the deadline once it fires the close transition.
     #[must_use]
-    pub const fn grace_until_ms_atomic(&self) -> &AtomicU64 {
+    pub const fn grace_until_atomic(&self) -> &AtomicU64 {
         &self.grace_until_ms
     }
 
@@ -465,7 +465,7 @@ impl<C: ClockPort> RefcountedLifecycleAdapter<C> {
     /// [`Self::promote_to_observed`] and the `fetch_add`; reconcile so a
     /// live subscriber is honored and a subscriber attached to a
     /// meanwhile-closed resource is undone.
-    fn compensate_after_subscribe(entry: &Arc<ResourceLifecycle>) -> Result<(), DomainError> {
+    fn compensate_subscribe(entry: &Arc<ResourceLifecycle>) -> Result<(), DomainError> {
         match entry.current_state() {
             // A concurrent last-`on_unsubscribe` armed `Releasing`; our
             // subscription would otherwise be lost to the grace timer.
@@ -538,7 +538,7 @@ impl<C: ClockPort> LifecyclePolicyPort for RefcountedLifecycleAdapter<C> {
         // changed state between `promote_to_observed` and this
         // `fetch_add`. Reconcile Releasing (revert) and Closed (undo +
         // report gone) so no phantom subscriber survives.
-        Self::compensate_after_subscribe(&entry)
+        Self::compensate_subscribe(&entry)
     }
 
     fn on_unsubscribe(&self, kind: ResourceKind, resource_id: &str) -> Result<(), DomainError> {
@@ -766,9 +766,7 @@ fn commit_close(
     cascade: &Arc<CascadeCoordinator>,
     now_ms: u64,
 ) {
-    lifecycle
-        .grace_until_ms_atomic()
-        .store(0, Ordering::Release);
+    lifecycle.grace_until_atomic().store(0, Ordering::Release);
     lifecycle
         .closed_at_atomic()
         .store(now_ms, Ordering::Release);
@@ -821,7 +819,7 @@ mod tests {
             ResourceKind::Shell,
             "sh-1",
             &sess("s-1"),
-            LifecyclePolicy::release_with_default_grace(),
+            LifecyclePolicy::release_default_grace(),
         );
         a.on_subscribe(ResourceKind::Shell, "sh-1").expect("sub");
         let entry = a.get(ResourceKind::Shell, "sh-1").expect("entry");
@@ -862,7 +860,7 @@ mod tests {
         entry
             .state_atomic()
             .store(LifecycleState::Closed.as_u8(), Ordering::Release);
-        let err = RefcountedLifecycleAdapter::<FakeClock>::compensate_after_subscribe(&entry)
+        let err = RefcountedLifecycleAdapter::<FakeClock>::compensate_subscribe(&entry)
             .expect_err("closed resource must report gone");
         match err {
             DomainError::ResourceGone(msg) => assert!(msg.contains("s-1"), "msg: {msg}"),
@@ -908,7 +906,7 @@ mod tests {
             ResourceKind::Shell,
             "sh-1",
             &sess("s-1"),
-            LifecyclePolicy::release_with_default_grace(),
+            LifecyclePolicy::release_default_grace(),
         );
         let snap = a.snapshot(ResourceKind::Shell, "sh-1").expect("tracked");
         assert_eq!(snap.state, LifecycleState::Observed);
@@ -1067,7 +1065,7 @@ mod tests {
             ResourceKind::Shell,
             "sh-1",
             &sess("s"),
-            LifecyclePolicy::release_with_default_grace(),
+            LifecyclePolicy::release_default_grace(),
         );
         a.on_subscribe(ResourceKind::Shell, "sh-1").expect("sub");
         a.on_unsubscribe(ResourceKind::Shell, "sh-1").expect("uns");
@@ -1130,7 +1128,7 @@ mod tests {
             ResourceKind::Shell,
             "sh-1",
             &sess("s"),
-            LifecyclePolicy::release_with_default_grace(),
+            LifecyclePolicy::release_default_grace(),
         );
         a.on_subscribe(ResourceKind::Shell, "sh-1").expect("sub1");
         a.on_unsubscribe(ResourceKind::Shell, "sh-1").expect("uns");
@@ -1183,7 +1181,7 @@ mod tests {
             ResourceKind::Shell,
             "sh-1",
             &sess("s"),
-            LifecyclePolicy::release_with_default_grace(),
+            LifecyclePolicy::release_default_grace(),
         );
         a.on_subscribe(ResourceKind::Shell, "sh-1").expect("sub");
         a.on_unsubscribe(ResourceKind::Shell, "sh-1").expect("uns");
@@ -1241,7 +1239,7 @@ mod tests {
     #[test]
     fn snapshot_grace_remaining_decreases_as_clock_advances() {
         let (a, c, _) = build();
-        let mut p = LifecyclePolicy::release_with_default_grace();
+        let mut p = LifecyclePolicy::release_default_grace();
         p.grace_ms = 10_000;
         a.track_resource(ResourceKind::Shell, "sh-1", &sess("s"), p);
         a.on_subscribe(ResourceKind::Shell, "sh-1").expect("sub");
@@ -1263,7 +1261,7 @@ mod tests {
     #[test]
     fn snapshot_grace_remaining_zero_after_deadline_passed() {
         let (a, c, _) = build();
-        let mut p = LifecyclePolicy::release_with_default_grace();
+        let mut p = LifecyclePolicy::release_default_grace();
         p.grace_ms = 1_000;
         a.track_resource(ResourceKind::Shell, "sh-1", &sess("s"), p);
         a.on_subscribe(ResourceKind::Shell, "sh-1").expect("sub");
@@ -1282,7 +1280,7 @@ mod tests {
             ResourceKind::Shell,
             "sh-1",
             &sess("s"),
-            LifecyclePolicy::release_with_default_grace(),
+            LifecyclePolicy::release_default_grace(),
         );
         a.on_subscribe(ResourceKind::Shell, "sh-1").expect("sub");
         a.on_unsubscribe(ResourceKind::Shell, "sh-1").expect("uns");
@@ -1413,7 +1411,7 @@ mod tests {
             ResourceKind::Shell,
             "sh-1",
             &sess("s"),
-            LifecyclePolicy::release_with_default_grace(),
+            LifecyclePolicy::release_default_grace(),
         );
         let snap = a.snapshot(ResourceKind::Shell, "sh-1").expect("snap");
         assert!(snap.policy.release_when_no_subs);
@@ -1448,7 +1446,7 @@ mod tests {
             ResourceKind::Shell,
             "sh-1",
             &sess("s"),
-            LifecyclePolicy::release_with_default_grace(),
+            LifecyclePolicy::release_default_grace(),
         );
         a.on_subscribe(ResourceKind::Shell, "sh-1").expect("sub");
         // Still observed — no release arming yet.
@@ -1513,7 +1511,7 @@ mod tests {
     #[test]
     fn snapshot_policy_carries_grace_ms_overrides() {
         let (a, _c, _) = build();
-        let mut p = LifecyclePolicy::release_with_default_grace();
+        let mut p = LifecyclePolicy::release_default_grace();
         p.grace_ms = 12_500;
         a.track_resource(ResourceKind::Shell, "sh-1", &sess("s"), p);
         let snap = a.snapshot(ResourceKind::Shell, "sh-1").expect("snap");
@@ -1527,7 +1525,7 @@ mod tests {
             ResourceKind::Shell,
             "sh-1",
             &sess("s"),
-            LifecyclePolicy::release_with_default_grace(),
+            LifecyclePolicy::release_default_grace(),
         );
         a.on_subscribe(ResourceKind::Shell, "sh-1").expect("sub1");
         a.on_unsubscribe(ResourceKind::Shell, "sh-1").expect("uns");
@@ -1562,7 +1560,7 @@ mod tests {
         let (a, _c, cascade) = build();
         let calls = Arc::new(AtomicUsize::new(0));
         let captured = Arc::clone(&calls);
-        cascade.install_auto_disconnect_hook(Arc::new(move |_| {
+        cascade.install_disconnect_hook(Arc::new(move |_| {
             captured.fetch_add(1, Ordering::AcqRel);
         }));
         let s = sess("s-1");
@@ -1585,7 +1583,7 @@ mod tests {
         let (a, _c, cascade) = build();
         let calls = Arc::new(AtomicUsize::new(0));
         let captured = Arc::clone(&calls);
-        cascade.install_auto_disconnect_hook(Arc::new(move |_| {
+        cascade.install_disconnect_hook(Arc::new(move |_| {
             captured.fetch_add(1, Ordering::AcqRel);
         }));
         let s = sess("s-1");
@@ -1775,7 +1773,7 @@ mod tests {
         arm_release(&a, ResourceKind::Shell, "sh-1");
         let entry = a.entry(ResourceKind::Shell, "sh-1").expect("entry");
         // Cancel the timer by zeroing the deadline.
-        entry.grace_until_ms_atomic().store(0, Ordering::Release);
+        entry.grace_until_atomic().store(0, Ordering::Release);
         // Force the state back to Owned via a fake transition so the
         // timer exits without firing close.
         entry
@@ -1811,7 +1809,7 @@ mod tests {
         entry
             .state_atomic()
             .store(LifecycleState::Observed.as_u8(), Ordering::Release);
-        entry.grace_until_ms_atomic().store(0, Ordering::Release);
+        entry.grace_until_atomic().store(0, Ordering::Release);
         waker.notify_one();
         task.await.expect("join");
         assert_eq!(entry.current_state(), LifecycleState::Observed);
@@ -1901,7 +1899,7 @@ mod tests {
         tokio::time::sleep(Duration::from_millis(20)).await;
         assert_eq!(entry.current_state(), LifecycleState::Releasing);
         // Cancel the timer so the task exits.
-        entry.grace_until_ms_atomic().store(0, Ordering::Release);
+        entry.grace_until_atomic().store(0, Ordering::Release);
         entry.waker().notify_one();
         task.await.expect("join");
     }
@@ -1956,7 +1954,7 @@ mod tests {
             .await;
         });
         // Cancel the timer almost immediately.
-        entry.grace_until_ms_atomic().store(0, Ordering::Release);
+        entry.grace_until_atomic().store(0, Ordering::Release);
         // Need the state to leave Releasing for the timer to bail.
         entry
             .state_atomic()
@@ -1971,7 +1969,7 @@ mod tests {
     #[tokio::test(flavor = "multi_thread")]
     async fn timer_with_tiny_grace_fires_promptly() {
         let (a, _c, _cascade) = build();
-        let mut p = LifecyclePolicy::release_with_default_grace();
+        let mut p = LifecyclePolicy::release_default_grace();
         p.grace_ms = 1;
         a.track_resource(ResourceKind::Shell, "sh-1", &sess("s"), p);
         a.on_subscribe(ResourceKind::Shell, "sh-1").expect("sub");
@@ -1980,7 +1978,7 @@ mod tests {
         let real = Arc::new(crate::adapters::clock::system::SystemClock);
         // Advance the FakeClock-based deadline to 0 so the timer fires.
         let entry = a.entry(ResourceKind::Shell, "sh-1").expect("entry");
-        entry.grace_until_ms_atomic().store(0, Ordering::Release);
+        entry.grace_until_atomic().store(0, Ordering::Release);
         entry
             .state_atomic()
             .store(LifecycleState::Releasing.as_u8(), Ordering::Release);
@@ -1998,7 +1996,7 @@ mod tests {
             ResourceKind::Shell,
             "sh-1",
             &sess("s"),
-            LifecyclePolicy::release_with_default_grace(),
+            LifecyclePolicy::release_default_grace(),
         );
         adapter
             .on_subscribe(ResourceKind::Shell, "sh-1")
@@ -2023,7 +2021,7 @@ mod tests {
             .await;
         });
         // Cancel quickly so the test does not stall.
-        entry.grace_until_ms_atomic().store(0, Ordering::Release);
+        entry.grace_until_atomic().store(0, Ordering::Release);
         entry
             .state_atomic()
             .store(LifecycleState::Observed.as_u8(), Ordering::Release);
@@ -2034,7 +2032,7 @@ mod tests {
     #[tokio::test(flavor = "multi_thread")]
     async fn timer_state_remains_releasing_during_wait_with_unmet_deadline() {
         let (a, c, _cascade) = build();
-        let mut p = LifecyclePolicy::release_with_default_grace();
+        let mut p = LifecyclePolicy::release_default_grace();
         p.grace_ms = 5_000;
         a.track_resource(ResourceKind::Shell, "sh-1", &sess("s"), p);
         a.on_subscribe(ResourceKind::Shell, "sh-1").expect("sub");
@@ -2052,7 +2050,7 @@ mod tests {
         tokio::time::sleep(Duration::from_millis(50)).await;
         assert_eq!(entry.current_state(), LifecycleState::Releasing);
         // Cancel via waker.
-        entry.grace_until_ms_atomic().store(0, Ordering::Release);
+        entry.grace_until_atomic().store(0, Ordering::Release);
         entry.waker().notify_one();
         // State stays Releasing because we did not flip to Observed.
         // Bail by force_close so the timer exits the next iteration.

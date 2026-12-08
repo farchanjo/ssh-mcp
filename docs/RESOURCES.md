@@ -253,7 +253,7 @@ The peer identity used by `?cursor=auto` is derived from the transport, not mint
 - HTTP transport: the `Mcp-Session-Id` header (case-insensitive) seeds a `PeerKey::Http(<sid>)` lookup. Every request that lands on the same Streamable HTTP session shares the same `PeerId`.
 - Stdio transport: process-wide singleton (`PeerKey::Stdio`).
 
-Implementation: `src/adapters/notifier/rmcp_peer.rs::peer_key_from_context` reads `Mcp-Session-Id` out of the rmcp `RequestContext` extensions, falling back to `Stdio` when the extension is absent. `PeerTable::get_or_mint` keys on `PeerKey` so subscribe + unsubscribe + cursor reads addressed to the same connection always see the same id. Two concurrent peers (two HTTP clients with different `Mcp-Session-Id` values, or one HTTP client + one stdio client) advance independently.
+Implementation: `src/adapters/notifier/rmcp_peer_handle.rs::peer_key` reads `Mcp-Session-Id` out of the rmcp `RequestContext` extensions, falling back to `Stdio` when the extension is absent. `PeerTable::get_or_mint` keys on `PeerKey` so subscribe + unsubscribe + cursor reads addressed to the same connection always see the same id. Two concurrent peers (two HTTP clients with different `Mcp-Session-Id` values, or one HTTP client + one stdio client) advance independently.
 
 ## Subscribe lifecycle
 

@@ -45,7 +45,7 @@ impl CommandStatus {
     clippy::unnecessary_wraps,
     reason = "serde requires the fn return type to match the field type Option<T>"
 )]
-const fn default_command_timeout_secs() -> Option<u64> {
+const fn default_command_timeout() -> Option<u64> {
     Some(180)
 }
 #[expect(
@@ -66,14 +66,14 @@ const fn default_wait() -> Option<bool> {
     clippy::unnecessary_wraps,
     reason = "serde requires the fn return type to match the field type Option<T>"
 )]
-const fn default_wait_timeout_secs() -> Option<u64> {
+const fn default_wait_timeout() -> Option<u64> {
     Some(30)
 }
 #[expect(
     clippy::unnecessary_wraps,
     reason = "serde requires the fn return type to match the field type Option<T>"
 )]
-const fn default_max_output_bytes() -> Option<usize> {
+const fn default_output_bytes() -> Option<usize> {
     Some(16384)
 }
 #[expect(
@@ -89,7 +89,7 @@ const fn default_max_items() -> Option<usize> {
     clippy::unnecessary_wraps,
     reason = "serde requires the fn return type to match the field type Option<T>"
 )]
-const fn default_run_timeout_secs() -> Option<u64> {
+const fn default_run_timeout() -> Option<u64> {
     Some(30)
 }
 
@@ -97,7 +97,7 @@ const fn default_run_timeout_secs() -> Option<u64> {
     clippy::unnecessary_wraps,
     reason = "serde requires the fn return type to match the field type Option<T>"
 )]
-const fn default_release_when_no_subs() -> Option<bool> {
+const fn default_release() -> Option<bool> {
     Some(false)
 }
 
@@ -105,28 +105,28 @@ const fn default_release_when_no_subs() -> Option<bool> {
     clippy::unnecessary_wraps,
     reason = "serde requires the fn return type to match the field type Option<T>"
 )]
-const fn default_lifecycle_grace_ms() -> Option<u32> {
+const fn default_grace_ms() -> Option<u32> {
     Some(2_000)
 }
 #[expect(
     clippy::unnecessary_wraps,
     reason = "serde requires the fn return type to match the field type Option<T>"
 )]
-const fn default_run_max_output_bytes() -> Option<usize> {
+const fn default_run_output() -> Option<usize> {
     Some(16384)
 }
 #[expect(
     clippy::unnecessary_wraps,
     reason = "serde requires the fn return type to match the field type Option<T>"
 )]
-const fn default_disconnect_after_run() -> Option<bool> {
+const fn default_disconnect_after() -> Option<bool> {
     Some(true)
 }
 #[expect(
     clippy::unnecessary_wraps,
     reason = "serde requires the fn return type to match the field type Option<T>"
 )]
-const fn default_stop_on_failure() -> Option<bool> {
+const fn default_stop_early() -> Option<bool> {
     Some(true)
 }
 
@@ -141,7 +141,7 @@ pub struct SshExecArgs {
 
     /// Command timeout in seconds. Default: 180. Env:
     /// `SSH_COMMAND_TIMEOUT`.
-    #[schemars(default = "default_command_timeout_secs")]
+    #[schemars(default = "default_command_timeout")]
     pub timeout_secs: Option<u64>,
 
     /// Allocate a pseudo-terminal (PTY) for the command. Default: false.
@@ -157,12 +157,12 @@ pub struct SshExecArgs {
     /// subscribers. Default: false (legacy v4 behaviour).
     ///
     /// Type: boolean (JSON `true` or `false` — NOT the strings `"true"`/`"false"`). Default: false.
-    #[schemars(default = "default_release_when_no_subs")]
+    #[schemars(default = "default_release")]
     pub release_when_no_subs: Option<bool>,
 
     /// v5 Phase 3 — grace window in ms before auto-release fires.
     /// Default: 2000.
-    #[schemars(default = "default_lifecycle_grace_ms")]
+    #[schemars(default = "default_grace_ms")]
     pub grace_ms: Option<u32>,
 }
 
@@ -180,14 +180,14 @@ pub struct SshExecOutputArgs {
     pub wait: Option<bool>,
 
     /// Maximum seconds to block when `wait=true`. Default: 30. Cap: 300.
-    #[schemars(default = "default_wait_timeout_secs")]
+    #[schemars(default = "default_wait_timeout")]
     pub wait_timeout_secs: Option<u64>,
 
     /// Maximum bytes shown in stdout/stderr. Default: 16384. Cap:
     /// 1048576. Content head-truncated; tail (most recent output)
     /// preserved. Env: `SSH_MCP_OUTPUT_DEFAULT_BYTES` /
     /// `SSH_MCP_OUTPUT_MAX_BYTES_CAP`.
-    #[schemars(default = "default_max_output_bytes")]
+    #[schemars(default = "default_output_bytes")]
     pub max_output_bytes: Option<usize>,
 }
 
@@ -218,7 +218,7 @@ pub struct SshExecCancelArgs {
     /// 1048576. Content head-truncated; tail (most recent output)
     /// preserved. Env: `SSH_MCP_OUTPUT_DEFAULT_BYTES` /
     /// `SSH_MCP_OUTPUT_MAX_BYTES_CAP`.
-    #[schemars(default = "default_max_output_bytes")]
+    #[schemars(default = "default_output_bytes")]
     pub max_output_bytes: Option<usize>,
 }
 
@@ -258,12 +258,12 @@ pub struct SshRunArgs {
 
     /// Maximum seconds to wait for the command to complete. Default:
     /// 30. Capped at 300 by the inbound adapter.
-    #[schemars(default = "default_run_timeout_secs")]
+    #[schemars(default = "default_run_timeout")]
     pub timeout_secs: Option<u64>,
 
     /// Maximum bytes shown in stdout/stderr. Default: 16384. Cap:
     /// 1048576.
-    #[schemars(default = "default_run_max_output_bytes")]
+    #[schemars(default = "default_run_output")]
     pub max_output_bytes: Option<usize>,
 
     /// Disconnect the session after the command finishes. Default:
@@ -271,7 +271,7 @@ pub struct SshRunArgs {
     /// reuse it for subsequent `ssh_exec` calls.
     ///
     /// Type: boolean (JSON `true` or `false` — NOT the strings `"true"`/`"false"`). Default: true.
-    #[schemars(default = "default_disconnect_after_run")]
+    #[schemars(default = "default_disconnect_after")]
     pub disconnect_after: Option<bool>,
 }
 
@@ -289,16 +289,16 @@ pub struct SshExecBatchArgs {
     /// Halt the loop on the first non-zero exit code. Default: true.
     ///
     /// Type: boolean (JSON `true` or `false` — NOT the strings `"true"`/`"false"`). Default: true.
-    #[schemars(default = "default_stop_on_failure")]
+    #[schemars(default = "default_stop_early")]
     pub stop_on_failure: Option<bool>,
 
     /// Per-command wait timeout in seconds. Default: 30. Cap: 300.
-    #[schemars(default = "default_run_timeout_secs")]
+    #[schemars(default = "default_run_timeout")]
     pub timeout_secs_per_command: Option<u64>,
 
     /// Per-command max bytes shown in stdout/stderr. Default: 16384.
     /// Cap: 1048576.
-    #[schemars(default = "default_run_max_output_bytes")]
+    #[schemars(default = "default_run_output")]
     pub max_output_bytes_per_command: Option<usize>,
 
     /// Allocate a PTY for each command. Default: false.

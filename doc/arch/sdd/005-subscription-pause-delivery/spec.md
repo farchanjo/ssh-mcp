@@ -55,7 +55,7 @@ client receives the same notifications through `EmbedClient`.
 | Path | Trigger | Call chain | Transport | Reads lane state today |
 | --- | --- | --- | --- | --- |
 | Legacy lane notify | debouncer wake, 5 s force flush, 30 s keepalive | `MemoryRegistry::broadcast` (`src/adapters/subscription/memory_registry.rs:962`) → `LaneNotifierBridge::notify_lanes` (`:973`) → `notify_one_lane` (`lane_bridge.rs:280`) → `notify_resource_updated` (`src/ports/notifier.rs:41`) | stdio, HTTP, daemon | no |
-| Inline lane push | every producer byte tail | `SubscriptionRegistry::record_bytes_with_tail` (`src/adapters/subscription/legacy.rs:458`) → `ProducerForwarder::forward_record_bytes_with_tail` (`:461`) → `MemoryRegistry::record_bytes_with_tail` (`memory_registry.rs:700`) → `notify_lanes_inline` (`:718`) → per-URI FIFO consumer (`lane_bridge.rs:440`) → `notify_ssh_output` (`src/ports/notifier.rs:72`) | stdio, HTTP, daemon (relay env-gated) | no |
+| Inline lane push | every producer byte tail | `SubscriptionRegistry::record_tail_bytes` (`src/adapters/subscription/legacy.rs:458`) → `ProducerForwarder::forward_tail_bytes` (`:461`) → `MemoryRegistry::record_tail_bytes` (`memory_registry.rs:700`) → `notify_lanes_inline` (`:718`) → per-URI FIFO consumer (`lane_bridge.rs:440`) → `notify_ssh_output` (`src/ports/notifier.rs:72`) | stdio, HTTP, daemon (relay env-gated) | no |
 | Legacy per-peer fan-out | same debouncer ticks | `MemoryRegistry::broadcast` → `registry.subscribers` loop (`memory_registry.rs:985-987`) and the v4 singleton `broadcast_resource_updated` (`legacy.rs:600`) | stdio, HTTP, daemon | no |
 
 The third path is not a lane path: it resolves peers registered by
@@ -125,7 +125,7 @@ behaviour, with the reason it is not repaired here.
 While `LaneState::paused` is `true`, neither `notify_resource_updated` nor
 `notify_ssh_output` is called for that lane. The gate runs on both producer
 entries: `notify_one_lane` (`lane_bridge.rs:280`) and
-`notify_one_lane_inline_only` (`:291`), and again at the dispatch consumer
+`notify_one_inline` (`:291`), and again at the dispatch consumer
 (`ship_one`, `:470`) so a dispatch already queued when the pause lands is
 dropped. The producer itself keeps running and the resource ring keeps
 filling.

@@ -75,17 +75,17 @@ Two retention values are declared in the configuration surface and never
 consumed, which changes the real lifetime of two data sets:
 
 - `SSH_COMMAND_CLEANUP_TTL` resolves to 60 seconds
-  (`src/adapters/config/internal/mod.rs:80-84`, `:471-484`) and is exposed as
+  (`src/adapters/config/internal/mod.rs:80-84`, `:510-519`) and is exposed as
   `ConfigPort::command_cleanup_ttl` (`src/ports/config.rs:35`), but no use case
   reads it: the accessor has no caller outside its own tests.
 - `SSH_SHELL_INACTIVITY_TTL` resolves to 600 seconds
   (`src/adapters/config/internal/mod.rs:86-90`) and is exposed as
   `ConfigPort::shell_inactivity_ttl` (`src/ports/config.rs:41`), with the same
   result. The one place a shell-buffer value is touched in a use case discards
-  it on purpose: `let _ = self.config.shell_max_buffer_size();`
+  it on purpose: `let _ = self.config.shell_buffer_cap();`
   (`src/application/read_shell.rs:195-196`).
 - `SSH_TRANSFER_CLEANUP_TTL` resolves to 300 seconds
-  (`src/adapters/config/internal/mod.rs:99-101`, `:599-610`) and is exposed as
+  (`src/adapters/config/internal/mod.rs:99-101`, `:640-647`) and is exposed as
   `ConfigPort::transfer_cleanup_ttl` (`src/ports/config.rs:38`), again with no
   consumer in the application layer.
 

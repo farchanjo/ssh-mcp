@@ -73,10 +73,10 @@ use tracing::{debug, warn};
 
 use crate::adapters::sftp::russh_sftp_adapter::SshHandleRegistry;
 use crate::adapters::ssh::internal::async_command::RunningCommand;
-use crate::adapters::ssh::internal::client::connect_to_ssh_with_retry;
+use crate::adapters::ssh::internal::client::connect_with_retry;
 use crate::adapters::ssh::internal::command::execute_ssh_command;
 use crate::adapters::ssh::internal::command_async::{
-    execute_ssh_command_async, execute_ssh_command_async_pty, open_pty_shell,
+    exec_command_async, exec_pty_async, open_pty_shell,
 };
 use crate::adapters::ssh::internal::session::SshClientHandler;
 use crate::adapters::ssh::internal::shell::{
@@ -265,7 +265,7 @@ pub struct RusshAdapter {
     /// the domain `CommandRepository`. Defaults to a no-op when the
     /// adapter is built without a composition root (tests, fixtures).
     /// The composition root replaces it via
-    /// [`Self::with_command_status_sink`] so `ssh_exec_output`
+    /// [`Self::with_command_status`] so `ssh_exec_output`
     /// can observe terminal state.
     command_status_sink: SharedCommandStatusSink,
     /// Bridge that pumps explicit shell `Closed` notifications into the
@@ -348,16 +348,16 @@ impl RusshAdapter {
     /// tests / fixtures keep the no-op default so `RunningCommand`
     /// teardown is identical to the v4.1 baseline.
     #[must_use]
-    pub fn with_command_status_sink(mut self, sink: SharedCommandStatusSink) -> Self {
+    pub fn with_command_status(mut self, sink: SharedCommandStatusSink) -> Self {
         self.command_status_sink = sink;
         self
     }
 
     /// Wire a bridge that pumps explicit shell `Closed` notifications
     /// into the domain `ShellRepository`. Mirrors
-    /// [`Self::with_command_status_sink`].
+    /// [`Self::with_command_status`].
     #[must_use]
-    pub fn with_shell_status_sink(mut self, sink: SharedShellStatusSink) -> Self {
+    pub fn with_shell_status(mut self, sink: SharedShellStatusSink) -> Self {
         self.shell_status_sink = sink;
         self
     }
@@ -368,16 +368,16 @@ impl RusshAdapter {
     /// where `resources/subscribe command://X/output` could observe an
     /// adapter row but no repo row.
     #[must_use]
-    pub fn with_command_registration_sink(mut self, sink: SharedCommandRegistrationSink) -> Self {
+    pub fn with_command_register(mut self, sink: SharedCommandRegistrationSink) -> Self {
         self.command_registration_sink = sink;
         self
     }
 
     /// Wire a bridge that registers / unregisters PTY shells in the
     /// domain `ShellRepository`. Mirrors
-    /// [`Self::with_command_registration_sink`].
+    /// [`Self::with_command_register`].
     #[must_use]
-    pub fn with_shell_registration_sink(mut self, sink: SharedShellRegistrationSink) -> Self {
+    pub fn with_shell_register(mut self, sink: SharedShellRegistrationSink) -> Self {
         self.shell_registration_sink = sink;
         self
     }
@@ -484,7 +484,7 @@ impl RusshAdapter {
         connect_timeout: Duration,
     ) -> Result<(client::Handle<SshClientHandler>, u32), DomainError> {
         let cfg = Arc::clone(&self.config);
-        connect_to_ssh_with_retry(
+        connect_with_retry(
             address_string,
             username,
             password,
@@ -563,11 +563,11 @@ impl RusshAdapter {
     ) {
         if pty {
             tokio::spawn(async move {
-                execute_ssh_command_async_pty(handle, command, timeout, running).await;
+                exec_pty_async(handle, command, timeout, running).await;
             });
         } else {
             tokio::spawn(async move {
-                execute_ssh_command_async(handle, command, timeout, running).await;
+                exec_command_async(handle, command, timeout, running).await;
             });
         }
     }
@@ -896,7 +896,7 @@ impl SshClientPort for RusshAdapter {
         // `forward://<id>/events` resource after aborting the listener.
         let record_forward_id = Arc::clone(&route.forward_id);
         let task = tokio::spawn(async move {
-            run_forward_accept_loop(listener, task_handle, route, task_cancel).await;
+            forward_accept_loop(listener, task_handle, route, task_cancel).await;
         });
         self.forwards.insert(
             local_port,
@@ -934,7 +934,7 @@ struct ForwardRecord {
 }
 
 /// Per-forward routing + identity bundle threaded through the accept-loop
-/// pipeline (`run_forward_accept_loop` → `handle_accept` →
+/// pipeline (`forward_accept_loop` → `handle_accept` →
 /// `spawn_forward_connection` → `forward_one_connection` →
 /// `open_forward_channel`).
 ///
@@ -965,11 +965,7 @@ fn notify_forward_resource(forward_id: &str, event: &str) {
     // event count instead of staying stuck at 0 forever (BUG #4).
     let _ = SUBSCRIPTION_REGISTRY.next_seq(ResourceKind::Forward, forward_id);
     SUBSCRIPTION_REGISTRY.poke(ResourceKind::Forward, forward_id);
-    SUBSCRIPTION_REGISTRY.record_bytes_with_tail(
-        ResourceKind::Forward,
-        forward_id,
-        line.as_bytes(),
-    );
+    SUBSCRIPTION_REGISTRY.record_tail_bytes(ResourceKind::Forward, forward_id, line.as_bytes());
 }
 
 /// Starting delay for the accept-loop error backoff (see
@@ -982,7 +978,7 @@ const ACCEPT_ERROR_BACKOFF_CAP: Duration = Duration::from_secs(5);
 
 /// Listener loop that accepts local TCP connections and spawns a
 /// per-connection direct-tcpip pump for each. Stops on `cancel`.
-async fn run_forward_accept_loop(
+async fn forward_accept_loop(
     listener: TcpListener,
     ssh_handle: SshHandle,
     route: ForwardRoute,
@@ -1000,7 +996,7 @@ async fn run_forward_accept_loop(
     }
 }
 
-/// Per-iteration body of [`run_forward_accept_loop`] — split out so
+/// Per-iteration body of [`forward_accept_loop`] — split out so
 /// the loop body stays under the 30-line clippy threshold.
 async fn handle_accept(
     accepted: IoResult<(TcpStream, SocketAddr)>,
@@ -1246,20 +1242,20 @@ impl RusshAdapter {
             None => self.lookup_default_timeout(&session_id)?,
         };
         let started_at = Utc::now();
-        let running = Arc::new(RunningCommand::new(build_async_command_info(
+        let running = Arc::new(RunningCommand::new(build_command_info(
             &command_id,
             &session_id,
             command.as_str(),
             started_at,
         )));
-        self.spawn_async_with_pump(&command_id, &command, handle, timeout, &running, pty);
+        self.spawn_async_pump(&command_id, &command, handle, timeout, &running, pty);
         let record = CommandRecord {
             session_id: session_id.clone(),
             running,
         };
         self.register_async_command(&command_id, record)?;
         let entity = CommandEntity::new(command_id, session_id, command, started_at);
-        self.spawn_command_registration(entity.clone());
+        self.spawn_command_register(entity.clone());
         Ok(CommandHandle { entity })
     }
 
@@ -1269,7 +1265,7 @@ impl RusshAdapter {
     /// duplicate-id errors so a use case that already inserted is still
     /// happy. Spawned because `do_execute_async` stays synchronous (the
     /// background driver is fired-and-forget).
-    fn spawn_command_registration(&self, entity: CommandEntity) {
+    fn spawn_command_register(&self, entity: CommandEntity) {
         let sink = Arc::clone(&self.command_registration_sink);
         tokio::spawn(async move {
             sink.register(entity).await;
@@ -1279,7 +1275,7 @@ impl RusshAdapter {
     /// Spawn both the russh driver and the status watcher for a freshly
     /// minted async command. Pulled out of [`Self::do_execute_async`] so
     /// the parent body stays under the `too-many-lines` threshold.
-    fn spawn_async_with_pump(
+    fn spawn_async_pump(
         &self,
         command_id: &CommandId,
         command: &str,
@@ -1373,8 +1369,8 @@ impl RusshAdapter {
         let cancel_token = CancellationToken::new();
         let running = Arc::new(RunningShell::new(cancel_token.clone(), buffer_cap));
 
-        spawn_shell_writer_task(write_half, input_rx, cancel_token.clone());
-        spawn_shell_reader_task(
+        spawn_shell_writer(write_half, input_rx, cancel_token.clone());
+        spawn_shell_reader(
             read_half,
             &running,
             shell_id.clone(),
@@ -1441,7 +1437,7 @@ const SHELL_FLUSH_THRESHOLD: usize = 1;
 /// exclusively. Drains [`WriteRequest`] frames from `input_rx` until
 /// either a [`WriteRequest::Close`] arrives, the senders are dropped,
 /// or `cancel_token` fires. Mirrors the legacy `legacy_helpers::shell_writer`.
-fn spawn_shell_writer_task(
+fn spawn_shell_writer(
     write_half: russh::ChannelWriteHalf<Msg>,
     mut input_rx: mpsc::Receiver<WriteRequest>,
     cancel_token: CancellationToken,
@@ -1521,7 +1517,7 @@ impl ShellReaderHandles {
 /// without the registry-side debouncing — the
 /// [`crate::ports::subscription::SubscriberRegistry`] adapter (H9) will
 /// observe the per-shell broadcast channel directly.
-fn spawn_shell_reader_task(
+fn spawn_shell_reader(
     read_half: russh::ChannelReadHalf,
     running: &Arc<RunningShell>,
     shell_id: ShellId,
@@ -1533,7 +1529,7 @@ fn spawn_shell_reader_task(
     });
 }
 
-/// Reader-loop body. Pulled out of [`spawn_shell_reader_task`] so the
+/// Reader-loop body. Pulled out of [`spawn_shell_reader`] so the
 /// spawned future stays under the project's `too-many-lines`
 /// threshold.
 async fn run_shell_reader(mut read_half: russh::ChannelReadHalf, handles: ShellReaderHandles) {
@@ -1589,7 +1585,7 @@ fn notify_shell_resource(shell_id: &str, bytes_added: &[u8]) {
     // ADR 0012 phase 9 — raw tail feeds inline-push lanes; the
     // production registry falls through to `record_bytes(.., len)`
     // to drive the debouncer cadence for legacy subscribers.
-    SUBSCRIPTION_REGISTRY.record_bytes_with_tail(ResourceKind::Shell, shell_id, bytes_added);
+    SUBSCRIPTION_REGISTRY.record_tail_bytes(ResourceKind::Shell, shell_id, bytes_added);
 }
 
 /// Handle a single russh frame. Returns `true` to continue the reader
@@ -1670,7 +1666,7 @@ fn flush_shell_buffer(
 /// Build an [`AsyncCommandInfo`] payload for the lock-free async-command
 /// record. Pulled out so [`RusshAdapter::do_execute_async`] stays under
 /// the project's `too-many-lines` threshold.
-fn build_async_command_info(
+fn build_command_info(
     command_id: &CommandId,
     session_id: &SessionId,
     command: &str,
@@ -1744,7 +1740,7 @@ async fn drop_handle_quietly(handle: SshHandle) {
     dead_code,
     reason = "drain helper documents the shell-IO pattern; first caller lands when shell-IO ports migrate"
 )]
-async fn drain_channel_until_close(channel: &mut Channel<Msg>) {
+async fn drain_channel(channel: &mut Channel<Msg>) {
     let drain = async {
         loop {
             match channel.wait().await {
@@ -2329,7 +2325,7 @@ mod tests {
         }
 
         fn record_pending(kind: ResourceKind, id: &str) {
-            SUBSCRIPTION_REGISTRY.record_bytes_with_tail(kind, id, b"pending");
+            SUBSCRIPTION_REGISTRY.record_tail_bytes(kind, id, b"pending");
         }
 
         #[test]

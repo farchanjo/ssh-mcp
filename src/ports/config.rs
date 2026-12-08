@@ -41,22 +41,22 @@ pub trait ConfigPort: Send + Sync + 'static {
     fn shell_inactivity_ttl(&self) -> Duration;
 
     /// Default rolling shell-output buffer size (`SSH_SHELL_MAX_BUFFER_SIZE`).
-    fn shell_max_buffer_size(&self) -> u64;
+    fn shell_buffer_cap(&self) -> u64;
 
     /// Default per-command output buffer size (`SSH_COMMAND_MAX_BUFFER_SIZE`).
-    fn command_max_buffer_size(&self) -> u64;
+    fn command_buffer_cap(&self) -> u64;
 
     /// Default `max_output_bytes` for output-returning tools.
     fn output_default_bytes(&self) -> usize;
 
     /// Hard cap on `max_output_bytes`.
-    fn output_max_bytes_cap(&self) -> usize;
+    fn output_bytes_cap(&self) -> usize;
 
     /// Default `max_items` for list tools.
-    fn list_max_items_default(&self) -> usize;
+    fn list_items_default(&self) -> usize;
 
     /// Hard cap on `max_items`.
-    fn list_max_items_cap(&self) -> usize;
+    fn list_items_cap(&self) -> usize;
 
     /// Broadcast channel capacity for command-output fan-out.
     fn command_broadcast_cap(&self) -> usize;
@@ -86,20 +86,20 @@ pub trait ConfigPort: Send + Sync + 'static {
     fn peer_gc_interval(&self) -> Duration;
 
     /// Maximum concurrent commands per session (cap enforced by use cases).
-    fn max_commands_per_session(&self) -> usize;
+    fn command_limit(&self) -> usize;
 
     /// Maximum concurrent shells per session.
-    fn max_shells_per_session(&self) -> usize;
+    fn shell_limit(&self) -> usize;
 
     /// Maximum concurrent transfers per session.
-    fn max_transfers_per_session(&self) -> usize;
+    fn transfer_limit(&self) -> usize;
 
     /// Maximum concurrent rsync sessions per SSH session (ADR 0011).
     ///
     /// Default `4` matches the documented per-session ceiling. Mirrors
     /// `SSH_MAX_RSYNC_PER_SESSION`. The default is provided so existing
     /// `ConfigPort` impls outside the production path keep compiling.
-    fn max_rsync_per_session(&self) -> usize {
+    fn rsync_limit(&self) -> usize {
         4
     }
 }
@@ -141,22 +141,22 @@ mod tests {
         fn shell_inactivity_ttl(&self) -> Duration {
             Duration::from_secs(600)
         }
-        fn shell_max_buffer_size(&self) -> u64 {
+        fn shell_buffer_cap(&self) -> u64 {
             10 * 1024 * 1024
         }
-        fn command_max_buffer_size(&self) -> u64 {
+        fn command_buffer_cap(&self) -> u64 {
             10 * 1024 * 1024
         }
         fn output_default_bytes(&self) -> usize {
             16_384
         }
-        fn output_max_bytes_cap(&self) -> usize {
+        fn output_bytes_cap(&self) -> usize {
             1_048_576
         }
-        fn list_max_items_default(&self) -> usize {
+        fn list_items_default(&self) -> usize {
             500
         }
-        fn list_max_items_cap(&self) -> usize {
+        fn list_items_cap(&self) -> usize {
             10_000
         }
         fn command_broadcast_cap(&self) -> usize {
@@ -186,13 +186,13 @@ mod tests {
         fn peer_gc_interval(&self) -> Duration {
             Duration::from_secs(15)
         }
-        fn max_commands_per_session(&self) -> usize {
+        fn command_limit(&self) -> usize {
             100
         }
-        fn max_shells_per_session(&self) -> usize {
+        fn shell_limit(&self) -> usize {
             10
         }
-        fn max_transfers_per_session(&self) -> usize {
+        fn transfer_limit(&self) -> usize {
             10
         }
     }
@@ -203,6 +203,6 @@ mod tests {
         assert_eq!(cfg.max_retries(), 3);
         assert_eq!(cfg.connect_timeout(), Duration::from_secs(30));
         assert!(cfg.compression_enabled());
-        assert_eq!(cfg.max_commands_per_session(), 100);
+        assert_eq!(cfg.command_limit(), 100);
     }
 }

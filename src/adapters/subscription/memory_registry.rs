@@ -20,13 +20,13 @@
 //!   from `1`, [`MemoryRegistry::current_seq`] reads the latest value.
 //! - **Debouncer** — the first subscriber for `(kind, resource_id)`
 //!   spawns a task that coalesces wakeups in
-//!   `resolve_notify_debounce_ms()` ms windows, force-flushes every
-//!   `resolve_notify_force_flush_ms()` ms, and emits a keepalive every
-//!   `resolve_notify_keepalive_s()` s.
+//!   `notify_debounce_ms()` ms windows, force-flushes every
+//!   `force_flush_ms()` ms, and emits a keepalive every
+//!   `notify_keepalive_secs()` s.
 //! - **Cursors** — [`PeerProgress`] holds `(byte_cursor, last_seq_seen)`
 //!   for each `(peer_id, uri)` pair. `compensate_truncation` decrements
 //!   every cursor on a URI by the dropped byte count (saturating).
-//! - **Peer GC** — [`MemoryRegistry::gc_closed_peers`] walks the
+//! - **Peer GC** — [`MemoryRegistry::sweep_peers`] walks the
 //!   subscribers, asks each [`PeerHandle::is_closed`], and drops the
 //!   ones whose transport has gone away.
 
@@ -49,9 +49,8 @@ use tracing::debug;
 use uuid::Uuid;
 
 use crate::adapters::config::internal::{
-    resolve_max_subs_per_uri, resolve_max_subs_total, resolve_notify_debounce_ms,
-    resolve_notify_flush_bytes, resolve_notify_flush_now_min_ms, resolve_notify_force_flush_ms,
-    resolve_notify_keepalive_s,
+    flush_now_ms, force_flush_ms, notify_debounce_ms, notify_flush_bytes, notify_keepalive_secs,
+    subs_total_cap, subs_uri_cap,
 };
 use crate::adapters::subscription::flush_state::FlushState;
 use crate::domain::error::DomainError;
@@ -172,7 +171,7 @@ pub struct MemoryRegistry<N> {
     /// ADR 0006 Amendment 1 — process-wide count of broadcasts
     /// triggered by the byte-threshold branch. Surfaced via
     /// `sub_stats_all`. Wire-compat: also returned by
-    /// [`MemoryRegistry::byte_triggered_flushes_total`].
+    /// [`MemoryRegistry::byte_flush_total`].
     byte_triggered_flushes: AtomicU64,
     /// Notifier the debouncer fans out over.
     notifier: Arc<N>,
@@ -196,7 +195,7 @@ pub struct MemoryRegistry<N> {
     /// [`ArcSwap`].
     lane_bridge: ArcSwap<Option<Arc<dyn LaneNotifierBridge>>>,
     /// Optional lane-presence query installed by the composition root.
-    /// Consulted by [`Self::release_if_idle_uri`] and by the pre-spawn
+    /// Consulted by [`Self::release_idle_uri`] and by the pre-spawn
     /// check so a lane counts as a consumer. `None` on a hand-built
     /// registry, which then follows the peer list alone.
     lane_presence: ArcSwap<Option<LanePresence>>,
@@ -242,11 +241,7 @@ where
     /// subscriber-lane adapter does.
     #[must_use]
     pub fn from_env(notifier: Arc<N>) -> Arc<Self> {
-        Self::with_caps(
-            notifier,
-            resolve_max_subs_per_uri(),
-            resolve_max_subs_total(),
-        )
+        Self::with_caps(notifier, subs_uri_cap(), subs_total_cap())
     }
 
     /// Build a fresh registry with explicit caps. `max_per_uri` is the
@@ -255,12 +250,7 @@ where
     /// blocks every subscribe.
     #[must_use]
     pub fn with_caps(notifier: Arc<N>, max_per_uri: u16, max_total: u16) -> Arc<Self> {
-        Self::build(
-            notifier,
-            max_per_uri,
-            max_total,
-            resolve_notify_flush_bytes(),
-        )
+        Self::build(notifier, max_per_uri, max_total, notify_flush_bytes())
     }
 
     /// Build with an explicit byte-threshold. The self-referential `Weak`
@@ -336,7 +326,7 @@ where
     /// concurrent [`Self::ensure_debouncer`] waits on the same entry and
     /// rebuilds all of them together. Without a presence query the peer list
     /// is the only consumer kind, which is the pre-feature behavior.
-    pub fn release_if_idle_uri(&self, uri: &str) {
+    pub fn release_idle_uri(&self, uri: &str) {
         let Some((kind, id)) = parse_uri(uri) else {
             return;
         };
@@ -370,7 +360,7 @@ where
     }
 
     /// Stop the debouncer of `uri` regardless of the remaining consumer
-    /// count. [`Self::release_if_idle_uri`] is the consumer-counted
+    /// count. [`Self::release_idle_uri`] is the consumer-counted
     /// variant; the resource-end operation uses this one because a
     /// terminal resource stops its timer even when a lane is still bound.
     fn force_stop_uri(&self, uri: &str) {
@@ -424,11 +414,11 @@ where
             self.peer_progress
                 .remove(&(peer_id.clone(), uri.to_string()));
         }
-        self.release_if_idle_uri(uri);
+        self.release_idle_uri(uri);
     }
 
     /// Remove every per-resource map entry of `(kind, id)` and every
-    /// cursor keyed by `uri`. Unlike [`Self::release_if_idle_uri`] this
+    /// cursor keyed by `uri`. Unlike [`Self::release_idle_uri`] this
     /// also drops `sequence_counters` and `event_tails`, because the
     /// resource is terminal and will not produce again.
     fn remove_resource_state(&self, kind: ResourceKind, id: &str, uri: &str) {
@@ -524,7 +514,7 @@ where
     /// least `target` (atomic max). Returns the cursor value AFTER
     /// the bump.
     #[must_use]
-    pub fn advance_sub_byte_cursor(&self, sub_id: &SubId, uri: &str, target: u64) -> u64 {
+    pub fn advance_sub_cursor(&self, sub_id: &SubId, uri: &str, target: u64) -> u64 {
         let progress = self.sub_progress(sub_id, uri);
         progress.byte_cursor.fetch_max(target, Ordering::Relaxed);
         progress.byte_cursor.load(Ordering::Relaxed)
@@ -639,10 +629,10 @@ where
         self.wakers[kind.index()].insert(resource_id.to_string(), Arc::clone(&waker));
         self.flush_now[kind.index()].insert(resource_id.to_string(), Arc::clone(&flush_now));
         let cfg = DebouncerConfig {
-            debounce_ms: resolve_notify_debounce_ms(),
-            force_flush_ms: resolve_notify_force_flush_ms(),
-            keepalive_s: resolve_notify_keepalive_s(),
-            cooldown_ms: resolve_notify_flush_now_min_ms(),
+            debounce_ms: notify_debounce_ms(),
+            force_flush_ms: force_flush_ms(),
+            keepalive_s: notify_keepalive_secs(),
+            cooldown_ms: flush_now_ms(),
         };
         let channels = DebouncerChannels {
             waker,
@@ -653,11 +643,11 @@ where
         entry.insert(task);
     }
 
-    /// Sync flavour of `drop_peer` used by `gc_closed_peers` (which is
+    /// Sync flavour of `drop_peer` used by `sweep_peers` (which is
     /// itself sync). The async [`SubscriberRegistryAsync::drop_peer`]
     /// just delegates here.
     fn drop_peer_sync(&self, peer_id: &PeerId) {
-        let uris = collect_uris_for_peer(&self.subscribers, peer_id);
+        let uris = uris_for_peer(&self.subscribers, peer_id);
         for uri in uris {
             self.unsubscribe_sync(peer_id, &uri);
         }
@@ -696,7 +686,7 @@ where
         });
         if became_empty {
             self.subscribers.remove(uri);
-            self.release_if_idle_uri(uri);
+            self.release_idle_uri(uri);
         }
         self.peer_progress
             .remove(&(peer_id.clone(), uri.to_string()));
@@ -718,7 +708,7 @@ where
     ///   exhausted (already at `SSH_MAX_SUBS_PER_URI`).
     /// - [`DomainError::MaxSubsTotalExceeded`] when the global cap is
     ///   exhausted (already at `SSH_MAX_SUBS_TOTAL`).
-    pub fn subscribe_with_sub_id(
+    pub fn subscribe_known_id(
         &self,
         kind: ResourceKind,
         resource_id: &str,
@@ -752,7 +742,7 @@ where
     /// (ADR 0006 Amendment 1). Used by `sub_stats_all` to surface
     /// the cross-resource flush rate to the LLM.
     #[must_use]
-    pub fn byte_triggered_flushes_total(&self) -> u64 {
+    pub fn byte_flush_total(&self) -> u64 {
         self.byte_triggered_flushes.load(Ordering::Relaxed)
     }
 
@@ -886,14 +876,14 @@ where
         self.record_bytes(kind, id, bytes_added);
     }
 
-    fn forward_record_bytes_with_tail(&self, kind: ResourceKind, id: &str, bytes_added: &[u8]) {
+    fn forward_tail_bytes(&self, kind: ResourceKind, id: &str, bytes_added: &[u8]) {
         // ADR 0012 phase 9 — forward through the byte-tail aware
         // entry point so the production registry drives both the
         // debouncer cadence and the inline-push lane fan-out.
-        self.record_bytes_with_tail(kind, id, bytes_added);
+        self.record_tail_bytes(kind, id, bytes_added);
     }
 
-    fn forward_compensate_truncation(&self, uri: &str, bytes_dropped: u64) {
+    fn forward_truncation(&self, uri: &str, bytes_dropped: u64) {
         self.compensate_truncation(uri, bytes_dropped);
     }
 
@@ -901,8 +891,8 @@ where
         self.end_resource(kind, id);
     }
 
-    fn forward_gc_closed_lanes(&self) -> usize {
-        let dropped = self.gc_closed_peers();
+    fn forward_lane_gc(&self) -> usize {
+        let dropped = self.sweep_peers();
         // Closing the lanes through the close sink releases a debouncer
         // only when no live consumer remains, so a live peer sharing the
         // URI is untouched and its sequence/tail state survives.
@@ -977,7 +967,7 @@ where
         }
     }
 
-    fn record_bytes_with_tail(&self, kind: ResourceKind, resource_id: &str, bytes_added: &[u8]) {
+    fn record_tail_bytes(&self, kind: ResourceKind, resource_id: &str, bytes_added: &[u8]) {
         // ADR 0012 phase 9 (B2 ordering fix) — drive inline-push
         // synchronously from the producer site. `notify_lanes_inline`
         // mints each opt-in lane's `seq`/`cursor` on THIS thread, in
@@ -1066,13 +1056,13 @@ where
             .map_or(0, |entry| entry.byte_cursor.load(Ordering::Relaxed))
     }
 
-    fn advance_peer_byte_cursor(&self, peer_id: &PeerId, uri: &str, target: u64) -> u64 {
+    fn advance_peer_cursor(&self, peer_id: &PeerId, uri: &str, target: u64) -> u64 {
         let progress = self.peer_progress(peer_id, uri);
         progress.byte_cursor.fetch_max(target, Ordering::Relaxed);
         progress.byte_cursor.load(Ordering::Relaxed)
     }
 
-    fn gc_closed_peers(&self) -> usize {
+    fn sweep_peers(&self) -> usize {
         let mut closed: Vec<PeerId> = Vec::new();
         let mut seen: HashSet<PeerId> = HashSet::new();
         for entry in &self.subscribers {
@@ -1179,7 +1169,7 @@ struct DebouncerConfig {
     cooldown_ms: u64,
 }
 
-fn collect_uris_for_peer(subs: &DashMap<String, Vec<Subscriber>>, peer_id: &PeerId) -> Vec<String> {
+fn uris_for_peer(subs: &DashMap<String, Vec<Subscriber>>, peer_id: &PeerId) -> Vec<String> {
     subs.iter()
         .filter_map(|entry| {
             entry
@@ -1572,7 +1562,7 @@ mod tests {
         let reg = registry();
         // No debouncer attached for this resource yet.
         reg.record_bytes(ResourceKind::Command, "ghost", 65_536);
-        assert_eq!(reg.byte_triggered_flushes_total(), 0);
+        assert_eq!(reg.byte_flush_total(), 0);
     }
 
     #[tokio::test]
@@ -1594,7 +1584,7 @@ mod tests {
             reg.record_bytes(ResourceKind::Command, "cmd-sub-threshold", 8 * 1024);
         }
         // 56 KiB < 64 KiB → no byte-triggered flush.
-        assert_eq!(reg.byte_triggered_flushes_total(), 0);
+        assert_eq!(reg.byte_flush_total(), 0);
     }
 
     #[tokio::test]
@@ -1617,9 +1607,9 @@ mod tests {
         // Yield so the debouncer task observes the notify_one.
         tokio::time::sleep(std::time::Duration::from_millis(50)).await;
         assert!(
-            reg.byte_triggered_flushes_total() >= 1,
+            reg.byte_flush_total() >= 1,
             "byte-triggered flush should have fired (got {})",
-            reg.byte_triggered_flushes_total()
+            reg.byte_flush_total()
         );
     }
 
@@ -1799,7 +1789,7 @@ mod tests {
     }
 
     #[tokio::test(flavor = "current_thread")]
-    async fn gc_closed_peers_drops_only_closed_handles() {
+    async fn sweep_peers_drops_only_closed_handles() {
         let reg = registry();
         let alive = StubPeer::new("alive");
         let dead = StubPeer::new("dead");
@@ -1825,7 +1815,7 @@ mod tests {
         .unwrap();
 
         dead.close();
-        let dropped = reg.gc_closed_peers();
+        let dropped = reg.sweep_peers();
         assert_eq!(dropped, 1);
         let snap = reg.snapshot_subscribers("shell://a/output");
         assert_eq!(snap.len(), 1);
@@ -1880,13 +1870,13 @@ mod tests {
     }
 
     #[tokio::test(flavor = "current_thread")]
-    async fn subscribe_with_sub_id_uses_caller_supplied_id() {
+    async fn subscribe_known_id_uses_caller_supplied_id() {
         use crate::domain::subscription::SubId;
         let reg = registry();
         let peer: Arc<dyn PeerHandle> = StubPeer::new("peer-A");
         let supplied = SubId::new("019028a3-1111".to_string());
         let returned = reg
-            .subscribe_with_sub_id(
+            .subscribe_known_id(
                 ResourceKind::Shell,
                 "abc",
                 "shell://abc/output",
@@ -1906,15 +1896,15 @@ mod tests {
     }
 
     #[tokio::test(flavor = "current_thread")]
-    async fn advance_sub_byte_cursor_is_atomic_max() {
+    async fn advance_sub_cursor_is_atomic_max() {
         use crate::domain::subscription::SubId;
         let reg = registry();
         let sub_id = SubId::new("s1".to_string());
-        let v = reg.advance_sub_byte_cursor(&sub_id, "shell://x/output", 100);
+        let v = reg.advance_sub_cursor(&sub_id, "shell://x/output", 100);
         assert_eq!(v, 100);
-        let v = reg.advance_sub_byte_cursor(&sub_id, "shell://x/output", 50);
+        let v = reg.advance_sub_cursor(&sub_id, "shell://x/output", 50);
         assert_eq!(v, 100); // monotonic — fetch_max keeps the higher value
-        let v = reg.advance_sub_byte_cursor(&sub_id, "shell://x/output", 250);
+        let v = reg.advance_sub_cursor(&sub_id, "shell://x/output", 250);
         assert_eq!(v, 250);
     }
 
@@ -1923,7 +1913,7 @@ mod tests {
         use crate::domain::subscription::SubId;
         let reg = registry();
         let sub_id = SubId::new("s1".to_string());
-        let _ = reg.advance_sub_byte_cursor(&sub_id, "shell://x/output", 100);
+        let _ = reg.advance_sub_cursor(&sub_id, "shell://x/output", 100);
         reg.compensate_truncation("shell://x/output", 30);
         assert_eq!(reg.sub_byte_cursor(&sub_id, "shell://x/output"), 70);
     }
@@ -1933,7 +1923,7 @@ mod tests {
         use crate::domain::subscription::SubId;
         let reg = registry();
         let sub_id = SubId::new("s1".to_string());
-        let _ = reg.advance_sub_byte_cursor(&sub_id, "shell://x/output", 10);
+        let _ = reg.advance_sub_cursor(&sub_id, "shell://x/output", 10);
         reg.compensate_truncation("shell://x/output", 1_000);
         assert_eq!(reg.sub_byte_cursor(&sub_id, "shell://x/output"), 0);
     }
@@ -1955,7 +1945,7 @@ mod tests {
         let sub_id = reg
             .sub_id_for(&peer_id, "shell://abc/output")
             .expect("synthesised sub_id");
-        let _ = reg.advance_sub_byte_cursor(&sub_id, "shell://abc/output", 50);
+        let _ = reg.advance_sub_cursor(&sub_id, "shell://abc/output", 50);
         SubscriberRegistryAsync::unsubscribe(reg.as_ref(), &peer_id, "shell://abc/output").await;
         // After unsubscribe the (sub_id, uri) cursor is gone — a
         // fresh read returns the default 0 (the entry is no longer
@@ -1986,7 +1976,7 @@ mod tests {
         .unwrap();
         // v4 host that ignores _meta.sub_id keeps using the
         // (peer_id, uri) cursor — exact same shape as v4.
-        let v = reg.advance_peer_byte_cursor(&peer_id, "shell://abc/output", 64);
+        let v = reg.advance_peer_cursor(&peer_id, "shell://abc/output", 64);
         assert_eq!(v, 64);
         assert_eq!(reg.peer_byte_cursor(&peer_id, "shell://abc/output"), 64);
     }
@@ -2264,7 +2254,7 @@ mod tests {
         let reg = MemoryRegistry::new(Arc::new(RecordingNotifier::default()));
         DebouncerActivator::ensure_for_uri(reg.as_ref(), "shell://no-query/output");
         assert!(reg.has_debouncer(ResourceKind::Shell, "no-query"));
-        reg.release_if_idle_uri("shell://no-query/output");
+        reg.release_idle_uri("shell://no-query/output");
         assert!(reg.debounce_tasks.is_empty());
     }
 
@@ -2278,7 +2268,7 @@ mod tests {
         let reg = MemoryRegistry::new(Arc::new(RecordingNotifier::default()));
         let peer: Arc<dyn PeerHandle> = StubPeer::new("peer-no-query");
         let uri = "shell://no-query-peer/output";
-        reg.subscribe_with_sub_id(
+        reg.subscribe_known_id(
             ResourceKind::Shell,
             "no-query-peer",
             uri,
@@ -2312,7 +2302,7 @@ mod tests {
             )
             .await
             .unwrap();
-        reg.subscribe_with_sub_id(
+        reg.subscribe_known_id(
             ResourceKind::Shell,
             "sh-d2",
             &uri,
@@ -2324,12 +2314,7 @@ mod tests {
         assert!(SubscriberRegistryAsync::unsubscribe(reg.as_ref(), &peer.id(), &uri).await);
         assert_eq!(lanes.list().len(), 1);
         assert!(reg.has_debouncer(ResourceKind::Shell, "sh-d2"));
-        SubscriberRegistryPort::record_bytes_with_tail(
-            reg.as_ref(),
-            ResourceKind::Shell,
-            "sh-d2",
-            b"x",
-        );
+        SubscriberRegistryPort::record_tail_bytes(reg.as_ref(), ResourceKind::Shell, "sh-d2", b"x");
         SubscriberRegistryPort::poke(reg.as_ref(), ResourceKind::Shell, "sh-d2");
         assert_eq!(wait_events(&notifier, 1).await[0].1, uri);
     }
@@ -2418,7 +2403,7 @@ mod tests {
         let (reg, _, _) = wired();
         let peer: Arc<dyn PeerHandle> = StubPeer::new("peer-only");
         let uri = "shell://peer-only/output";
-        reg.subscribe_with_sub_id(
+        reg.subscribe_known_id(
             ResourceKind::Shell,
             "peer-only",
             uri,
@@ -2442,13 +2427,8 @@ mod tests {
         let (reg, lanes, notifier) = wired();
         let uri = "shell://pre/output";
         let threshold = reg.flush_bytes_threshold().max(1);
-        SubscriberRegistryPort::record_bytes_with_tail(
-            reg.as_ref(),
-            ResourceKind::Shell,
-            "pre",
-            b"x",
-        );
-        SubscriberRegistryPort::record_bytes_with_tail(
+        SubscriberRegistryPort::record_tail_bytes(reg.as_ref(), ResourceKind::Shell, "pre", b"x");
+        SubscriberRegistryPort::record_tail_bytes(
             reg.as_ref(),
             ResourceKind::Shell,
             "pre",
@@ -2476,7 +2456,7 @@ mod tests {
     #[tokio::test(flavor = "multi_thread")]
     async fn forward_tail_survives_without_a_task() {
         let reg = MemoryRegistry::new(Arc::new(RecordingNotifier::default()));
-        SubscriberRegistryPort::record_bytes_with_tail(
+        SubscriberRegistryPort::record_tail_bytes(
             reg.as_ref(),
             ResourceKind::Forward,
             "f",
@@ -2536,7 +2516,7 @@ mod tests {
                 .unwrap();
             DebouncerActivator::ensure_for_uri(reg.as_ref(), &uri);
             SubscriberRegistryPort::next_seq(reg.as_ref(), ResourceKind::Shell, &id);
-            SubscriberRegistryPort::record_bytes_with_tail(
+            SubscriberRegistryPort::record_tail_bytes(
                 reg.as_ref(),
                 ResourceKind::Forward,
                 &id,
@@ -2590,9 +2570,9 @@ mod tests {
         peer: &str,
     ) {
         let already = notifier.events.lock().unwrap().len();
-        let flushes = reg.byte_triggered_flushes_total();
+        let flushes = reg.byte_flush_total();
         let payload = vec![b'x'; reg.flush_bytes_threshold().max(1)];
-        SubscriberRegistryPort::record_bytes_with_tail(reg, ResourceKind::Shell, "race", &payload);
+        SubscriberRegistryPort::record_tail_bytes(reg, ResourceKind::Shell, "race", &payload);
         // A force-flush or keepalive tick also notifies, so wait on both
         // facts that are asserted: the threshold write woke the debouncer and
         // an event from the expected peer reached the URI.
@@ -2603,7 +2583,7 @@ mod tests {
                 .iter()
                 .skip(already)
                 .any(|(id, uri)| id.as_str() == peer && uri == "shell://race/output");
-            if reg.byte_triggered_flushes_total() > flushes && delivered {
+            if reg.byte_flush_total() > flushes && delivered {
                 return;
             }
             assert!(
@@ -2712,8 +2692,7 @@ mod tests {
             true
         }));
         let stop_reg = Arc::clone(&reg);
-        let stopper =
-            std::thread::spawn(move || stop_reg.release_if_idle_uri("shell://race/output"));
+        let stopper = std::thread::spawn(move || stop_reg.release_idle_uri("shell://race/output"));
         // The stop now holds the entry shard and waits in the query.
         evaluating_rx.recv_timeout(Duration::from_secs(2)).unwrap();
         let ensure_reg = Arc::clone(&reg);
@@ -2890,7 +2869,7 @@ mod tests {
         let uri = "shell://race/output";
         for _ in 0..200_u16 {
             let peer: Arc<dyn PeerHandle> = StubPeer::new("peer-race");
-            reg.subscribe_with_sub_id(
+            reg.subscribe_known_id(
                 ResourceKind::Shell,
                 "race",
                 uri,
@@ -3234,7 +3213,7 @@ mod tests {
             spawn(&reg, id, cfg(60_000, 60_000, 1, 0));
             wait_for_count(&bridge, &uri, 1).await;
             tokio::time::sleep(Duration::from_millis(100)).await;
-            assert_eq!(reg.byte_triggered_flushes_total(), 0);
+            assert_eq!(reg.byte_flush_total(), 0);
         }
 
         #[test]
@@ -3460,7 +3439,7 @@ mod tests {
                 reg.end_resource(ResourceKind::Command, &id);
                 let fresh: Arc<dyn PeerHandle> = StubPeer::new("peer-new");
                 let _fresh_sub = reg
-                    .subscribe_with_sub_id(
+                    .subscribe_known_id(
                         ResourceKind::Command,
                         &id,
                         &uri,
@@ -3507,7 +3486,7 @@ mod tests {
                     // The cleanup won; a genuinely new consumer gets
                     // exactly one task and one subscription.
                     let later: Arc<dyn PeerHandle> = StubPeer::new("peer-later");
-                    reg.subscribe_with_sub_id(
+                    reg.subscribe_known_id(
                         ResourceKind::Command,
                         &id,
                         &uri,
@@ -3581,7 +3560,7 @@ mod tests {
                     )
                     .await
                     .expect("lane opens");
-                reg.subscribe_with_sub_id(
+                reg.subscribe_known_id(
                     ResourceKind::Command,
                     &id,
                     &uri,
@@ -3618,7 +3597,7 @@ mod tests {
                 )
                 .await;
             let peer_id = peer.id();
-            let _ = reg.advance_peer_byte_cursor(&peer_id, uri, 5);
+            let _ = reg.advance_peer_cursor(&peer_id, uri, 5);
             assert_eq!(reg.peer_byte_cursor(&peer_id, uri), 5);
             reg.finish_resource(ResourceKind::Command, "post-terminal")
                 .await;
@@ -3627,7 +3606,7 @@ mod tests {
                 0,
                 "the first read after a terminal restarts at zero"
             );
-            assert_eq!(reg.advance_peer_byte_cursor(&peer_id, uri, 3), 3);
+            assert_eq!(reg.advance_peer_cursor(&peer_id, uri, 3), 3);
         }
 
         #[test]
@@ -3652,8 +3631,8 @@ mod tests {
                 .expect("lane opens");
             // No peer subscription here: the peer cursor must go with its
             // last lane alone.
-            let _ = reg.advance_peer_byte_cursor(&peer_id, uri, 9);
-            let _ = reg.advance_sub_byte_cursor(&sub_id, uri, 9);
+            let _ = reg.advance_peer_cursor(&peer_id, uri, 9);
+            let _ = reg.advance_sub_cursor(&sub_id, uri, 9);
             lanes.close_lane(&sub_id).await.expect("lane closes");
             assert!(
                 !reg.peer_progress.contains_key(&(peer_id, uri.to_string())),
@@ -3696,7 +3675,7 @@ mod tests {
                     )
                     .await
                     .expect("lane opens");
-                reg.subscribe_with_sub_id(
+                reg.subscribe_known_id(
                     ResourceKind::Shell,
                     "cycle",
                     &uri,

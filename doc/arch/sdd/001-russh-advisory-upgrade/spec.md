@@ -137,10 +137,10 @@ branch.
 ### FR-006 The channel-open retry classification reads the typed error, and a resource shortage is transient
 
 `handle_open_error` renders the failure with `err.to_string()` and hands the
-rendering to `is_transient_open_error`, which matches substrings of the lowercase
+rendering to `is_transient_open`, which matches substrings of the lowercase
 text (`src/adapters/ssh/internal/client.rs:664-694`). The matcher has two
 production callers, both of which already hold a `russh::Error` value:
-`open_session_with_retry` (`:526`, the synchronous path shared with the SFTP
+`open_session_retry` (`:526`, the synchronous path shared with the SFTP
 transfer path, 25 attempts on the 100 ms to 1 s backoff of `:534-544`) and
 `handle_open_error` (`:672`, the asynchronous path). The other five references
 are the assertions of the `transient_open_errors` tests (`:1398-1414`).

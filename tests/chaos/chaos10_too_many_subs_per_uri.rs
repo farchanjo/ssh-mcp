@@ -18,7 +18,7 @@ const MAX_PER_URI: u16 = 4;
 const URI: &str = "shell://saturated/output";
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn chaos10_too_many_subs_per_uri_surfaces_typed_error() {
+async fn chaos10_too_many_subs_uri_cap_surfaces_typed_error() {
     let adapter = SubscriberLaneAdapter::new(Arc::new(UuidIds), 8, MAX_PER_URI, 1024);
     let policy = LanePolicy {
         lag_policy: LagPolicy::Snapshot,

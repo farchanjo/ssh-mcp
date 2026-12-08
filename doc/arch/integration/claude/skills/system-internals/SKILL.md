@@ -43,7 +43,7 @@ GOTCHA: the grace timer and `force_close` change only the lifecycle state; the
 shell, command or transfer keeps running. Cascade `CascadeCoordinator`
 (`cascade.rs`) moves Active -> Reaped at refs == 0, but it is dead in
 production (`inc_session` runs only when `cascade_session` is true, always
-false; `install_auto_disconnect_hook` has no production caller). No
+false; `install_disconnect_hook` has no production caller). No
 refcount-gated reaper exists; the only TTL is the russh inactivity timeout of
 5 min.
 
@@ -87,7 +87,7 @@ LagPolicy defaults to `Snapshot`; `DropOldest` behaves as DropNewest + `Lagged`
 `flush_now` past 64 KiB; force-flush is silent when not dirty; keepalive is
 unconditional; `flush_now` has a 10 ms cooldown.
 
-Inline push: `record_bytes_with_tail` -> `notify_lanes_inline` when inline lanes
+Inline push: `record_tail_bytes` -> `notify_lanes_inline` when inline lanes
 exist, then `record_bytes`; `compose_inline_payload` advances the lane cursor
 and reserves `inline_seq` (`lane_bridge.rs`). Resource end: `finish_resource`
 final-flushes, closes lanes, drops peers, stops the debouncer and removes maps;

@@ -24,8 +24,8 @@ use tokio::task::JoinHandle;
 use tokio_util::sync::CancellationToken;
 
 use crate::adapters::config::internal::{
-    resolve_daemon_stats_interval_s, resolve_grace_hard_timeout_s, resolve_heartbeat_interval_s,
-    resolve_mux_buffer, resolve_ndjson_line_max,
+    grace_hard_secs, heartbeat_interval_secs, ndjson_line_max, resolve_mux_buffer,
+    stats_interval_secs,
 };
 use crate::adapters::id_generator::uuid::UuidIds;
 use crate::composition::prod::build_use_cases;
@@ -127,13 +127,9 @@ impl DaemonRuntimeConfig {
     fn resolve(args: &DaemonArgs) -> Self {
         Self {
             mux_buffer: resolve_mux_buffer(),
-            line_max: args.line_max.unwrap_or_else(resolve_ndjson_line_max),
-            heartbeat_secs: args
-                .heartbeat_secs
-                .unwrap_or_else(resolve_heartbeat_interval_s),
-            stats_secs: args
-                .stats_secs
-                .unwrap_or_else(resolve_daemon_stats_interval_s),
+            line_max: args.line_max.unwrap_or_else(ndjson_line_max),
+            heartbeat_secs: args.heartbeat_secs.unwrap_or_else(heartbeat_interval_secs),
+            stats_secs: args.stats_secs.unwrap_or_else(stats_interval_secs),
         }
     }
 }
@@ -198,7 +194,7 @@ async fn finalise_daemon(
         stats,
         signals,
     } = tasks;
-    let grace = Duration::from_secs(resolve_grace_hard_timeout_s());
+    let grace = Duration::from_secs(grace_hard_secs());
     let drain_task = async {
         let _ = drain.await;
     };
@@ -324,7 +320,7 @@ async fn drain_and_shutdown(
     shutdown: CancellationToken,
 ) {
     shutdown.cancel();
-    let grace = Duration::from_secs(resolve_grace_hard_timeout_s());
+    let grace = Duration::from_secs(grace_hard_secs());
     let drain_task = async {
         let _ = drain.await;
     };

@@ -42,7 +42,7 @@ const fn default_inactivity_ttl() -> Option<u64> {
     clippy::unnecessary_wraps,
     reason = "serde requires the fn return type to match the field type Option<String>"
 )]
-fn default_max_buffer_size() -> Option<String> {
+fn default_buffer_cap() -> Option<String> {
     Some("10m".to_string())
 }
 #[expect(
@@ -70,7 +70,7 @@ const fn default_clear() -> Option<bool> {
     clippy::unnecessary_wraps,
     reason = "serde requires the fn return type to match the field type Option<T>"
 )]
-const fn default_max_output_bytes() -> Option<usize> {
+const fn default_output_bytes() -> Option<usize> {
     Some(16384)
 }
 #[expect(
@@ -84,7 +84,7 @@ const fn default_wait() -> Option<bool> {
     clippy::unnecessary_wraps,
     reason = "serde requires the fn return type to match the field type Option<T>"
 )]
-const fn default_wait_timeout_secs() -> Option<u64> {
+const fn default_wait_timeout() -> Option<u64> {
     Some(30)
 }
 #[expect(
@@ -98,7 +98,7 @@ const fn default_min_bytes() -> Option<usize> {
     clippy::unnecessary_wraps,
     reason = "serde requires the fn return type to match the field type Option<T>"
 )]
-const fn default_pattern_timeout_secs() -> Option<u64> {
+const fn default_pattern_timeout() -> Option<u64> {
     Some(30)
 }
 
@@ -106,7 +106,7 @@ const fn default_pattern_timeout_secs() -> Option<u64> {
     clippy::unnecessary_wraps,
     reason = "serde requires the fn return type to match the field type Option<T>"
 )]
-const fn default_release_when_no_subs() -> Option<bool> {
+const fn default_release() -> Option<bool> {
     Some(false)
 }
 
@@ -114,7 +114,7 @@ const fn default_release_when_no_subs() -> Option<bool> {
     clippy::unnecessary_wraps,
     reason = "serde requires the fn return type to match the field type Option<T>"
 )]
-const fn default_lifecycle_grace_ms() -> Option<u32> {
+const fn default_grace_ms() -> Option<u32> {
     Some(2_000)
 }
 
@@ -146,19 +146,19 @@ pub struct SshShellOpenArgs {
     /// Maximum output buffer size. Accepts human sizes like `512k`,
     /// `10m`, `1g`, `1t`. Default: `10m`. Env: `SSH_SHELL_MAX_BUFFER_SIZE`.
     /// Oldest bytes dropped first when full.
-    #[schemars(default = "default_max_buffer_size")]
+    #[schemars(default = "default_buffer_cap")]
     pub max_buffer_size: Option<String>,
 
     /// v5 Phase 3 — auto-release when the resource has zero
     /// subscribers. Default: false (legacy v4 behaviour).
     ///
     /// Type: boolean (JSON `true` or `false` — NOT the strings `"true"`/`"false"`). Default: false.
-    #[schemars(default = "default_release_when_no_subs")]
+    #[schemars(default = "default_release")]
     pub release_when_no_subs: Option<bool>,
 
     /// v5 Phase 3 — grace window in ms before auto-release fires.
     /// Default: 2000.
-    #[schemars(default = "default_lifecycle_grace_ms")]
+    #[schemars(default = "default_grace_ms")]
     pub grace_ms: Option<u32>,
 }
 
@@ -246,7 +246,7 @@ pub struct SshShellReadArgs {
     /// Maximum bytes shown in data block. Default: 16384. Cap: 1048576.
     /// Output rendered as the tail (most recent bytes). Env:
     /// `SSH_MCP_OUTPUT_DEFAULT_BYTES` / `SSH_MCP_OUTPUT_MAX_BYTES_CAP`.
-    #[schemars(default = "default_max_output_bytes")]
+    #[schemars(default = "default_output_bytes")]
     pub max_output_bytes: Option<usize>,
 
     /// FALLBACK long-poll. Block until `min_bytes` of new output arrive,
@@ -259,7 +259,7 @@ pub struct SshShellReadArgs {
     pub wait: Option<bool>,
 
     /// Maximum seconds to block when `wait=true`. Default: 30. Cap: 300.
-    #[schemars(default = "default_wait_timeout_secs")]
+    #[schemars(default = "default_wait_timeout")]
     pub wait_timeout_secs: Option<u64>,
 
     /// Minimum new bytes to wait for before returning (only with
@@ -286,13 +286,13 @@ pub struct SshShellWaitForArgs {
     pub patterns: Vec<String>,
 
     /// Maximum seconds to wait. Default: 30. Cap: 300.
-    #[schemars(default = "default_pattern_timeout_secs")]
+    #[schemars(default = "default_pattern_timeout")]
     pub timeout_secs: Option<u64>,
 
     /// Maximum bytes shown when matched. Default: 16384. Cap: 1048576.
     /// Env: `SSH_MCP_OUTPUT_DEFAULT_BYTES` /
     /// `SSH_MCP_OUTPUT_MAX_BYTES_CAP`.
-    #[schemars(default = "default_max_output_bytes")]
+    #[schemars(default = "default_output_bytes")]
     pub max_output_bytes: Option<usize>,
 
     /// Drain matched output from the shell history (head) after

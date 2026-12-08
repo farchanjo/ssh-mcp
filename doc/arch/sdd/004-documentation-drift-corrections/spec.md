@@ -202,7 +202,7 @@ table, `:587-594`). The verdict is false for the three occurrences.
 
 `docs/CONFIGURATION.md:153` also promises that an over-length pattern is
 rejected past `SSH_FILTER_REGEX_MAX`. The code never applies that cap:
-`resolve_filter_regex_max` (`src/adapters/config/internal/mod.rs:906-911`) has
+`filter_regex_max` (`src/adapters/config/internal/mod.rs:906-911`) has
 no production caller (`LSP findReferences`: two references, the definition and
 the test at `:1325`). That is a defect of the code, which a later feature
 repairs by applying the cap, so the operator-facing promise stays as written and
@@ -215,7 +215,7 @@ Corrected sentences:
 
 - `docs/API.md:1106`: `FILTER_INVALID` becomes `INVALID_ARGUMENT` in the list.
 - `docs/API.md:1153`: "**Errors**: `SUB_NOT_FOUND`, `INVALID_ARGUMENT` (regex compile)."
-- `doc/arch/threat-model/threat-model.md:755`: "The pattern length is intended to be capped at 1024 characters by default, in the range 16 to 65536, but no production caller applies `resolve_filter_regex_max` today; a pattern that fails to compile is rejected with `INVALID_ARGUMENT` (`src/adapters/config/internal/mod.rs:217`, `docs/CONFIGURATION.md:153`)."
+- `doc/arch/threat-model/threat-model.md:755`: "The pattern length is intended to be capped at 1024 characters by default, in the range 16 to 65536, but no production caller applies `filter_regex_max` today; a pattern that fails to compile is rejected with `INVALID_ARGUMENT` (`src/adapters/config/internal/mod.rs:217`, `docs/CONFIGURATION.md:153`)."
 
 **Acceptance.** `grep -rn 'FILTER_INVALID' docs doc/arch/threat-model` returns
 exactly one line, `docs/CONFIGURATION.md:153`; `sed -n '1106p' docs/API.md` and
@@ -303,7 +303,7 @@ The section "Defects verified in the code during the session"
 sentence, in the form of the entries already there:
 
 - `src/adapters/config/internal/mod.rs:906`: `SSH_FILTER_REGEX_MAX` is resolved
-  by `resolve_filter_regex_max` and applied by no production caller.
+  by `filter_regex_max` and applied by no production caller.
 - `src/embed/parser.rs:95` and `src/embed/dispatcher.rs:578`: the daemon
   `subscribe` op parses `lifetime`, `grace_ms`, `lag_policy`, `filter` and
   `start_cursor` and sends only the URI.

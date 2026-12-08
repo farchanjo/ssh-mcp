@@ -1,13 +1,13 @@
 //! Use case: drop every subscriber whose underlying transport has closed.
 //!
-//! Translates the v3 `gc_closed_peers` background task (driven by
+//! Translates the v3 `sweep_peers` background task (driven by
 //! `spawn_peer_gc` in `src/lib.rs`) into a hexagonal use case that the
 //! composition root can schedule on a [`tokio::time::interval`].
 //!
 //! # Orchestration shape
 //!
 //! 1. Delegate the entire scan to
-//!    [`SubscriberRegistryPort::gc_closed_peers`]. The port returns the
+//!    [`SubscriberRegistryPort::sweep_peers`]. The port returns the
 //!    number of peers dropped, which the use case re-surfaces as
 //!    [`PeerGcOutcome::peers_dropped`].
 //!
@@ -66,7 +66,7 @@ where
         reason = "kept async for future remote-backed registries that may need to await"
     )]
     pub async fn execute(&self, _req: PeerGcRequest) -> Result<PeerGcOutcome, DomainError> {
-        let peers_dropped = self.subscribers.gc_closed_peers();
+        let peers_dropped = self.subscribers.sweep_peers();
         Ok(PeerGcOutcome { peers_dropped })
     }
 }
@@ -168,10 +168,10 @@ mod tests {
         fn peer_byte_cursor(&self, _p: &PeerId, _u: &str) -> u64 {
             0
         }
-        fn advance_peer_byte_cursor(&self, _p: &PeerId, _u: &str, t: u64) -> u64 {
+        fn advance_peer_cursor(&self, _p: &PeerId, _u: &str, t: u64) -> u64 {
             t
         }
-        fn gc_closed_peers(&self) -> usize {
+        fn sweep_peers(&self) -> usize {
             self.calls.fetch_add(1, Ordering::Relaxed);
             self.next_count.load(Ordering::Relaxed)
         }

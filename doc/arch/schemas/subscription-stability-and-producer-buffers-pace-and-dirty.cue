@@ -113,7 +113,7 @@ package schemas
 	}
 	compensation: {
 		local:  ["src/adapters/subscription/legacy.rs:372-384", "src/adapters/serial/state.rs:635-663"]
-		forward: "ProducerForwarder::forward_compensate_truncation"
+		forward: "ProducerForwarder::forward_truncation"
 		floor: "saturating at zero"
 	}
 	unchanged: {

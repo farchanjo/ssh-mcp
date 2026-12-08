@@ -128,7 +128,7 @@ Revisions: `modelcontextprotocol.io/specification/versioning` lists 2024-11-05,
 
 | Id | Title | Status/updates | Sections that matter | Where ssh-mcp touches it |
 |---|---|---|---|---|
-| JSON-RPC 2.0 | JSON-RPC | https://jsonrpc.org/specification | §5.1 error codes -32700, -32600, -32601, -32602, -32603, -32000..-32099; §6 batch | MCP envelopes and `render_tool_error` |
+| JSON-RPC 2.0 | JSON-RPC | https://jsonrpc.org/specification | §5.1 error codes -32700, -32600, -32601, -32602, -32603, -32000..-32099; §6 batch | MCP envelopes and `render_error` |
 | [RFC 8259](https://www.rfc-editor.org/info/rfc8259) | JSON | STD 90 | Document syntax | serde_json |
 | [RFC 9110](https://www.rfc-editor.org/info/rfc9110) | HTTP Semantics | STD 97 | Methods and status codes | axum transport |
 | [RFC 9112](https://www.rfc-editor.org/info/rfc9112) | HTTP/1.1 | STD 99 | Message framing | axum transport |

@@ -78,7 +78,7 @@ pub struct ReadShellRequest {
     pub clear: bool,
     /// Maximum bytes returned in `data`. `None` defers to the inbound
     /// adapter, which is responsible for clamping against
-    /// `output_default_bytes` / `output_max_bytes_cap`. When the snapshot
+    /// `output_default_bytes` / `output_bytes_cap`. When the snapshot
     /// exceeds the cap the *head* is dropped (the most recent tail bytes are
     /// preserved), matching v3 `render_output_block` semantics.
     pub max_output_bytes: Option<usize>,
@@ -193,7 +193,7 @@ where
         // future iteration push the wait budget / activity stamp into the
         // shell repository without another constructor churn.
         let _ = self.clock.instant_now();
-        let _ = self.config.shell_max_buffer_size();
+        let _ = self.config.shell_buffer_cap();
         self.ensure_shell_exists(&req.shell_id).await?;
 
         let (status, snapshot) = if req.wait {

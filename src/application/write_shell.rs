@@ -287,7 +287,7 @@ mod tests {
     async fn ssh_write_failure_is_surfaced_to_the_caller() {
         let (uc, ssh, shells, _clock) = build_use_case();
         let _ = seed(&shells, "sh-1", "s-1").await;
-        ssh.queue_write_shell_error(DomainError::Transport("writer task closed".to_string()));
+        ssh.queue_write_err(DomainError::Transport("writer task closed".to_string()));
         let err = uc
             .execute(req("sh-1", b"x"))
             .await

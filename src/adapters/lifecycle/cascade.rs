@@ -6,14 +6,14 @@
 //! adapter (`crate::adapters::lifecycle::refcount`) calls
 //! [`CascadeCoordinator::on_resource_closed`], which decrements the
 //! per-session refcount and — when configured — invokes the optional
-//! `auto_disconnect_hook` callback so the composition root can wire an
+//! `install_disconnect_hook` callback so the composition root can wire an
 //! explicit `DisconnectSessionUseCase::execute` call without dragging
 //! the use case generics into the lifecycle layer.
 //!
 //! ## Concurrency invariants
 //!
 //! - `active_refs: AtomicUsize` per session; decrements use `AcqRel`.
-//! - `auto_disconnect_hook` is wrapped in [`ArcSwap`] so the
+//! - `install_disconnect_hook` is wrapped in [`ArcSwap`] so the
 //!   composition root can install / replace the callback without
 //!   restarting the adapter.
 //! - The hook fires **at most once** per session — the
@@ -78,7 +78,7 @@ pub struct CascadeCoordinator {
     /// Optional callback fired when a session's `active_refs` reaches
     /// zero. Composition root installs the closure that drives
     /// `DisconnectSessionUseCase::execute`.
-    auto_disconnect_hook: ArcSwap<Option<AutoDisconnectHook>>,
+    install_disconnect_hook: ArcSwap<Option<AutoDisconnectHook>>,
 }
 
 impl fmt::Debug for CascadeCoordinator {
@@ -95,15 +95,15 @@ impl CascadeCoordinator {
     pub fn new() -> Arc<Self> {
         Arc::new(Self {
             sessions: DashMap::new(),
-            auto_disconnect_hook: ArcSwap::new(Arc::new(None)),
+            install_disconnect_hook: ArcSwap::new(Arc::new(None)),
         })
     }
 
     /// Install the auto-disconnect hook. Composition root wires this
     /// post-construction so the `DisconnectSessionUseCase` and the
     /// lifecycle adapter do not have a circular generic dependency.
-    pub fn install_auto_disconnect_hook(&self, hook: AutoDisconnectHook) {
-        self.auto_disconnect_hook.store(Arc::new(Some(hook)));
+    pub fn install_disconnect_hook(&self, hook: AutoDisconnectHook) {
+        self.install_disconnect_hook.store(Arc::new(Some(hook)));
     }
 
     /// Increment the active-resource count for `session_id`. Called by
@@ -216,7 +216,7 @@ impl CascadeCoordinator {
             return;
         }
         // Snapshot the hook then fire outside the entry borrow scope.
-        let hook = self.auto_disconnect_hook.load_full();
+        let hook = self.install_disconnect_hook.load_full();
         if let Some(callback) = hook.as_ref() {
             callback(session_id.clone());
         }
@@ -283,11 +283,11 @@ mod tests {
     }
 
     #[test]
-    fn auto_disconnect_hook_fires_when_active_refs_reach_zero() {
+    fn install_disconnect_hook_fires_when_active_refs_reach_zero() {
         let c = CascadeCoordinator::new();
         let calls = Arc::new(AtomicUsize::new(0));
         let captured = Arc::clone(&calls);
-        c.install_auto_disconnect_hook(Arc::new(move |_| {
+        c.install_disconnect_hook(Arc::new(move |_| {
             captured.fetch_add(1, Ordering::AcqRel);
         }));
         let s = sess("s-1");
@@ -299,11 +299,11 @@ mod tests {
     }
 
     #[test]
-    fn auto_disconnect_hook_fires_exactly_once_per_session() {
+    fn install_disconnect_hook_fires_exactly_once_per_session() {
         let c = CascadeCoordinator::new();
         let calls = Arc::new(AtomicUsize::new(0));
         let captured = Arc::clone(&calls);
-        c.install_auto_disconnect_hook(Arc::new(move |_| {
+        c.install_disconnect_hook(Arc::new(move |_| {
             captured.fetch_add(1, Ordering::AcqRel);
         }));
         let s = sess("s-1");
@@ -353,8 +353,8 @@ mod tests {
         let hook: super::AutoDisconnectHook = Arc::new(move |_: SessionId| {
             captured.fetch_add(1, Ordering::AcqRel);
         });
-        c.install_auto_disconnect_hook(Arc::clone(&hook));
-        c.install_auto_disconnect_hook(hook);
+        c.install_disconnect_hook(Arc::clone(&hook));
+        c.install_disconnect_hook(hook);
         let s = sess("s-1");
         c.inc_session(&s);
         c.on_resource_closed(ResourceKind::Shell, "x", &s);
@@ -378,7 +378,7 @@ mod tests {
         let c = CascadeCoordinator::new();
         let received = Arc::new(std::sync::Mutex::new(Vec::<SessionId>::new()));
         let captured = Arc::clone(&received);
-        c.install_auto_disconnect_hook(Arc::new(move |sid| {
+        c.install_disconnect_hook(Arc::new(move |sid| {
             if let Ok(mut g) = captured.lock() {
                 g.push(sid);
             }
@@ -405,7 +405,7 @@ mod tests {
         let c = CascadeCoordinator::new();
         let calls = Arc::new(AtomicUsize::new(0));
         let captured = Arc::clone(&calls);
-        c.install_auto_disconnect_hook(Arc::new(move |_| {
+        c.install_disconnect_hook(Arc::new(move |_| {
             captured.fetch_add(1, Ordering::AcqRel);
         }));
         // No inc_session — close is a no-op.
@@ -477,11 +477,11 @@ mod tests {
         let first = Arc::new(AtomicUsize::new(0));
         let second = Arc::new(AtomicUsize::new(0));
         let f = Arc::clone(&first);
-        c.install_auto_disconnect_hook(Arc::new(move |_| {
+        c.install_disconnect_hook(Arc::new(move |_| {
             f.fetch_add(1, Ordering::AcqRel);
         }));
         let g = Arc::clone(&second);
-        c.install_auto_disconnect_hook(Arc::new(move |_| {
+        c.install_disconnect_hook(Arc::new(move |_| {
             g.fetch_add(1, Ordering::AcqRel);
         }));
         let s = sess("s-1");

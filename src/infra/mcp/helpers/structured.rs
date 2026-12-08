@@ -79,7 +79,7 @@ fn structured_enabled() -> bool {
 /// parsing the Markdown. When the env gate is OFF, the structured
 /// payload is suppressed and the result is markdown-only.
 #[must_use]
-pub fn ok_text_and_structured(text: String, structured: Value) -> CallToolResult {
+pub fn ok_text_structured(text: String, structured: Value) -> CallToolResult {
     let mut result = CallToolResult::success(vec![ContentBlock::text(text)]);
     if structured_enabled() {
         result.structured_content = Some(structured);
@@ -102,7 +102,7 @@ pub fn ok_text_and_structured(text: String, structured: Value) -> CallToolResult
 /// The `is_error` flag is set unconditionally — only the structured
 /// payload is gated by the env var.
 #[must_use]
-pub fn error_text_and_structured(text: String, structured: Value) -> CallToolResult {
+pub fn error_text_structured(text: String, structured: Value) -> CallToolResult {
     let mut result = CallToolResult::error(vec![ContentBlock::text(text)]);
     if structured_enabled() {
         result.structured_content = Some(structured);
@@ -112,14 +112,14 @@ pub fn error_text_and_structured(text: String, structured: Value) -> CallToolRes
 
 #[cfg(test)]
 mod tests {
-    use super::{error_text_and_structured, ok_text_and_structured, parse_structured_env};
+    use super::{error_text_structured, ok_text_structured, parse_structured_env};
     use serde_json::json;
 
     #[test]
     fn ok_payload_carries_text_and_structured() {
         let text = "SSH_DISCONNECT: OK\nSESSION_ID: s-1".to_string();
         let json = json!({ "tool": "ssh_disconnect", "status": "ok", "session_id": "s-1" });
-        let result = ok_text_and_structured(text.clone(), json.clone());
+        let result = ok_text_structured(text.clone(), json.clone());
         assert_eq!(result.is_error, Some(false));
         // reason: the helper consults OnceLock — when env is unset (the
         // default in tests), the gate resolves ON and the structured
@@ -138,7 +138,7 @@ mod tests {
         let text = "SSH_X: ERROR\nREASON: [CODE] reason".to_string();
         let json =
             json!({ "tool": "ssh_x", "status": "error", "code": "CODE", "reason": "reason" });
-        let result = error_text_and_structured(text.clone(), json.clone());
+        let result = error_text_structured(text.clone(), json.clone());
         assert_eq!(result.is_error, Some(true));
         assert_eq!(result.structured_content, Some(json));
     }

@@ -50,7 +50,7 @@ lint suppression.
    handle, the scan loop and `classify`.
 2. The rmcp handle moves to
    `src/adapters/notifier/rmcp_peer_handle.rs`: `PeerKey`,
-   `peer_key_from_context` and `RmcpPeerHandle`. `rmcp_peer.rs` keeps
+   `peer_key` and `RmcpPeerHandle`. `rmcp_peer.rs` keeps
    `PeerTable` and `new_peer_table` and re-aliases the handle for the existing
    `infra::mcp::peer_handle` surface.
 3. Command execution leaves `src/adapters/ssh/internal/client.rs`:
@@ -125,7 +125,7 @@ files.
 
 ### FR-002 Split the rmcp handle from the peer table
 
-`PeerKey`, `peer_key_from_context` and `RmcpPeerHandle` move to
+`PeerKey`, `peer_key` and `RmcpPeerHandle` move to
 `src/adapters/notifier/rmcp_peer_handle.rs`; `rmcp_peer.rs` keeps `PeerTable`
 and `new_peer_table`. `rmcp_peer.rs` carries `pub type RmcpPeerHandle =
 crate::adapters::notifier::rmcp_peer_handle::RmcpPeerHandle;` so
@@ -143,7 +143,7 @@ Synchronous exec, channel open, retry and collection move to
 `src/adapters/ssh/internal/command.rs`; async exec, the collect loop, the PTY
 shell and the timeout helpers move to
 `src/adapters/ssh/internal/command_async.rs`. `client.rs` keeps
-`build_client_config`, `parse_address`, `connect_to_ssh_with_retry`,
+`build_client_config`, `parse_address`, `connect_with_retry`,
 `build_backoff`, `execute_with_retry`, `interpret_retry_result`,
 `connect_to_ssh`, `DEFAULT_KEY_NAMES`, `discover_default_keys` and
 `build_auth_chain`. `internal/mod.rs` declares both modules; `russh_adapter.rs`

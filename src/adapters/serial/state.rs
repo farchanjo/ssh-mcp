@@ -411,7 +411,7 @@ pub fn close_port(id: &SerialId) -> bool {
     state.cancel_token.cancel();
     let uri = state.uri();
     emit_terminal_event(&state);
-    clear_peer_cursors_for(&uri);
+    clear_peer_cursors(&uri);
     true
 }
 
@@ -446,7 +446,7 @@ pub fn available_ports() -> Vec<String> {
 /// never block writers and writers never block readers — pure
 /// `ArcSwap::load`. Only the window behind `cursor` is copied.
 #[must_use]
-pub fn read_history_from_cursor(state: &SerialPortState, cursor: u64) -> (Bytes, u64) {
+pub fn read_history(state: &SerialPortState, cursor: u64) -> (Bytes, u64) {
     read_history_window(state, cursor, 0)
 }
 
@@ -477,7 +477,7 @@ pub fn read_history_window(state: &SerialPortState, cursor: u64, max: usize) -> 
 
 /// Per-`(peer, uri)` byte cursor backing `serial://<id>/output?cursor=auto`
 /// reads. Entries are purged per-URI on port close — see
-/// [`clear_peer_cursors_for`] — since a closed port's `UUIDv7` id is never
+/// [`clear_peer_cursors`] — since a closed port's `UUIDv7` id is never
 /// reissued.
 static SERIAL_PEER_CURSORS: LazyLock<DashMap<(PeerId, String), AtomicU64>> =
     LazyLock::new(DashMap::new);
@@ -494,7 +494,7 @@ pub fn peer_cursor(peer_id: &PeerId, uri: &str) -> u64 {
 
 /// Advance the byte cursor for `(peer_id, uri)` to at least `target`
 /// (atomic max — mirrors
-/// `SubscriberRegistryPort::advance_peer_byte_cursor`). Returns the
+/// `SubscriberRegistryPort::advance_peer_cursor`). Returns the
 /// cursor value after the bump.
 #[must_use]
 pub fn advance_peer_cursor(peer_id: &PeerId, uri: &str, target: u64) -> u64 {
@@ -508,7 +508,7 @@ pub fn advance_peer_cursor(peer_id: &PeerId, uri: &str, target: u64) -> u64 {
 /// Drop every recorded cursor for `uri`. Called on port close so cursor
 /// churn across repeated `serial_open` / `serial_close` cycles never
 /// accumulates stale rows.
-fn clear_peer_cursors_for(uri: &str) {
+fn clear_peer_cursors(uri: &str) {
     SERIAL_PEER_CURSORS.retain(|(_, entry_uri), _| entry_uri != uri);
 }
 
@@ -701,7 +701,7 @@ fn deregister_reader(state: &Arc<SerialPortState>) {
     let uri = state.uri();
     emit_terminal_event(state);
     SERIAL_REGISTRY.ports.remove(&state.id);
-    clear_peer_cursors_for(&uri);
+    clear_peer_cursors(&uri);
 }
 
 /// Emit one final sequence and poke for `serial://<id>/output`, then end
@@ -747,7 +747,7 @@ fn flush_serial_buffer(state: &Arc<SerialPortState>, local: &mut Vec<u8>) {
     // ADR 0012 phase 9 — raw tail feeds inline-push lanes; the
     // production registry forwards `chunk.len()` to `record_bytes`
     // internally for the debouncer cadence.
-    SUBSCRIPTION_REGISTRY.record_bytes_with_tail(
+    SUBSCRIPTION_REGISTRY.record_tail_bytes(
         ResourceKind::Serial,
         state.id.as_str(),
         chunk.as_ref(),
@@ -950,13 +950,13 @@ mod tests {
     }
 
     #[test]
-    fn clear_peer_cursors_for_only_drops_matching_uri() {
+    fn clear_peer_cursors_only_drops_matching_uri() {
         let peer = PeerId::new("peer-cursor-test-clear".to_string());
         let uri_a = "serial://port-clear-a/output";
         let uri_b = "serial://port-clear-b/output";
         let _ = advance_peer_cursor(&peer, uri_a, 42);
         let _ = advance_peer_cursor(&peer, uri_b, 7);
-        clear_peer_cursors_for(uri_a);
+        clear_peer_cursors(uri_a);
         assert_eq!(peer_cursor(&peer, uri_a), 0);
         assert_eq!(peer_cursor(&peer, uri_b), 7);
     }
@@ -968,7 +968,7 @@ mod tests {
 
         use super::super::{
             SERIAL_REGISTRY, SerialConfig, advance_peer_cursor, build_port_state,
-            clear_peer_cursors_for, close_port, deregister_reader, peer_cursor,
+            clear_peer_cursors, close_port, deregister_reader, peer_cursor,
         };
         use crate::adapters::subscription::GLOBAL_FORWARDER_TEST_LOCK;
         use crate::adapters::subscription::legacy::SUBSCRIPTION_REGISTRY;
@@ -1045,7 +1045,7 @@ mod tests {
             );
             // Keep the helper referenced for the unused-import lint and
             // the empty-map assertion explicit.
-            clear_peer_cursors_for(&uri);
+            clear_peer_cursors(&uri);
         }
 
         #[test]

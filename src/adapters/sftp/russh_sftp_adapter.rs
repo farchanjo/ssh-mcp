@@ -225,7 +225,7 @@ pub struct RusshSftpAdapter {
     handle_registry: SshHandleRegistry,
     inflight: InflightTransfers,
     /// Resolved broadcast channel capacity for per-transfer progress
-    /// events. The H10 wiring passes `resolve_transfer_broadcast_cap()`.
+    /// events. The H10 wiring passes `transfer_broadcast_cap()`.
     broadcast_cap: usize,
     /// Per-session transfer cap. The H10 wiring passes
     /// `MAX_TRANSFERS_PER_SESSION`. Validated against the inflight map
@@ -308,7 +308,7 @@ impl RusshSftpAdapter {
     /// helper used to enforce `max_per_session` before spawning a new
     /// task — kept lock-free by iterating the [`DashMap`] without
     /// holding any guard across an `await`.
-    fn count_inflight_for_session(&self, session_id: &SessionId) -> usize {
+    fn count_inflight(&self, session_id: &SessionId) -> usize {
         self.inflight
             .by_id
             .iter()
@@ -401,7 +401,7 @@ impl RusshSftpAdapter {
         session_id: &SessionId,
         transfer_id: &TransferId,
     ) -> Result<Arc<client::Handle<SshClientHandler>>, DomainError> {
-        let count = self.count_inflight_for_session(session_id);
+        let count = self.count_inflight(session_id);
         if count >= self.max_per_session {
             return Err(DomainError::MaxTransfersExceeded {
                 limit: self.max_per_session,
@@ -896,7 +896,7 @@ fn fresh_entity(
     clippy::too_many_arguments,
     reason = "thin wrapper over fresh_entity that adds the ResumePlan plumbing"
 )]
-fn fresh_entity_with_plan(
+fn entity_with_plan(
     transfer_id: TransferId,
     session_id: SessionId,
     direction: TransferDirection,
@@ -960,7 +960,7 @@ impl RusshSftpAdapter {
             total_bytes,
             resume_plan,
         );
-        let entity = fresh_entity_with_plan(
+        let entity = entity_with_plan(
             transfer_id,
             session_id,
             TransferDirection::Upload,
@@ -997,7 +997,7 @@ impl RusshSftpAdapter {
             total_bytes,
             resume_plan,
         );
-        let entity = fresh_entity_with_plan(
+        let entity = entity_with_plan(
             transfer_id,
             session_id,
             TransferDirection::Download,

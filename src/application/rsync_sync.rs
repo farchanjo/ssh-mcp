@@ -189,7 +189,7 @@ where
     pub ssh: Arc<Ssh>,
     /// Id generator (mints rsync session ids on test fixtures).
     pub ids: Arc<Idg>,
-    /// Config port (`max_rsync_per_session`, etc.).
+    /// Config port (`rsync_limit`, etc.).
     pub config: Arc<Cfg>,
 }
 
@@ -472,9 +472,9 @@ where
         rsync_id: &RsyncId,
     ) -> Result<Arc<RsyncSession>, DomainError> {
         let session = Arc::new(RsyncSession::new(rsync_id.clone(), session_id.clone()));
-        let cap = self.config.max_rsync_per_session();
+        let cap = self.config.rsync_limit();
         self.rsync_repo
-            .insert_if_under_cap(Arc::clone(&session), cap)
+            .insert_under_cap(Arc::clone(&session), cap)
             .await?;
         Ok(session)
     }
@@ -606,8 +606,8 @@ where
     /// Only active rows count. Completed / failed / cancelled rows stay
     /// queryable through `ssh_rsync_stats`, but no longer hold a slot.
     async fn guard_session_cap(&self, session_id: &SessionId) -> Result<(), DomainError> {
-        let cap = self.config.max_rsync_per_session();
-        let count = self.rsync_repo.count_active_by_session(session_id).await?;
+        let cap = self.config.rsync_limit();
+        let count = self.rsync_repo.count_active(session_id).await?;
         if count >= cap {
             Err(DomainError::MaxTransfersExceeded { limit: cap })
         } else {
@@ -1192,8 +1192,8 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn cap_enforces_max_rsync_per_session() {
-        // EnvConfig default for max_rsync_per_session is 4. Seed four
+    async fn cap_enforces_rsync_limit() {
+        // EnvConfig default for rsync_limit is 4. Seed four
         // active sessions directly — driving them through `execute` would
         // let the spawned progress pump race every session to a terminal
         // state — then expect MaxTransfersExceeded on the fifth.
@@ -1203,9 +1203,7 @@ mod tests {
                 RsyncId::new(format!("rs-active-{i}")),
                 session_id.clone(),
             ));
-            repo.insert_if_under_cap(seeded, 4)
-                .await
-                .expect("under cap");
+            repo.insert_under_cap(seeded, 4).await.expect("under cap");
         }
         sftp.queue_start_ok(RsyncId::new("rs-overflow".to_string()), false);
         let err = uc
@@ -1231,7 +1229,7 @@ mod tests {
                 session_id.clone(),
             ));
             seeded.terminate(TerminalStatus::Failed);
-            repo.insert_if_under_cap(seeded, 4)
+            repo.insert_under_cap(seeded, 4)
                 .await
                 .expect("terminal insert");
         }
@@ -1239,12 +1237,7 @@ mod tests {
         uc.execute(req(&session_id, RsyncTransportSelection::Sftp))
             .await
             .expect("terminal sessions must not block a new rsync");
-        assert!(
-            repo.count_active_by_session(&session_id)
-                .await
-                .expect("count active")
-                <= 1
-        );
+        assert!(repo.count_active(&session_id).await.expect("count active") <= 1);
         assert_eq!(
             repo.count_by_session(&session_id).await.expect("count all"),
             5,

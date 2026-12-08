@@ -429,7 +429,7 @@ fn try_serial_read(uri: &str, peer_id: &PeerId, max_read_bytes: usize) -> Option
     let meta = serde_json::json!({
         "cursor":      cursor,
         // `buffer_size` is the ring buffer's total length (see
-        // `read_history_from_cursor`), not the slice served for THIS
+        // `read_history`), not the slice served for THIS
         // read — matches the `buffer_size` contract used by
         // `build_stream_meta` for shell/command (cumulative length at
         // snapshot time, independent of the requested cursor window).
@@ -506,7 +506,7 @@ fn resolve_serial_start(cursor: CursorMode, peer_id: &PeerId, canonical: &str) -
 /// [`DomainError::ResourceGone`] onto `resource_not_found` so
 /// the MCP host can branch on the not-found shape.
 #[must_use]
-pub fn map_rsync_read_error(err: &DomainError) -> McpError {
+pub fn rsync_read_error(err: &DomainError) -> McpError {
     map_resource_error(err)
 }
 
@@ -540,7 +540,7 @@ where
     Idg: IdGeneratorPort + Send + Sync + 'static,
     Cfg: ConfigPort + Send + Sync + 'static,
 {
-    let id = parse_rsync_progress_uri(uri)?;
+    let id = parse_rsync_progress(uri)?;
     Some(render_rsync_progress(use_case, id).await)
 }
 
@@ -614,7 +614,7 @@ const fn rsync_status_label(snapshot: &RsyncStatsSnapshot) -> &'static str {
 /// Parse an `rsync://<id>/progress` URI and extract the id segment.
 /// Returns `None` for non-rsync URIs so the caller can fall through
 /// to the regular dispatcher.
-fn parse_rsync_progress_uri(uri: &str) -> Option<String> {
+fn parse_rsync_progress(uri: &str) -> Option<String> {
     let (scheme, rest) = uri.split_once("://")?;
     if scheme != "rsync" {
         return None;

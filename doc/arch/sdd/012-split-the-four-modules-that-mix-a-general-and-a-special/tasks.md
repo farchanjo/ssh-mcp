@@ -41,7 +41,7 @@ next task starts.
     `src/adapters/notifier/mod.rs`, `src/adapters/notifier/rmcp_peer.rs`.
   - **Requirements:** FR-002, I-1, I-2.
   - **Agent:** implement-lead.
-  - **Do:** move `PeerKey`, `peer_key_from_context` and `RmcpPeerHandle` to
+  - **Do:** move `PeerKey`, `peer_key` and `RmcpPeerHandle` to
     the new module; keep `PeerTable` and `new_peer_table`; add the two type
     aliases so `infra::mcp::peer_handle` keeps compiling; update doc links
     and imports. No `pub use`.

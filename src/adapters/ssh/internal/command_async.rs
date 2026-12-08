@@ -17,7 +17,7 @@ use tokio::time;
 use tokio_util::sync::CancellationToken;
 use tracing::{info, warn};
 
-use crate::adapters::config::internal::resolve_command_max_buffer_size;
+use crate::adapters::config::internal::command_buffer_cap;
 use crate::adapters::ssh::internal::async_command::{OutputBuffer, OutputChunk, RunningCommand};
 use crate::adapters::ssh::internal::session::SshClientHandler;
 use crate::adapters::ssh::internal::types::AsyncCommandStatus;
@@ -34,7 +34,7 @@ use crate::domain::error::DomainError;
 ///   snapshot for new readers and recovery from broadcast lag.
 /// - `command.output_tx` broadcasts each delta as `OutputChunk`, terminating
 ///   with `OutputChunk::Closed(exit_code)`.
-pub async fn execute_ssh_command_async(
+pub async fn exec_command_async(
     handle: Arc<client::Handle<SshClientHandler>>,
     command_text: String,
     timeout: Duration,
@@ -48,7 +48,7 @@ pub async fn execute_ssh_command_async(
         return;
     }
 
-    run_with_cancellation_and_timeout(&mut channel, &command_text, timeout, &command).await;
+    run_cancel_timeout(&mut channel, &command_text, timeout, &command).await;
 }
 
 /// Open a session channel for async command execution.
@@ -105,7 +105,7 @@ async fn handle_open_error(
 ) -> bool {
     let msg = err.to_string();
     warn!("channel_open_session attempt {attempt} failed: {msg}");
-    if is_transient_open_error(err) && attempt < max_attempts {
+    if is_transient_open(err) && attempt < max_attempts {
         if wait_with_cancel(&command.cancel_token, attempt).await {
             finish_open_channel(command, AsyncCommandStatus::Cancelled);
             return true;
@@ -124,7 +124,7 @@ async fn handle_open_error(
 /// surfaces `MaxSessions` exhaustion as `ConnectFailed` /
 /// `Administratively prohibited`, and `RESOURCE_SHORTAGE` is the RFC label
 /// for a peer out of slots; all three are transient.
-pub(super) const fn is_transient_open_error(err: &russh::Error) -> bool {
+pub(super) const fn is_transient_open(err: &russh::Error) -> bool {
     matches!(
         err,
         russh::Error::ChannelOpenFailure(
@@ -180,7 +180,7 @@ enum CollectStop {
 /// that its staging buffers are always flushed before the collector returns —
 /// dropping the collector future mid-`select!` (the previous design) silently
 /// discarded up to `FLUSH_THRESHOLD - 1` already-received bytes.
-async fn run_with_cancellation_and_timeout(
+async fn run_cancel_timeout(
     channel: &mut Channel<client::Msg>,
     command_text: &str,
     timeout: Duration,
@@ -325,11 +325,11 @@ pub async fn open_pty_shell(
 
 /// Execute a command asynchronously with PTY allocation.
 ///
-/// Like `execute_ssh_command_async` but allocates a PTY before executing.
+/// Like `exec_command_async` but allocates a PTY before executing.
 /// All output goes to the stdout buffer (no stderr separation in PTY mode).
 ///
 /// Use this for commands that require a terminal (sudo, top, etc.).
-pub async fn execute_ssh_command_async_pty(
+pub async fn exec_pty_async(
     handle: Arc<client::Handle<SshClientHandler>>,
     command_text: String,
     timeout: Duration,
@@ -339,7 +339,7 @@ pub async fn execute_ssh_command_async_pty(
         return;
     };
 
-    if request_pty_on_channel(&channel, &command).await == Err(()) {
+    if request_pty(&channel, &command).await == Err(()) {
         return;
     }
 
@@ -347,13 +347,13 @@ pub async fn execute_ssh_command_async_pty(
         return;
     }
 
-    run_with_cancellation_and_timeout(&mut channel, &command_text, timeout, &command).await;
+    run_cancel_timeout(&mut channel, &command_text, timeout, &command).await;
 }
 
 /// Request a PTY on an already-opened channel.
 ///
 /// Returns `Err(())` and sets the error/status if the PTY request fails.
-async fn request_pty_on_channel(
+async fn request_pty(
     channel: &Channel<client::Msg>,
     command: &Arc<RunningCommand>,
 ) -> Result<(), ()> {
@@ -383,7 +383,7 @@ async fn collect_async_output(
     command: &Arc<RunningCommand>,
     timeout: Duration,
 ) -> CollectStop {
-    let max = usize::try_from(resolve_command_max_buffer_size()).unwrap_or(usize::MAX);
+    let max = usize::try_from(command_buffer_cap()).unwrap_or(usize::MAX);
     let mut buf = CollectBuffers {
         exit_code: None,
         owned: OutputBuffer::with_capacity(4096, 1024),
@@ -510,7 +510,7 @@ fn publish_stdout(
     // ADR 0012 phase 9 — pass the raw tail so opt-in inline lanes
     // receive `notifications/ssh/output` synchronously from the
     // producer site, bypassing the debouncer.
-    SUBSCRIPTION_REGISTRY.record_bytes_with_tail(
+    SUBSCRIPTION_REGISTRY.record_tail_bytes(
         ResourceKind::Command,
         &command.info.command_id,
         tail.as_ref(),
@@ -541,7 +541,7 @@ fn publish_stderr(
     // ADR 0006 Amendment 1 — mirror of the stdout path; chatty
     // stderr should flush the push channel just as fast.
     // ADR 0012 phase 9 — raw tail feeds inline-push lanes.
-    SUBSCRIPTION_REGISTRY.record_bytes_with_tail(
+    SUBSCRIPTION_REGISTRY.record_tail_bytes(
         ResourceKind::Command,
         &command.info.command_id,
         tail.as_ref(),
@@ -744,7 +744,7 @@ mod tests {
             let id = "cmd-terminal-complete";
             let uri = format!("command://{id}/output");
             let sub = fixture.open(&uri, id).await;
-            SUBSCRIPTION_REGISTRY.record_bytes_with_tail(ResourceKind::Command, id, b"pending");
+            SUBSCRIPTION_REGISTRY.record_tail_bytes(ResourceKind::Command, id, b"pending");
             broadcast_close(&running_command(id), Some(0));
             fixture.wait_gone(&sub, id, &uri).await;
             assert_eq!(
@@ -765,7 +765,7 @@ mod tests {
             let id = "cmd-terminal-cancel";
             let uri = format!("command://{id}/output");
             let sub = fixture.open(&uri, id).await;
-            SUBSCRIPTION_REGISTRY.record_bytes_with_tail(ResourceKind::Command, id, b"pending");
+            SUBSCRIPTION_REGISTRY.record_tail_bytes(ResourceKind::Command, id, b"pending");
             broadcast_close(&running_command(id), None);
             fixture.wait_gone(&sub, id, &uri).await;
             assert_eq!(fixture.notifier.events.lock().unwrap().len(), 1);

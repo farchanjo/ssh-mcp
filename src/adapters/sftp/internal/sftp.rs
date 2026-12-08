@@ -35,7 +35,7 @@ use tracing::{error, info};
 
 use crate::adapters::sftp::internal::transfer::{CHUNK_SIZE, TransferStatus};
 use crate::adapters::sftp::internal::types::ProgressEvent;
-use crate::adapters::ssh::internal::command::open_session_with_retry;
+use crate::adapters::ssh::internal::command::open_session_retry;
 use crate::adapters::ssh::internal::session::SshClientHandler;
 use crate::adapters::subscription::legacy::{ResourceKind, SUBSCRIPTION_REGISTRY};
 
@@ -366,18 +366,14 @@ async fn verify_resume_prefix(
         VerifyDirection::Download => download_verify_command(remote_path, offset),
     };
     let (stdout, stderr, exit_code) = exec_sync(handle, &command).await?;
-    let remote_digest = remote_digest_or_err(exit_code, &stdout, &stderr)?;
+    let remote_digest = remote_digest(exit_code, &stdout, &stderr)?;
     compare_resume_digests(offset, &local_digest, &remote_digest)
 }
 
 /// Translate an `exec` outcome into the remote sha256 digest, or a
 /// `[RESUME_MISMATCH]`-tagged error covering both the non-zero exit and
 /// the parse-failure cases.
-fn remote_digest_or_err(
-    exit_code: Option<u32>,
-    stdout: &str,
-    stderr: &str,
-) -> Result<[u8; 32], String> {
+fn remote_digest(exit_code: Option<u32>, stdout: &str, stderr: &str) -> Result<[u8; 32], String> {
     if exit_code != Some(0) {
         return Err(format!(
             "[RESUME_MISMATCH] remote verify command failed (exit={exit_code:?}); \
@@ -460,12 +456,12 @@ pub async fn preflight_resume_upload(
     resume: bool,
     verify: bool,
 ) -> Result<ResumePlan, String> {
-    let local_size = stat_local_for_resume(local_path).await?;
+    let local_size = stat_local_resume(local_path).await?;
     if !resume {
         return Ok(ResumePlan::Truncate);
     }
     let sftp = open_sftp_session(handle).await?;
-    let remote_size = stat_remote_for_resume(&sftp, remote_path).await?;
+    let remote_size = stat_remote_resume(&sftp, remote_path).await?;
     drop(sftp);
     let plan = decide_upload_plan(local_size, remote_size)?;
     maybe_verify_prefix(
@@ -499,12 +495,12 @@ pub async fn preflight_resume_download(
     verify: bool,
 ) -> Result<ResumePlan, String> {
     let sftp = open_sftp_session(handle).await?;
-    let remote_size = open_remote_size_required(&sftp, remote_path).await?;
+    let remote_size = require_remote_size(&sftp, remote_path).await?;
     drop(sftp);
     if !resume {
         return Ok(ResumePlan::Truncate);
     }
-    let local_size = stat_local_for_resume_optional(local_path).await?;
+    let local_size = stat_local_optional(local_path).await?;
     let plan = decide_download_plan(local_size, remote_size)?;
     maybe_verify_prefix(
         handle,
@@ -550,7 +546,7 @@ async fn maybe_verify_prefix(
 /// Stat a local path and return its byte length. Surfaces metadata
 /// failures with the existing `[FILE_NOT_FOUND]` / `[PERMISSION_DENIED]`
 /// classification.
-async fn stat_local_for_resume(local_path: &Path) -> Result<u64, String> {
+async fn stat_local_resume(local_path: &Path) -> Result<u64, String> {
     tokio_metadata(local_path)
         .await
         .map(|m| m.len())
@@ -565,7 +561,7 @@ async fn stat_local_for_resume(local_path: &Path) -> Result<u64, String> {
 /// Stat a local path and return its byte length, or `0` when the file is
 /// absent. Used by the download preflight where a missing local file is
 /// the legitimate "fresh download" base case.
-async fn stat_local_for_resume_optional(local_path: &Path) -> Result<u64, String> {
+async fn stat_local_optional(local_path: &Path) -> Result<u64, String> {
     match tokio_metadata(local_path).await {
         Ok(meta) => Ok(meta.len()),
         Err(err) if err.kind() == ErrorKind::NotFound => Ok(0),
@@ -578,7 +574,7 @@ async fn stat_local_for_resume_optional(local_path: &Path) -> Result<u64, String
 
 /// Stat a remote path through an SFTP session and return its byte
 /// length. Returns `0` when the file does not exist (resume base case).
-async fn stat_remote_for_resume(sftp: &SftpSession, remote_path: &str) -> Result<u64, String> {
+async fn stat_remote_resume(sftp: &SftpSession, remote_path: &str) -> Result<u64, String> {
     match sftp.metadata(remote_path).await {
         Ok(meta) => Ok(meta.size.unwrap_or(0)),
         Err(err) => {
@@ -599,7 +595,7 @@ async fn stat_remote_for_resume(sftp: &SftpSession, remote_path: &str) -> Result
 /// Stat a remote path through an SFTP session and **require** the file
 /// to exist. Used by the download preflight where a missing remote file
 /// is fatal (no source to copy from).
-async fn open_remote_size_required(sftp: &SftpSession, remote_path: &str) -> Result<u64, String> {
+async fn require_remote_size(sftp: &SftpSession, remote_path: &str) -> Result<u64, String> {
     sftp.metadata(remote_path)
         .await
         .map(|meta| meta.size.unwrap_or(0))
@@ -672,14 +668,14 @@ pub(super) fn decide_download_plan(
 /// creates an `SftpSession` from the channel stream.
 ///
 /// The channel open goes through
-/// [`open_session_with_retry`], so a transient `MaxSessions` /
+/// [`open_session_retry`], so a transient `MaxSessions` /
 /// `RESOURCE_SHORTAGE` refusal — normal when transfers, shells, commands
 /// and rsync compete for OpenSSH's per-connection channel budget — backs
 /// off instead of surfacing as a permanent SFTP failure.
 pub async fn open_sftp_session(
     handle: &Arc<client::Handle<SshClientHandler>>,
 ) -> Result<SftpSession, String> {
-    let channel = open_session_with_retry(handle)
+    let channel = open_session_retry(handle)
         .await
         .map_err(|e| classify_transfer_error("open SFTP channel", &e))?;
 
@@ -874,8 +870,8 @@ async fn sftp_upload_inner(
     resume_plan: ResumePlan,
 ) -> Result<bool, String> {
     let sftp = open_sftp_session(handle).await?;
-    let mut local_file = open_local_file(local_path).await?;
-    let mut remote_file = open_remote_file_for_write(&sftp, remote_path, resume_plan).await?;
+    let mut local_file = open_local_read(local_path).await?;
+    let mut remote_file = open_remote_write(&sftp, remote_path, resume_plan).await?;
 
     if let ResumePlan::Resume { offset, .. } = resume_plan {
         seek_local_file(&mut local_file, offset, local_path).await?;
@@ -904,7 +900,7 @@ async fn sftp_upload_inner(
 }
 
 /// Opens a local file for reading.
-async fn open_local_file(local_path: &Path) -> Result<File, String> {
+async fn open_local_read(local_path: &Path) -> Result<File, String> {
     File::open(local_path).await.map_err(|e| {
         classify_transfer_error(
             &format!("open local file '{}'", local_path.display()),
@@ -932,7 +928,7 @@ async fn create_remote_file(sftp: &SftpSession, remote_path: &str) -> Result<Sft
 ///   to the resume offset before writing the next chunk.
 /// - [`ResumePlan::Skip`] never reaches this helper — the caller
 ///   short-circuits at the streaming wrapper.
-async fn open_remote_file_for_write(
+async fn open_remote_write(
     sftp: &SftpSession,
     remote_path: &str,
     resume_plan: ResumePlan,
@@ -949,7 +945,7 @@ async fn open_remote_file_for_write(
             })
         }
         ResumePlan::Skip { .. } => Err(format!(
-            "[INTERNAL_ERROR] open_remote_file_for_write reached on Skip plan: {remote_path}"
+            "[INTERNAL_ERROR] open_remote_write reached on Skip plan: {remote_path}"
         )),
     }
 }
@@ -1061,7 +1057,7 @@ async fn upload_chunks(
             return short_read_outcome(moved, expected, "upload", local_path.display());
         }
 
-        write_to_sftp_file(remote_file, &buf[..n], remote_path).await?;
+        write_sftp_file(remote_file, &buf[..n], remote_path).await?;
         bytes_transferred.fetch_add(u64::try_from(n).unwrap_or(u64::MAX), Ordering::SeqCst);
         // ADR 0006 Amendment 1 — feed the byte-threshold counter
         // with the per-chunk delta so a fast transfer can flush the
@@ -1100,7 +1096,7 @@ fn emit_tick(
 }
 
 /// Write a buffer to an SFTP file.
-async fn write_to_sftp_file(
+async fn write_sftp_file(
     file: &mut SftpFile,
     data: &[u8],
     remote_path: &str,
@@ -1169,8 +1165,8 @@ async fn sftp_download_inner(
     resume_plan: ResumePlan,
 ) -> Result<bool, String> {
     let sftp = open_sftp_session(handle).await?;
-    let mut remote_file = open_remote_file(&sftp, remote_path).await?;
-    let mut local_file = open_local_file_for_write(local_path, resume_plan).await?;
+    let mut remote_file = open_remote_read(&sftp, remote_path).await?;
+    let mut local_file = open_local_write(local_path, resume_plan).await?;
 
     if let ResumePlan::Resume { offset, .. } = resume_plan {
         seek_remote_file(&mut remote_file, offset, remote_path).await?;
@@ -1199,7 +1195,7 @@ async fn sftp_download_inner(
 }
 
 /// Opens a remote file via SFTP for reading.
-async fn open_remote_file(sftp: &SftpSession, remote_path: &str) -> Result<SftpFile, String> {
+async fn open_remote_read(sftp: &SftpSession, remote_path: &str) -> Result<SftpFile, String> {
     sftp.open(remote_path).await.map_err(|e| {
         classify_transfer_error(&format!("open remote file '{remote_path}'"), &e.to_string())
     })
@@ -1223,10 +1219,7 @@ async fn create_local_file(local_path: &Path) -> Result<File, String> {
 ///   truncate(false)` so the existing prefix is preserved. The streaming
 ///   caller seeks to the resume offset before writing the next chunk.
 /// - [`ResumePlan::Skip`] never reaches this helper.
-async fn open_local_file_for_write(
-    local_path: &Path,
-    resume_plan: ResumePlan,
-) -> Result<File, String> {
+async fn open_local_write(local_path: &Path, resume_plan: ResumePlan) -> Result<File, String> {
     match resume_plan {
         ResumePlan::Truncate => create_local_file(local_path).await,
         ResumePlan::Resume { .. } => OpenOptions::new()
@@ -1242,7 +1235,7 @@ async fn open_local_file_for_write(
                 )
             }),
         ResumePlan::Skip { .. } => Err(format!(
-            "[INTERNAL_ERROR] open_local_file_for_write reached on Skip plan: {}",
+            "[INTERNAL_ERROR] open_local_write reached on Skip plan: {}",
             local_path.display()
         )),
     }
@@ -2033,7 +2026,7 @@ mod tests {
             let id = "xfer-terminal";
             let uri = format!("transfer://{id}/progress");
             let sub = fixture.open(&uri, id).await;
-            SUBSCRIPTION_REGISTRY.record_bytes_with_tail(ResourceKind::Transfer, id, b"pending");
+            SUBSCRIPTION_REGISTRY.record_tail_bytes(ResourceKind::Transfer, id, b"pending");
             let shared = shared(id);
             finalize("upload", Path::new("/tmp/x"), "/r/x", &shared);
             fixture.wait_gone(&sub, id, &uri).await;

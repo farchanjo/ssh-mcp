@@ -209,7 +209,7 @@ configuration offers no certificate algorithm to invite one.
 ### Today's behaviour, read from `src/adapters/ssh/internal/client.rs:664-694`
 
 `handle_open_error` renders the typed error with `err.to_string()`, logs it, and
-calls `is_transient_open_error` over the rendering (`:670-672`). The matcher
+calls `is_transient_open` over the rendering (`:670-672`). The matcher
 lowercases the text and accepts it when it contains one of three substrings
 (`:690-693`):
 
@@ -350,7 +350,7 @@ The classifier proven in `/tmp/ssh-mcp-russh-probe2`:
 /// surfaces `MaxSessions` exhaustion as `ConnectFailed` /
 /// `Administratively prohibited`, and `RESOURCE_SHORTAGE` is the RFC label
 /// for a peer out of slots; all three are transient.
-const fn is_transient_open_error(err: &russh::Error) -> bool {
+const fn is_transient_open(err: &russh::Error) -> bool {
     matches!(
         err,
         russh::Error::ChannelOpenFailure(
@@ -378,7 +378,7 @@ cd /tmp/ssh-mcp-russh-probe2 && cargo clippy --all-features --offline -- -D warn
     = note: `#[deny(clippy::missing_const_for_fn)]` implied by `#[deny(clippy::nursery)]`
 help: make the function `const`
     |
-694 | const fn is_transient_open_error(err: &russh::Error) -> bool {
+694 | const fn is_transient_open(err: &russh::Error) -> bool {
     | +++++
 
 error: could not compile `ssh-mcp` (lib) due to 1 previous error
@@ -397,10 +397,10 @@ CLIPPY_EXIT=0
 ```
 
 No suppression was added. Both production call sites pass the typed value they
-already hold: `open_session_with_retry` at `:526` drops its now-unused
-`let msg = e.to_string();` and calls `is_transient_open_error(&e)`;
+already hold: `open_session_retry` at `:526` drops its now-unused
+`let msg = e.to_string();` and calls `is_transient_open(&e)`;
 `handle_open_error` at `:672` keeps `msg` for its `warn!` line and calls
-`is_transient_open_error(err)`.
+`is_transient_open(err)`.
 
 ### The test that pins it
 
@@ -423,7 +423,7 @@ build real values, and `backoff_starts_at_100ms_and_caps_at_one_second`
             ] {
                 let err = Error::ChannelOpenFailure(reason);
                 assert!(
-                    is_transient_open_error(&err),
+                    is_transient_open(&err),
                     "an exhaustion refusal must be transient: {err}"
                 );
             }
@@ -438,7 +438,7 @@ build real values, and `backoff_starts_at_100ms_and_caps_at_one_second`
                 reason: "resource_shortage".to_string(),
             });
             assert!(
-                !is_transient_open_error(&peer_reason),
+                !is_transient_open(&peer_reason),
                 "a reason string supplied by the peer must not decide a retry"
             );
             for err in [
@@ -447,7 +447,7 @@ build real values, and `backoff_starts_at_100ms_and_caps_at_one_second`
                 Error::HUP,
             ] {
                 assert!(
-                    !is_transient_open_error(&err),
+                    !is_transient_open(&err),
                     "must not be transient: {err}"
                 );
             }

@@ -43,7 +43,7 @@ to accept that or to inline a contract.
 | `module.special-general-mix` | 0 | 0 | 0 | 0 |
 | `module.pass-through` | 13 | 13 | 0 | 9 |
 | `module.shallow` | 55 | 55 | 0 | 55 |
-| `name.hard-to-describe` | 1,268 | 367 | 901 | 186 |
+| `name.hard-to-describe` | 920 | 11 | 912 | 186 |
 | `calisthenics-code.one-type-per-file` | 110 | 110 | 0 | 110 |
 | `calisthenics-code.getter-setter` | 36 | 23 | 13 | 16 |
 | `calisthenics-code.nesting-depth` | 26 | 23 | 3 | 9 |
@@ -139,7 +139,9 @@ amendment of 2026-12-08.
 | ID | Rule | Scope | Wire | Port | Risk | Proof |
 | --- | --- | --- | --- | --- | --- | --- |
 | F-04 | `module.shallow` | 60 -> 55; 6 folds, 16 residuals, 39 group residuals | no | no | medium | closed; `special-general-mix` stays 0, `one-type-per-file` 110 -> 109 (two retired, one new at `notifier/rmcp_peer.rs:186`) for F-06 |
-| F-05 | `name.hard-to-describe` | 1,268 findings; split production then tests | no | no | medium | rename with references; count -> 0 |
+| F-05 | `name.hard-to-describe` | production 351 -> 11 (11 residuals); 912 test names in 018 | no | no | medium | closed for production; total 1,279 -> 920 |
+
+ADR number 0020 was retired unused with 015; F-05 uses 0021.
 
 ### Phase C — remaining D-05 rules
 

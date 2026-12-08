@@ -33,7 +33,7 @@ use russh::client;
 use tokio::sync::{Notify, broadcast};
 use tokio_util::sync::CancellationToken;
 
-use crate::adapters::config::internal::resolve_shell_broadcast_cap;
+use crate::adapters::config::internal::shell_broadcast_cap;
 use crate::adapters::ssh::internal::chunked::ChunkedBytes;
 
 /// Write handle for sending input to a shell channel.
@@ -159,11 +159,11 @@ impl RunningShell {
     /// Build a `RunningShell` with fresh lock-free primitives.
     ///
     /// The broadcast channel capacity is resolved via
-    /// [`crate::adapters::config::internal::resolve_shell_broadcast_cap`]
+    /// [`crate::adapters::config::internal::shell_broadcast_cap`]
     /// (default 1024, floor 16, hard cap 65536).
     #[must_use]
     pub fn new(cancel_token: CancellationToken, max_buffer_size: u64) -> Self {
-        let cap = resolve_shell_broadcast_cap();
+        let cap = shell_broadcast_cap();
         let (output_tx, _output_rx) = broadcast::channel(cap);
         Self {
             cancel_token,
@@ -203,7 +203,7 @@ mod tests {
         use super::*;
 
         #[test]
-        fn test_max_shells_per_session() {
+        fn test_shell_limit() {
             assert_eq!(MAX_SHELLS_PER_SESSION, 10);
         }
 

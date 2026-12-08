@@ -187,7 +187,7 @@ where
     }
 
     /// Close every `sub_open` lane bound to a resource id.
-    async fn close_lanes_for_resource(&self, resource_id: &str) {
+    async fn close_resource_lanes(&self, resource_id: &str) {
         let Some(lane_admin) = self.lane_admin.as_ref() else {
             return;
         };
@@ -272,7 +272,7 @@ where
             if let Some(lifecycle) = self.lifecycle.as_ref() {
                 let _ = lifecycle.force_close(ResourceKind::Command, entity.id.as_str());
             }
-            self.close_lanes_for_resource(entity.id.as_str()).await;
+            self.close_resource_lanes(entity.id.as_str()).await;
             let _ = self.commands.remove(&entity.id).await;
         }
         count
@@ -294,7 +294,7 @@ where
             if let Some(lifecycle) = self.lifecycle.as_ref() {
                 let _ = lifecycle.force_close(ResourceKind::Shell, entity.id.as_str());
             }
-            self.close_lanes_for_resource(entity.id.as_str()).await;
+            self.close_resource_lanes(entity.id.as_str()).await;
             if matches!(self.shells.remove(&entity.id).await, Ok(Some(_))) {
                 count = count.saturating_add(1);
             }
@@ -322,7 +322,7 @@ where
             if let Some(lifecycle) = self.lifecycle.as_ref() {
                 let _ = lifecycle.force_close(ResourceKind::Transfer, entity.id.as_str());
             }
-            self.close_lanes_for_resource(entity.id.as_str()).await;
+            self.close_resource_lanes(entity.id.as_str()).await;
             let _ = self.transfers.remove(&entity.id).await;
         }
         count
@@ -337,7 +337,7 @@ where
         let _ = self.sessions.unregister_agent(agent_id, session_id).await;
         // The session's health lane is a resource of the session and must
         // not survive it.
-        self.close_lanes_for_resource(session_id.as_str()).await;
+        self.close_resource_lanes(session_id.as_str()).await;
         if let Some(sink) = self.resource_end.as_ref() {
             sink.terminal(ResourceKind::Session, session_id.as_str());
         }

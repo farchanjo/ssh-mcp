@@ -582,7 +582,7 @@ impl<I: IdGeneratorPort> SubscriberLaneAdapter<I> {
     /// Aggregates per-lane failures into a single `LaneBufferFull`
     /// error when at least one lane refused to deliver.
     pub fn produce(&self, uri: &str, msg: &LaneMsg) -> Result<(), DomainError> {
-        let lanes = self.snapshot_lanes_for_uri(uri);
+        let lanes = self.snapshot_uri_lanes(uri);
         let payload_size = msg.payload_size();
         let mut last_err: Option<DomainError> = None;
         for lane in lanes {
@@ -599,8 +599,8 @@ impl<I: IdGeneratorPort> SubscriberLaneAdapter<I> {
     /// out to lane peers and increment lane stats on stdio/HTTP
     /// transports (the `ssh-mcp-tail` NDJSON daemon keeps using the
     /// channel-mux outbound sink instead).
-    pub fn lanes_for_uri_public(&self, uri: &str) -> Vec<Arc<LaneState>> {
-        self.snapshot_lanes_for_uri(uri)
+    pub fn lanes_for_uri(&self, uri: &str) -> Vec<Arc<LaneState>> {
+        self.snapshot_uri_lanes(uri)
     }
 
     /// Whether at least one live lane opted into inline push.
@@ -619,7 +619,7 @@ impl<I: IdGeneratorPort> SubscriberLaneAdapter<I> {
             .map(|entry| Arc::clone(entry.value()))
     }
 
-    fn snapshot_lanes_for_uri(&self, uri: &str) -> Vec<Arc<LaneState>> {
+    fn snapshot_uri_lanes(&self, uri: &str) -> Vec<Arc<LaneState>> {
         self.by_uri.get(uri).map_or_else(Vec::new, |entry| {
             entry
                 .value()
@@ -742,7 +742,7 @@ impl<I: IdGeneratorPort> SubscriberLaneAdapter<I> {
                 // peer cursor goes only when the peer has no other lane.
                 let peer_id = lane.peer().map(|peer| peer.id());
                 let peer_has_other_lane = peer_id.as_ref().is_some_and(|peer_id| {
-                    self.lanes_for_uri_public(&lane.uri)
+                    self.lanes_for_uri(&lane.uri)
                         .iter()
                         .any(|other| other.peer().is_some_and(|peer| &peer.id() == peer_id))
                 });
@@ -846,17 +846,17 @@ fn lane_dispatch(lane: &LaneState, msg: LaneMsg, payload_size: usize) -> Result<
     }
     let policy = lane.current_policy();
     let result = match policy {
-        LagPolicy::DropNewest => lane_dispatch_drop_newest(lane, msg, payload_size),
-        LagPolicy::DropOldest => lane_dispatch_drop_oldest(lane, msg, payload_size),
-        LagPolicy::Snapshot => lane_dispatch_snapshot(lane, msg, payload_size),
-        LagPolicy::BlockSlow => lane_dispatch_block_slow(lane, msg, payload_size),
+        LagPolicy::DropNewest => dispatch_drop_newest(lane, msg, payload_size),
+        LagPolicy::DropOldest => dispatch_drop_oldest(lane, msg, payload_size),
+        LagPolicy::Snapshot => dispatch_snapshot(lane, msg, payload_size),
+        LagPolicy::BlockSlow => dispatch_block_slow(lane, msg, payload_size),
     };
     let depth = lane.capacity.saturating_sub(lane.tx.capacity());
     lane.atomics.observe_depth(depth);
     result
 }
 
-fn lane_dispatch_drop_newest(
+fn dispatch_drop_newest(
     lane: &LaneState,
     msg: LaneMsg,
     payload_size: usize,
@@ -877,7 +877,7 @@ fn lane_dispatch_drop_newest(
     }
 }
 
-fn lane_dispatch_drop_oldest(
+fn dispatch_drop_oldest(
     lane: &LaneState,
     msg: LaneMsg,
     payload_size: usize,
@@ -916,7 +916,7 @@ fn lane_dispatch_drop_oldest(
     Ok(())
 }
 
-fn lane_dispatch_snapshot(
+fn dispatch_snapshot(
     lane: &LaneState,
     msg: LaneMsg,
     payload_size: usize,
@@ -947,7 +947,7 @@ fn lane_dispatch_snapshot(
     }
 }
 
-fn lane_dispatch_block_slow(
+fn dispatch_block_slow(
     lane: &LaneState,
     msg: LaneMsg,
     payload_size: usize,
@@ -956,7 +956,7 @@ fn lane_dispatch_block_slow(
     // sync `produce` route we degrade to Snapshot semantics — same
     // outcome as the SSH_BP_BLOCK_TIMEOUT_MS escape hatch documented
     // in ADR 0006.
-    lane_dispatch_snapshot(lane, msg, payload_size)
+    dispatch_snapshot(lane, msg, payload_size)
 }
 
 impl<I: IdGeneratorPort> SubscriberLanePort for SubscriberLaneAdapter<I> {

@@ -246,7 +246,7 @@ Each runtime adapter owns its private internals under `internal/` (the v4.1 deep
 
 | File | Owner adapter | Role |
 |------|---------------|------|
-| `src/adapters/ssh/internal/{client,command,command_async,session,async_command,shell,types,error}.rs` | SSH | russh wiring — `connect_to_ssh_with_retry`, sync `execute_ssh_command` and async exec/collect/PTY/timeout paths, `open_pty_shell`, `RunningCommand`, `RunningShell` + `RingBuffer`, retry classification. |
+| `src/adapters/ssh/internal/{client,command,command_async,session,async_command,shell,types,error}.rs` | SSH | russh wiring — `connect_with_retry`, sync `execute_ssh_command` and async exec/collect/PTY/timeout paths, `open_pty_shell`, `RunningCommand`, `RunningShell` + `RingBuffer`, retry classification. |
 | `src/adapters/ssh/internal/auth/{traits,password,key,chain}.rs` | SSH | Internal auth chain (PasswordAuth -> KeyAuth -> AgentAuth) statically dispatched through an enum (no `async-trait`). |
 | `src/adapters/sftp/internal/{sftp,transfer,types}.rs` | SFTP | Streaming SFTP session helpers; `RunningTransfer` lock-free state. |
 | `src/adapters/config/internal/mod.rs` | Config | Env-var resolvers (40 tunables in v5/v6). |
@@ -563,7 +563,7 @@ The Wire transport's openrsync port closed across ten slices: handshake (proto 2
 | Domain | `Flist`, `BlockSet`, `BlockSig`, `Direction` | `adapters/rsync/wire/{flist,blocks}.rs` | Wire-domain value objects. Mirror openrsync's `struct flist + flstat + blkset + blk` field-for-field with widened Rust integer types. |
 | Domain | `RsyncStartRequest`, `RsyncStartOutcome` | `ports/rsync_transport.rs` | DTOs threaded between the use case and the transports. |
 | Ports | `RsyncTransportPort` | `ports/rsync_transport.rs` | AFIT — `start_session`, `recv_event`, `close`. |
-| Ports | `RsyncRepository` | `ports/rsync_repo.rs` | AFIT — `insert`, `insert_if_under_cap`, `get`, `remove`, `count_by_session`, `list_filtered`. |
+| Ports | `RsyncRepository` | `ports/rsync_repo.rs` | AFIT — `insert`, `insert_under_cap`, `get`, `remove`, `count_by_session`, `list_filtered`. |
 | Ports | `RsyncSftpFsPort` | `ports/rsync_sftp_fs.rs` | AFIT — `readdir`, `lstat`, `read_link`, `mkdir`, `rmdir`, `remove_file`, `symlink`, `set_metadata`, `read_chunk`, `write_chunk`. Narrow remote-fs slice distinct from the legacy `SftpClientPort`. |
 | Application | `RsyncSyncUseCase` | `application/rsync_sync.rs` | Generic over `W: RsyncTransportPort` (wire) + `Sf: RsyncTransportPort` (sftp) + `Sfs: RsyncSftpFsPort` (probe) + `R: RsyncRepository` + `SR: SessionRepository` + `Ssh: SshClientPort` + `Idg` + `Cfg`. Drives probe + select + start + register, then `spawn_progress_pump` (one `tokio::spawn` per session) to fold `RsyncProgressEvent` into the `RsyncSession` aggregate. The pump exits on `SyncCompleted` / `SessionFailed` (terminal events) or marks `Failed` on lane close / transport error. Lock-free: zero new `Mutex`; the spawned task owns its `recv_event` future end-to-end. The probe runs the rsync version `ssh_exec` directly through `SshClientPort::execute`. The SFTP capability probe (`mkdir + setstat + symlink`) is cached per-session in a `DashMap<SessionId, SftpFeatures>`. |
 | Adapters | `WireRsyncTransport` | `adapters/rsync/wire/` | Tier 1 transport. Drives `rsync --server` over the russh exec channel speaking protocol v32 (negotiates to v31 against remote). Sub-modules: `session.rs` (handshake), `io.rs` (mplex framing), `flist.rs` (file-list codec + local walker), `blocks.rs` (block-checksum codec), `hash.rs` (Adler32 + MD4 + MD5 kernels), `tokens.rs` (literal/EOF/match token stream), `match_.rs` (block-match Adler32 hashtable + sliding window), `ndx.rs` (file-index codec), `sender.rs` (multi-phase `send_files`), `receiver.rs` (downloader + atomic rename + tempfile staging). |
@@ -706,7 +706,7 @@ flowchart TB
 
 ### v7.1 — inline push (ADR 0012)
 
-Phase 9 of [ADR 0012](./adr/0012-inline-push-notifications.md) layers a synchronous producer-side branch on the legacy debouncer-driven path. Producers that already hold the raw byte tail in scope (shell PTY recv, command stdout/stderr publish, serial reader) call `SUBSCRIPTION_REGISTRY.record_bytes_with_tail(kind, id, &bytes)` instead of `record_bytes(kind, id, len)`. The registry:
+Phase 9 of [ADR 0012](./adr/0012-inline-push-notifications.md) layers a synchronous producer-side branch on the legacy debouncer-driven path. Producers that already hold the raw byte tail in scope (shell PTY recv, command stdout/stderr publish, serial reader) call `SUBSCRIPTION_REGISTRY.record_tail_bytes(kind, id, &bytes)` instead of `record_bytes(kind, id, len)`. The registry:
 
 1. Hands the raw tail to the installed [`LaneFanoutBridge`] via `notify_lanes_inline`, which fans out only to opt-in lanes via `notify_ssh_output`. Opt-out lanes are skipped entirely on this leg.
 2. Falls through to the existing `record_bytes(kind, id, len)` byte-counter pipeline so the debouncer cadence keeps firing `notifications/resources/updated` for every subscriber, opt-in or not.
@@ -717,7 +717,7 @@ Result: opt-in lanes receive byte-accurate `notifications/ssh/output` immediatel
 %%{init: {'theme':'dark','themeVariables':{'primaryColor':'#1f6feb','primaryTextColor':'#f0f6fc','primaryBorderColor':'#388bfd','lineColor':'#8b949e','secondaryColor':'#161b22','tertiaryColor':'#21262d','background':'#0d1117','mainBkg':'#161b22','secondBkg':'#21262d','tertiaryBkg':'#0d1117','nodeTextColor':'#f0f6fc','edgeLabelBackground':'#21262d','clusterBkg':'#161b22','clusterBorder':'#30363d','titleColor':'#f0f6fc'}}}%%
 flowchart LR
     Producer["Producer<br/>shell/command/serial<br/>writes raw bytes"]
-    Tail["record_bytes_with_tail<br/>kind + id + &amp;[u8]"]
+    Tail["record_tail_bytes<br/>kind + id + &amp;[u8]"]
     Bridge["LaneFanoutBridge::<br/>notify_lanes_inline"]
     Compose["compose_inline_payload<br/>bumps inline_seq +<br/>cursor atomically"]
     Split["InlinePayload::split<br/>cap = SSH_INLINE_PUSH_<br/>MAX_BYTES_PER_NOTIFY"]
@@ -750,7 +750,7 @@ Per-lane atomics dedicated to the inline path live alongside the v5 stats counte
 - `inline_events_sent: AtomicU64` — total inline fragments shipped on the lane.
 - `inline_bytes_sent: AtomicU64` — total inline bytes shipped on the lane (sums fragment lengths).
 
-`sub_stats` exposes the inline counters as `inline_events_sent` / `inline_bytes_sent`; `sub_stats_all` rolls them into the per-process total. The bridge cap `inline_max_bytes` is resolved at composition time via [`resolve_inline_push_max_bytes_per_notify`] (env var `SSH_INLINE_PUSH_MAX_BYTES_PER_NOTIFY`, default 32 KiB, range `[1k, 1m]`).
+`sub_stats` exposes the inline counters as `inline_events_sent` / `inline_bytes_sent`; `sub_stats_all` rolls them into the per-process total. The bridge cap `inline_max_bytes` is resolved at composition time via [`inline_notify_cap`] (env var `SSH_INLINE_PUSH_MAX_BYTES_PER_NOTIFY`, default 32 KiB, range `[1k, 1m]`).
 
 ## Lock-free invariants summary
 

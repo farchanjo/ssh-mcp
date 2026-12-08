@@ -94,7 +94,7 @@ use crate::infra::mcp::args::serial::{
 };
 use crate::infra::mcp::error_detail;
 use crate::infra::mcp::helpers::error::{format_error, format_error_structured};
-use crate::infra::mcp::helpers::structured::{error_text_and_structured, ok_text_and_structured};
+use crate::infra::mcp::helpers::structured::{error_text_structured, ok_text_structured};
 use crate::infra::mcp::idempotency::{
     ClaimGuard, ClaimOutcome, IDEMPOTENCY_KEY_MAX_BYTES, IdempotencyCache, IdempotencyOutcome,
     KeyOutcome, extract_idempotency_key, fingerprint_args, replay,
@@ -139,7 +139,7 @@ use crate::ports::transfer_repo::TransferRepository;
 
 use crate::infra::mcp::args::connection::{
     SshConnectArgs, SshDisconnectAgentArgs, SshDisconnectArgs, SshDisconnectManyArgs,
-    SshSessionsArgs, ssh_connect_input_schema,
+    SshSessionsArgs, connect_input_schema,
 };
 use crate::infra::mcp::args::execute::{
     SshCommandsArgs, SshExecArgs, SshExecBatchArgs, SshExecCancelArgs, SshExecOutputArgs,
@@ -171,12 +171,12 @@ use crate::infra::mcp::server::McpSshServer;
 /// `TOOL: ERROR / REASON: [CODE] message` format and the v4.7 structured
 /// JSON twin. The mapping picks a stable code per [`DomainError`]
 /// variant so the LLM can branch on it.
-pub(crate) fn render_tool_error(tool: &str, err: &DomainError) -> CallToolResult {
+pub(crate) fn render_error(tool: &str, err: &DomainError) -> CallToolResult {
     let (code, reason, detail) = classify_error(err);
     let merged = error_detail::with_detail(code, detail.as_deref());
     let body = format_error(tool, code, &reason, merged.as_deref());
     let structured = format_error_structured(tool, code, &reason, merged.as_deref());
-    error_text_and_structured(body, structured)
+    error_text_structured(body, structured)
 }
 
 /// Decide whether `err` triggers the v4.7-step6 closest-match
@@ -195,24 +195,24 @@ const fn is_not_found(err: &DomainError) -> bool {
 
 /// Render an error response, augmenting `NOT_FOUND` with the closest
 /// matches from the lister. Non-`NOT_FOUND` falls through to the legacy
-/// [`render_tool_error`] without paying the repository scan.
-pub(crate) async fn render_tool_error_smart(
+/// [`render_error`] without paying the repository scan.
+pub(crate) async fn render_error_smart(
     tool: &str,
     err: &DomainError,
     lister: &dyn IdLister,
 ) -> CallToolResult {
     if is_not_found(err) {
-        render_tool_error_with_suggestions(tool, err, lister).await
+        render_error_suggestions(tool, err, lister).await
     } else {
-        render_tool_error(tool, err)
+        render_error(tool, err)
     }
 }
 
-/// Variant of [`render_tool_error`] that augments a `NOT_FOUND` error
+/// Variant of [`render_error`] that augments a `NOT_FOUND` error
 /// detail with the closest-match suggestions returned by the matching
-/// repository. Falls back to [`render_tool_error`] when the lister has
+/// repository. Falls back to [`render_error`] when the lister has
 /// no live ids.
-pub(crate) async fn render_tool_error_with_suggestions(
+pub(crate) async fn render_error_suggestions(
     tool: &str,
     err: &DomainError,
     lister: &dyn IdLister,
@@ -234,7 +234,7 @@ pub(crate) async fn render_tool_error_with_suggestions(
     };
     let body = format_error(tool, code, &reason, detail_with_hints.as_deref());
     let structured = format_error_structured(tool, code, &reason, detail_with_hints.as_deref());
-    error_text_and_structured(body, structured)
+    error_text_structured(body, structured)
 }
 
 /// Top-3 closest matches surfaced on every `*_NOT_FOUND` variant.
@@ -326,12 +326,12 @@ async fn suggest_for(target: LookupTarget<'_>, lister: &dyn IdLister) -> Vec<Str
         LookupTarget::Shell(id) => closest_ids(id, lister.list_shells().await, SUGGEST_TOP_N),
         LookupTarget::Command(id) => closest_ids(id, lister.list_commands().await, SUGGEST_TOP_N),
         LookupTarget::Transfer(id) => closest_ids(id, lister.list_transfers().await, SUGGEST_TOP_N),
-        LookupTarget::Forward(id) => collect_forward_suggestions(id, lister).await,
+        LookupTarget::Forward(id) => forward_suggestions(id, lister).await,
     }
 }
 
 #[cfg(feature = "port_forward")]
-async fn collect_forward_suggestions(target: &str, lister: &dyn IdLister) -> Vec<String> {
+async fn forward_suggestions(target: &str, lister: &dyn IdLister) -> Vec<String> {
     closest_ids(target, lister.list_forwards().await, SUGGEST_TOP_N)
 }
 
@@ -340,7 +340,7 @@ async fn collect_forward_suggestions(target: &str, lister: &dyn IdLister) -> Vec
     clippy::unused_async,
     reason = "async parity with the port_forward variant, which awaits lister.list_forwards(); the shared call site awaits this fn"
 )]
-async fn collect_forward_suggestions(_target: &str, _lister: &dyn IdLister) -> Vec<String> {
+async fn forward_suggestions(_target: &str, _lister: &dyn IdLister) -> Vec<String> {
     Vec::new()
 }
 
@@ -499,7 +499,7 @@ enum KeyResolution {
 fn resolve_key(outcome: KeyOutcome, tool: &str) -> KeyResolution {
     match outcome {
         KeyOutcome::Absent => KeyResolution::Run,
-        KeyOutcome::TooLong => KeyResolution::Reject(render_tool_error(
+        KeyOutcome::TooLong => KeyResolution::Reject(render_error(
             tool,
             &DomainError::InvalidArgument(format!(
                 "IDEMPOTENCY_KEY_TOO_LONG: idempotency_key exceeds {IDEMPOTENCY_KEY_MAX_BYTES} bytes"
@@ -510,7 +510,7 @@ fn resolve_key(outcome: KeyOutcome, tool: &str) -> KeyResolution {
 }
 
 fn render_mismatch(tool: &str, key: &str) -> CallToolResult {
-    render_tool_error(
+    render_error(
         tool,
         &DomainError::InvalidArgument(format!(
             "IDEMPOTENCY_KEY_MISMATCH: idempotency_key '{key}' was previously used with different arguments"
@@ -578,7 +578,7 @@ fn replay_terminal(
 /// in-flight duplicate finished without publishing a cacheable success
 /// (winner errored, was cancelled, or a newer claim is still running).
 fn render_in_progress(tool: &str, key: &str) -> CallToolResult {
-    render_tool_error(
+    render_error(
         tool,
         &DomainError::InvalidArgument(format!(
             "IDEMPOTENCY_IN_PROGRESS: idempotency_key '{key}' is being processed by a concurrent call; retry with the same key to replay the result"
@@ -636,7 +636,7 @@ fn extract_tag<'a>(msg: &'a str, allowed: &[&'static str]) -> Option<(&'static s
 /// twin via [`render::rsync::started_render`] /
 /// [`render::rsync::started_structured`].
 ///
-/// Errors fall through to [`render_tool_error_smart`] so a stale
+/// Errors fall through to [`render_error_smart`] so a stale
 /// `session_id` surfaces the v4.7-step6 closest-match suggestions.
 async fn run_ssh_rsync<W, Sf, Sfs, Rs, SR, Ssh, Idg, Cfg>(
     use_case: &RsyncSyncUseCase<W, Sf, Sfs, Rs, SR, Ssh, Idg, Cfg>,
@@ -658,7 +658,7 @@ where
         session_id,
         src: args.src.clone(),
         dst: args.dst.clone(),
-        transport: rsync_transport_arg_to_selection(args.transport),
+        transport: selection_from_arg(args.transport),
         preserve_hardlinks: args.opts.preserve.hardlinks,
         delta_sync: args.opts.verify_checksum,
         preserve_symlinks: args.opts.preserve.links,
@@ -672,7 +672,7 @@ where
     };
     match use_case.execute(req).await {
         Ok(outcome) => render_rsync_started(&args, &outcome),
-        Err(err) => render_tool_error_smart("SSH_RSYNC", &err, lister).await,
+        Err(err) => render_error_smart("SSH_RSYNC", &err, lister).await,
     }
 }
 
@@ -697,12 +697,12 @@ fn render_rsync_started(args: &SshRsyncArgs, outcome: &RsyncStartedOutcome) -> C
     };
     let body = render::rsync::started_render(&render_input);
     let structured = render::rsync::started_structured(&render_input);
-    ok_text_and_structured(body, structured)
+    ok_text_structured(body, structured)
 }
 
 /// Map the inbound `RsyncTransportArg` enum onto the use-case-side
 /// [`RsyncTransportSelection`] enum.
-const fn rsync_transport_arg_to_selection(arg: RsyncTransportArg) -> RsyncTransportSelection {
+const fn selection_from_arg(arg: RsyncTransportArg) -> RsyncTransportSelection {
     match arg {
         RsyncTransportArg::Auto => RsyncTransportSelection::Auto,
         RsyncTransportArg::Wire => RsyncTransportSelection::Wire,
@@ -711,7 +711,7 @@ const fn rsync_transport_arg_to_selection(arg: RsyncTransportArg) -> RsyncTransp
 }
 
 /// Drive the rsync use case for the live `ssh_rsync_cancel` tool.
-async fn run_ssh_rsync_cancel<W, Sf, Sfs, Rs, SR, Ssh, Idg, Cfg>(
+async fn run_rsync_cancel<W, Sf, Sfs, Rs, SR, Ssh, Idg, Cfg>(
     use_case: &RsyncSyncUseCase<W, Sf, Sfs, Rs, SR, Ssh, Idg, Cfg>,
     lister: &dyn IdLister,
     args: SshRsyncCancelArgs,
@@ -731,14 +731,14 @@ where
         Ok(()) => {
             let body = render::rsync::cancel_render(rsync_id.as_str());
             let structured = render::rsync::cancel_structured(rsync_id.as_str());
-            ok_text_and_structured(body, structured)
+            ok_text_structured(body, structured)
         }
-        Err(err) => render_tool_error_smart("SSH_RSYNC_CANCEL", &err, lister).await,
+        Err(err) => render_error_smart("SSH_RSYNC_CANCEL", &err, lister).await,
     }
 }
 
 /// Drive the rsync use case for the live `ssh_rsync_stats` tool.
-async fn run_ssh_rsync_stats<W, Sf, Sfs, Rs, SR, Ssh, Idg, Cfg>(
+async fn run_rsync_stats<W, Sf, Sfs, Rs, SR, Ssh, Idg, Cfg>(
     use_case: &RsyncSyncUseCase<W, Sf, Sfs, Rs, SR, Ssh, Idg, Cfg>,
     lister: &dyn IdLister,
     args: SshRsyncStatsArgs,
@@ -764,9 +764,9 @@ where
                 &status,
                 &snapshot.stats,
             );
-            ok_text_and_structured(body, structured)
+            ok_text_structured(body, structured)
         }
-        Err(err) => render_tool_error_smart("SSH_RSYNC_STATS", &err, lister).await,
+        Err(err) => render_error_smart("SSH_RSYNC_STATS", &err, lister).await,
     }
 }
 
@@ -984,7 +984,7 @@ fn parse_address(input: &str) -> Result<Address, DomainError> {
 /// [`LeakWarnBridgeHandle`] the caller flips on tool exit so stale
 /// alerts never bleed into the next call. The handle is a no-op when
 /// either side is missing — same shape regardless of wiring state.
-fn spawn_leak_warn_bridge_if_wired(
+fn spawn_leak_bridge(
     emitter: &ProgressEmitter,
     watcher: Option<&Arc<LeakWatcher>>,
 ) -> LeakWarnBridgeHandle {
@@ -1005,7 +1005,7 @@ fn spawn_leak_warn_bridge_if_wired(
 /// The pump only ticks while `req.wait` is `true` and the emitter is
 /// enabled; when either is false the use case is awaited directly so the
 /// fast path stays a single `.await`.
-async fn drive_with_command_progress<CR, OS>(
+async fn drive_command_progress<CR, OS>(
     use_case: &GetCommandOutputUseCase<CR, OS>,
     streams: &Arc<OS>,
     req: GetCommandOutputRequest,
@@ -1057,10 +1057,10 @@ async fn emit_command_snapshot<OS>(
 /// Drive a long-running transfer-progress use case under a bounded
 /// progress-emission interval.
 ///
-/// Same shape as [`drive_with_command_progress`] but pulls a fresh
+/// Same shape as [`drive_command_progress`] but pulls a fresh
 /// `TransferEntity` for each tick so the emission carries
 /// `(bytes_transferred, total_bytes)`.
-async fn drive_with_transfer_progress<TR>(
+async fn drive_transfer_progress<TR>(
     use_case: &GetTransferProgressUseCase<TR>,
     transfers: &Arc<TR>,
     req: GetTransferProgressRequest,
@@ -1111,7 +1111,7 @@ async fn emit_transfer_snapshot<TR>(
 /// Drive a long-running shell `wait_for_pattern` use case under a 1 s
 /// progress-emission interval, reporting `(elapsed_secs, timeout_secs)`
 /// so the LLM sees forward motion while it polls.
-async fn drive_with_wait_for_progress<ShR, OS, C, Cfg>(
+async fn drive_wait_progress<ShR, OS, C, Cfg>(
     use_case: &WaitForPatternUseCase<ShR, OS, C, Cfg>,
     req: WaitForPatternRequest,
     emitter: ProgressEmitter,
@@ -1143,7 +1143,7 @@ where
 
 /// Emit one elapsed-seconds tick toward the configured timeout.
 ///
-/// Pure helper extracted from [`drive_with_wait_for_progress`] so the
+/// Pure helper extracted from [`drive_wait_progress`] so the
 /// pump body stays under the 30-line ceiling.
 async fn emit_wait_progress(started: Instant, total: Option<f64>, emitter: &ProgressEmitter) {
     let elapsed = started.elapsed().as_secs_f64();
@@ -1219,7 +1219,7 @@ const SSH_SHELL_OPEN_INITIAL_PEEK_TICK_MS_ENV: &str = "SSH_SHELL_OPEN_INITIAL_PE
 const SSH_SHELL_OPEN_INITIAL_BUFFER_MAX_BYTES_ENV: &str = "SSH_SHELL_OPEN_INITIAL_BUFFER_MAX_BYTES";
 
 /// Resolve the snapshot peek window in milliseconds.
-fn resolve_initial_peek_ms() -> u64 {
+fn peek_budget_ms() -> u64 {
     use std::env;
     env::var(SSH_SHELL_OPEN_INITIAL_PEEK_MS_ENV)
         .ok()
@@ -1229,7 +1229,7 @@ fn resolve_initial_peek_ms() -> u64 {
 }
 
 /// Resolve the per-tick sleep budget in milliseconds.
-fn resolve_initial_peek_tick_ms() -> u64 {
+fn peek_tick_ms() -> u64 {
     use std::env;
     env::var(SSH_SHELL_OPEN_INITIAL_PEEK_TICK_MS_ENV)
         .ok()
@@ -1239,7 +1239,7 @@ fn resolve_initial_peek_tick_ms() -> u64 {
 }
 
 /// Resolve the rendered `INITIAL_BUFFER` head-cap.
-fn resolve_initial_buffer_max_bytes() -> usize {
+fn peek_buffer_cap() -> usize {
     use std::env;
     env::var(SSH_SHELL_OPEN_INITIAL_BUFFER_MAX_BYTES_ENV)
         .ok()
@@ -1248,7 +1248,7 @@ fn resolve_initial_buffer_max_bytes() -> usize {
         .unwrap_or(SSH_SHELL_OPEN_INITIAL_BUFFER_MAX_BYTES)
 }
 
-/// Polled snapshot summary returned by [`peek_initial_shell_buffer`].
+/// Polled snapshot summary returned by [`peek_shell_buffer`].
 #[derive(Debug, Clone)]
 pub struct InitialBufferPeek {
     /// Head-truncated byte slice ready for rendering.
@@ -1264,17 +1264,14 @@ pub struct InitialBufferPeek {
 /// The loop sleeps with `tokio::time::sleep` (never busy-waits) and
 /// always honours a hard budget so a never-emitting shell does not
 /// stall the response.
-pub async fn peek_initial_shell_buffer<OS>(
-    streams: &OS,
-    shell_id: &ShellId,
-) -> Option<InitialBufferPeek>
+pub async fn peek_shell_buffer<OS>(streams: &OS, shell_id: &ShellId) -> Option<InitialBufferPeek>
 where
     OS: OutputStreamPort,
 {
     use tokio::time::{Instant, sleep};
-    let budget = Duration::from_millis(resolve_initial_peek_ms());
-    let tick = Duration::from_millis(resolve_initial_peek_tick_ms());
-    let cap = resolve_initial_buffer_max_bytes();
+    let budget = Duration::from_millis(peek_budget_ms());
+    let tick = Duration::from_millis(peek_tick_ms());
+    let cap = peek_buffer_cap();
     let deadline = Instant::now() + budget;
     loop {
         if let Ok(snap) = streams.snapshot_shell(shell_id).await
@@ -1319,9 +1316,9 @@ async fn run_sub_subscribe(
         Ok(outcome) => {
             let structured = render::subscription::subscribe_structured(&outcome);
             let body = render::subscription::subscribe_render(&outcome);
-            Ok(ok_text_and_structured(body, structured))
+            Ok(ok_text_structured(body, structured))
         }
-        Err(err) => Ok(render_tool_error("SUB_OPEN", &err)),
+        Err(err) => Ok(render_error("SUB_OPEN", &err)),
     }
 }
 
@@ -1379,9 +1376,9 @@ async fn run_sub_unsubscribe(
         Ok(outcome) => {
             let structured = render::subscription::unsubscribe_structured(&outcome);
             let body = render::subscription::unsubscribe_render(&outcome);
-            Ok(ok_text_and_structured(body, structured))
+            Ok(ok_text_structured(body, structured))
         }
-        Err(err) => Ok(render_tool_error("SUB_CLOSE", &err)),
+        Err(err) => Ok(render_error("SUB_CLOSE", &err)),
     }
 }
 
@@ -1397,9 +1394,9 @@ async fn run_sub_pause(
         Ok(outcome) => {
             let structured = render::subscription::pause_structured(&outcome);
             let body = render::subscription::pause_render(&outcome);
-            Ok(ok_text_and_structured(body, structured))
+            Ok(ok_text_structured(body, structured))
         }
-        Err(err) => Ok(render_tool_error("SUB_PAUSE", &err)),
+        Err(err) => Ok(render_error("SUB_PAUSE", &err)),
     }
 }
 
@@ -1415,9 +1412,9 @@ async fn run_sub_resume(
         Ok(outcome) => {
             let structured = render::subscription::resume_structured(&outcome);
             let body = render::subscription::resume_render(&outcome);
-            Ok(ok_text_and_structured(body, structured))
+            Ok(ok_text_structured(body, structured))
         }
-        Err(err) => Ok(render_tool_error("SUB_RESUME", &err)),
+        Err(err) => Ok(render_error("SUB_RESUME", &err)),
     }
 }
 
@@ -1439,9 +1436,9 @@ async fn run_sub_filter(
         Ok(outcome) => {
             let structured = render::subscription::filter_structured(&outcome);
             let body = render::subscription::filter_render(&outcome);
-            Ok(ok_text_and_structured(body, structured))
+            Ok(ok_text_structured(body, structured))
         }
-        Err(err) => Ok(render_tool_error("SUB_FILTER", &err)),
+        Err(err) => Ok(render_error("SUB_FILTER", &err)),
     }
 }
 
@@ -1458,9 +1455,9 @@ async fn run_sub_replay(
         Ok(outcome) => {
             let structured = render::subscription::replay_structured(&outcome);
             let body = render::subscription::replay_render(&outcome);
-            Ok(ok_text_and_structured(body, structured))
+            Ok(ok_text_structured(body, structured))
         }
-        Err(err) => Ok(render_tool_error("SUB_REPLAY", &err)),
+        Err(err) => Ok(render_error("SUB_REPLAY", &err)),
     }
 }
 
@@ -1476,9 +1473,9 @@ fn run_sub_list(use_case: &ListSubsUseCase, args: SubListArgs) -> CallToolResult
         Ok(outcome) => {
             let structured = render::subscription::list_structured(&outcome);
             let body = render::subscription::list_render(&outcome);
-            ok_text_and_structured(body, structured)
+            ok_text_structured(body, structured)
         }
-        Err(err) => render_tool_error("SUB_LIST", &err),
+        Err(err) => render_error("SUB_LIST", &err),
     }
 }
 
@@ -1491,9 +1488,9 @@ fn run_sub_stats(use_case: &SubStatsUseCase, args: SubStatsArgs) -> CallToolResu
         Ok(outcome) => {
             let structured = render::subscription::sub_stats_structured(&outcome);
             let body = render::subscription::sub_stats_render(&outcome);
-            ok_text_and_structured(body, structured)
+            ok_text_structured(body, structured)
         }
-        Err(err) => render_tool_error("SUB_STATS", &err),
+        Err(err) => render_error("SUB_STATS", &err),
     }
 }
 
@@ -1503,9 +1500,9 @@ fn run_daemon_stats(use_case: &DaemonStatsUseCase) -> CallToolResult {
         Ok(outcome) => {
             let structured = render::subscription::daemon_stats_structured(&outcome);
             let body = render::subscription::daemon_stats_render(&outcome);
-            ok_text_and_structured(body, structured)
+            ok_text_structured(body, structured)
         }
-        Err(err) => render_tool_error("SUB_STATS_ALL", &err),
+        Err(err) => render_error("SUB_STATS_ALL", &err),
     }
 }
 
@@ -1572,7 +1569,7 @@ where
             idempotent_hint = true
         ),
         description = "Connect to an SSH server and store the session.\n\nWhen to use:\n- Establishing a new SSH connection to run commands, open shells, or transfer files.\n- Reusing an already-connected session by passing its `session_id`.\n\nImportant identifiers in response:\n- `SESSION_ID`: passed to ssh_exec, ssh_shell_open, ssh_upload, ssh_download, ssh_disconnect, ssh_forward. ALSO subscribe via `sub_open uri=session://<SESSION_ID>/health` for live transport health pushes (PREFERRED over polling ssh_sessions).\n- `AGENT_ID`: optional grouping; passed to ssh_sessions (filter) and ssh_disconnect_agent (cleanup).\n- `EXPIRES_AT`: RFC3339 deadline when the session is auto-reaped by the inactivity sweeper. Ping (e.g. ssh_exec `: ` or any cheap call) before this fires to keep the session alive. Replaced by `PERSISTENT: true` when the caller opted out.\n\nWorkflow:\n1. Call ssh_connect once per remote host.\n2. Use the returned SESSION_ID for subsequent tool calls.\n3. Call ssh_disconnect (or ssh_disconnect_agent) when done.\n\nTip: pass `reuse=auto` to let the server pick the most recent healthy match in a single round-trip. Use `reuse=suggest` (default) when you want to inspect matches before reusing. Use `reuse=force_new` to bypass identity matching entirely.\nTip: pass `agent_id` so subsequent sessions are grouped and you can bulk-cleanup with `ssh_disconnect_agent`. When `agent_id` is set, `reuse=auto`/`reuse=suggest` rank sessions owned by the same agent first.\n\nStatus values: OK, REUSED, SUGGESTED.\n\nErrors: CONNECTION_FAILED, AUTH_FAILED.\n\nCost: 1 SSH handshake (typical 200-2000ms). Cheap to retry with reuse=auto.\n\nIdempotency: pass `_meta.idempotency_key` to dedup retried calls within the v4.7-step5 cache TTL.",
-        input_schema = ssh_connect_input_schema(),
+        input_schema = connect_input_schema(),
         output_schema = schema_for_type::<SshConnectResult>()
     )]
     async fn ssh_connect(
@@ -1622,14 +1619,14 @@ where
                     Ok(outcome) => {
                         let structured = render::connection::disconnect_structured(&outcome);
                         let body = render::connection::disconnect_render(&outcome);
-                        Ok(ok_text_and_structured(body, structured))
+                        Ok(ok_text_structured(body, structured))
                     }
-                    Err(err) => Ok(render_tool_error_smart(
-                        "SSH_DISCONNECT",
-                        &err,
-                        self.id_lister.as_ref(),
-                    )
-                    .await),
+                    Err(err) => {
+                        Ok(
+                            render_error_smart("SSH_DISCONNECT", &err, self.id_lister.as_ref())
+                                .await,
+                        )
+                    }
                 }
             },
         )
@@ -1666,15 +1663,12 @@ where
                     .as_ref()
                     .map(|p| p.current_alerts())
                     .unwrap_or_default();
-                let structured = render::connection::list_sessions_structured_with_warnings(
-                    &outcome,
-                    filter.as_deref(),
-                    &alerts,
-                );
-                let body = render::connection::list_sessions_render_with_warnings(outcome, &alerts);
-                Ok(ok_text_and_structured(body, structured))
+                let structured =
+                    render::connection::sessions_warned_json(&outcome, filter.as_deref(), &alerts);
+                let body = render::connection::sessions_warned_render(outcome, &alerts);
+                Ok(ok_text_structured(body, structured))
             }
-            Err(err) => Ok(render_tool_error("SSH_SESSIONS", &err)),
+            Err(err) => Ok(render_error("SSH_SESSIONS", &err)),
         }
     }
 
@@ -1708,11 +1702,11 @@ where
                     .await
                 {
                     Ok(outcome) => {
-                        let structured = render::connection::disconnect_agent_structured(&outcome);
+                        let structured = render::connection::disconnect_agent(&outcome);
                         let body = render::connection::disconnect_agent_render(&outcome);
-                        Ok(ok_text_and_structured(body, structured))
+                        Ok(ok_text_structured(body, structured))
                     }
-                    Err(err) => Ok(render_tool_error("SSH_DISCONNECT_AGENT", &err)),
+                    Err(err) => Ok(render_error("SSH_DISCONNECT_AGENT", &err)),
                 }
             },
         )
@@ -1753,13 +1747,10 @@ where
                     Ok(outcome) => {
                         let structured = render::execute::execute_structured(&outcome);
                         let body = render::execute::execute_render(outcome);
-                        Ok(ok_text_and_structured(body, structured))
+                        Ok(ok_text_structured(body, structured))
                     }
                     Err(err) => {
-                        Ok(
-                            render_tool_error_smart("SSH_EXEC", &err, self.id_lister.as_ref())
-                                .await,
-                        )
+                        Ok(render_error_smart("SSH_EXEC", &err, self.id_lister.as_ref()).await)
                     }
                 }
             },
@@ -1789,19 +1780,19 @@ where
             max_output_bytes: args.max_output_bytes,
         };
         let emitter = ProgressEmitter::new(&ctx);
-        let leak_bridge = spawn_leak_warn_bridge_if_wired(&emitter, self.leak_watcher.as_ref());
+        let leak_bridge = spawn_leak_bridge(&emitter, self.leak_watcher.as_ref());
         let use_case = self.use_cases.get_command_output.as_ref();
         let streams = use_case.streams();
-        let outcome = drive_with_command_progress(use_case, streams, req, emitter).await;
+        let outcome = drive_command_progress(use_case, streams, req, emitter).await;
         leak_bridge.shutdown().await;
         match outcome {
             Ok(result) => {
-                let structured = render::execute::get_command_output_structured(&result);
-                let body = render::execute::get_command_output_render(result);
-                Ok(ok_text_and_structured(body, structured))
+                let structured = render::execute::command_output_structured(&result);
+                let body = render::execute::command_output_render(result);
+                Ok(ok_text_structured(body, structured))
             }
             Err(err) => {
-                Ok(render_tool_error_smart("SSH_EXEC_OUTPUT", &err, self.id_lister.as_ref()).await)
+                Ok(render_error_smart("SSH_EXEC_OUTPUT", &err, self.id_lister.as_ref()).await)
             }
         }
     }
@@ -1834,12 +1825,11 @@ where
                     .as_ref()
                     .map(|p| p.current_alerts())
                     .unwrap_or_default();
-                let structured =
-                    render::execute::list_commands_structured_with_warnings(&outcome, &alerts);
-                let body = render::execute::list_commands_render_with_warnings(outcome, &alerts);
-                Ok(ok_text_and_structured(body, structured))
+                let structured = render::execute::commands_warned_json(&outcome, &alerts);
+                let body = render::execute::commands_warned_render(outcome, &alerts);
+                Ok(ok_text_structured(body, structured))
             }
-            Err(err) => Ok(render_tool_error("SSH_COMMANDS", &err)),
+            Err(err) => Ok(render_error("SSH_COMMANDS", &err)),
         }
     }
 
@@ -1872,14 +1862,14 @@ where
                     Ok(outcome) => {
                         let structured = render::execute::cancel_command_structured(&outcome);
                         let body = render::execute::cancel_command_render(outcome);
-                        Ok(ok_text_and_structured(body, structured))
+                        Ok(ok_text_structured(body, structured))
                     }
-                    Err(err) => Ok(render_tool_error_smart(
-                        "SSH_EXEC_CANCEL",
-                        &err,
-                        self.id_lister.as_ref(),
-                    )
-                    .await),
+                    Err(err) => {
+                        Ok(
+                            render_error_smart("SSH_EXEC_CANCEL", &err, self.id_lister.as_ref())
+                                .await,
+                        )
+                    }
                 }
             },
         )
@@ -1921,21 +1911,19 @@ where
                 match self.use_cases.open_shell.execute(req).await {
                     Ok(outcome) => {
                         let streams = self.use_cases.read_shell.streams();
-                        let peek =
-                            peek_initial_shell_buffer(streams.as_ref(), &outcome.shell.id).await;
+                        let peek = peek_shell_buffer(streams.as_ref(), &outcome.shell.id).await;
                         let bytes_ref = peek.as_ref().map(|p| p.bytes.as_slice());
                         let structured =
-                            render::shell::shell_open_structured_with_initial(&outcome, bytes_ref);
-                        let body =
-                            render::shell::shell_open_render_with_initial(outcome, bytes_ref);
-                        Ok(ok_text_and_structured(body, structured))
+                            render::shell::shell_initial_structured(&outcome, bytes_ref);
+                        let body = render::shell::shell_open_initial(outcome, bytes_ref);
+                        Ok(ok_text_structured(body, structured))
                     }
-                    Err(err) => Ok(render_tool_error_smart(
-                        "SSH_SHELL_OPEN",
-                        &err,
-                        self.id_lister.as_ref(),
-                    )
-                    .await),
+                    Err(err) => {
+                        Ok(
+                            render_error_smart("SSH_SHELL_OPEN", &err, self.id_lister.as_ref())
+                                .await,
+                        )
+                    }
                 }
             },
         )
@@ -1971,14 +1959,14 @@ where
                     Ok(outcome) => {
                         let structured = render::shell::shell_write_structured(&outcome);
                         let body = render::shell::shell_write_render(outcome);
-                        Ok(ok_text_and_structured(body, structured))
+                        Ok(ok_text_structured(body, structured))
                     }
-                    Err(err) => Ok(render_tool_error_smart(
-                        "SSH_SHELL_WRITE",
-                        &err,
-                        self.id_lister.as_ref(),
-                    )
-                    .await),
+                    Err(err) => {
+                        Ok(
+                            render_error_smart("SSH_SHELL_WRITE", &err, self.id_lister.as_ref())
+                                .await,
+                        )
+                    }
                 }
             },
         )
@@ -2014,16 +2002,16 @@ where
                 };
                 match self.use_cases.send_key.execute(req).await {
                     Ok(outcome) => {
-                        let structured = render::shell::shell_send_key_structured(&outcome);
-                        let body = render::shell::shell_send_key_render(outcome);
-                        Ok(ok_text_and_structured(body, structured))
+                        let structured = render::shell::shell_press_structured(&outcome);
+                        let body = render::shell::shell_press_render(outcome);
+                        Ok(ok_text_structured(body, structured))
                     }
-                    Err(err) => Ok(render_tool_error_smart(
-                        "SSH_SHELL_PRESS",
-                        &err,
-                        self.id_lister.as_ref(),
-                    )
-                    .await),
+                    Err(err) => {
+                        Ok(
+                            render_error_smart("SSH_SHELL_PRESS", &err, self.id_lister.as_ref())
+                                .await,
+                        )
+                    }
                 }
             },
         )
@@ -2057,10 +2045,10 @@ where
             Ok(outcome) => {
                 let structured = render::shell::shell_read_structured(&outcome, cleared);
                 let body = render::shell::shell_read_render(outcome);
-                Ok(ok_text_and_structured(body, structured))
+                Ok(ok_text_structured(body, structured))
             }
             Err(err) => {
-                Ok(render_tool_error_smart("SSH_SHELL_READ", &err, self.id_lister.as_ref()).await)
+                Ok(render_error_smart("SSH_SHELL_READ", &err, self.id_lister.as_ref()).await)
             }
         }
     }
@@ -2088,22 +2076,18 @@ where
             clear: args.clear.unwrap_or(true),
         };
         let emitter = ProgressEmitter::new(&ctx);
-        let leak_bridge = spawn_leak_warn_bridge_if_wired(&emitter, self.leak_watcher.as_ref());
+        let leak_bridge = spawn_leak_bridge(&emitter, self.leak_watcher.as_ref());
         let outcome =
-            drive_with_wait_for_progress(self.use_cases.wait_for_pattern.as_ref(), req, emitter)
-                .await;
+            drive_wait_progress(self.use_cases.wait_for_pattern.as_ref(), req, emitter).await;
         leak_bridge.shutdown().await;
         match outcome {
             Ok(outcome) => {
-                let structured = render::shell::shell_wait_for_structured(&outcome);
-                let body = render::shell::shell_wait_for_render(&outcome);
-                Ok(ok_text_and_structured(body, structured))
+                let structured = render::shell::wait_for_structured(&outcome);
+                let body = render::shell::wait_for_render(&outcome);
+                Ok(ok_text_structured(body, structured))
             }
             Err(err) => {
-                Ok(
-                    render_tool_error_smart("SSH_SHELL_WAIT_FOR", &err, self.id_lister.as_ref())
-                        .await,
-                )
+                Ok(render_error_smart("SSH_SHELL_WAIT_FOR", &err, self.id_lister.as_ref()).await)
             }
         }
     }
@@ -2140,14 +2124,14 @@ where
                     Ok(outcome) => {
                         let structured = render::shell::shell_close_structured(&outcome);
                         let body = render::shell::shell_close_render(&outcome);
-                        Ok(ok_text_and_structured(body, structured))
+                        Ok(ok_text_structured(body, structured))
                     }
-                    Err(err) => Ok(render_tool_error_smart(
-                        "SSH_SHELL_CLOSE",
-                        &err,
-                        self.id_lister.as_ref(),
-                    )
-                    .await),
+                    Err(err) => {
+                        Ok(
+                            render_error_smart("SSH_SHELL_CLOSE", &err, self.id_lister.as_ref())
+                                .await,
+                        )
+                    }
                 }
             },
         )
@@ -2189,13 +2173,10 @@ where
                     Ok(outcome) => {
                         let structured = render::sftp::upload_structured(&outcome);
                         let body = render::sftp::upload_render(outcome);
-                        Ok(ok_text_and_structured(body, structured))
+                        Ok(ok_text_structured(body, structured))
                     }
                     Err(err) => {
-                        Ok(
-                            render_tool_error_smart("SSH_UPLOAD", &err, self.id_lister.as_ref())
-                                .await,
-                        )
+                        Ok(render_error_smart("SSH_UPLOAD", &err, self.id_lister.as_ref()).await)
                     }
                 }
             },
@@ -2236,13 +2217,10 @@ where
                     Ok(outcome) => {
                         let structured = render::sftp::download_structured(&outcome);
                         let body = render::sftp::download_render(outcome);
-                        Ok(ok_text_and_structured(body, structured))
+                        Ok(ok_text_structured(body, structured))
                     }
                     Err(err) => {
-                        Ok(
-                            render_tool_error_smart("SSH_DOWNLOAD", &err, self.id_lister.as_ref())
-                                .await,
-                        )
+                        Ok(render_error_smart("SSH_DOWNLOAD", &err, self.id_lister.as_ref()).await)
                     }
                 }
             },
@@ -2271,20 +2249,20 @@ where
             wait_timeout: args.wait_timeout_secs.map(Duration::from_secs),
         };
         let emitter = ProgressEmitter::new(&ctx);
-        let leak_bridge = spawn_leak_warn_bridge_if_wired(&emitter, self.leak_watcher.as_ref());
+        let leak_bridge = spawn_leak_bridge(&emitter, self.leak_watcher.as_ref());
         let use_case = self.use_cases.get_transfer_progress.as_ref();
         let transfers = use_case.transfers();
-        let outcome = drive_with_transfer_progress(use_case, transfers, req, emitter).await;
+        let outcome = drive_transfer_progress(use_case, transfers, req, emitter).await;
         leak_bridge.shutdown().await;
         match outcome {
             Ok(result) => {
-                let structured = render::sftp::transfer_progress_structured(&result);
+                let structured = render::sftp::transfer_progress(&result);
                 let body = render::sftp::transfer_progress_render(&result);
-                Ok(ok_text_and_structured(body, structured))
+                Ok(ok_text_structured(body, structured))
             }
             Err(err) => {
                 Ok(
-                    render_tool_error_smart("SSH_TRANSFER_PROGRESS", &err, self.id_lister.as_ref())
+                    render_error_smart("SSH_TRANSFER_PROGRESS", &err, self.id_lister.as_ref())
                         .await,
                 )
             }
@@ -2646,7 +2624,7 @@ where
         &self,
         Parameters(args): Parameters<SerialPressArgs>,
     ) -> Result<CallToolResult, McpError> {
-        Ok(serial_tool_helpers::run_serial_send_key(args))
+        Ok(serial_tool_helpers::run_send_key(args))
     }
 
     #[tool(
@@ -2659,7 +2637,7 @@ where
         &self,
         Parameters(args): Parameters<SerialListPortsArgs>,
     ) -> Result<CallToolResult, McpError> {
-        Ok(serial_tool_helpers::run_serial_list_ports(&args))
+        Ok(serial_tool_helpers::run_list_ports(&args))
     }
 
     #[tool(
@@ -2672,7 +2650,7 @@ where
         &self,
         Parameters(args): Parameters<SerialListOpenArgs>,
     ) -> Result<CallToolResult, McpError> {
-        Ok(serial_tool_helpers::run_serial_list_open(&args))
+        Ok(serial_tool_helpers::run_list_open(&args))
     }
 
     // ---------- v7.0 — ADR 0011 rsync hybrid transport (stub) -------
@@ -2727,7 +2705,7 @@ where
         &self,
         Parameters(args): Parameters<SshRsyncCancelArgs>,
     ) -> Result<CallToolResult, McpError> {
-        Ok(run_ssh_rsync_cancel(
+        Ok(run_rsync_cancel(
             self.use_cases.rsync_sync.as_ref(),
             self.id_lister.as_ref(),
             args,
@@ -2748,7 +2726,7 @@ where
         &self,
         Parameters(args): Parameters<SshRsyncStatsArgs>,
     ) -> Result<CallToolResult, McpError> {
-        Ok(run_ssh_rsync_stats(
+        Ok(run_rsync_stats(
             self.use_cases.rsync_sync.as_ref(),
             self.id_lister.as_ref(),
             args,
@@ -2827,13 +2805,10 @@ where
                     Ok(outcome) => {
                         let structured = render::forward::forward_structured(&outcome);
                         let body = render::forward::forward_render(outcome);
-                        Ok(ok_text_and_structured(body, structured))
+                        Ok(ok_text_structured(body, structured))
                     }
                     Err(err) => {
-                        Ok(
-                            render_tool_error_smart("SSH_FORWARD", &err, self.id_lister.as_ref())
-                                .await,
-                        )
+                        Ok(render_error_smart("SSH_FORWARD", &err, self.id_lister.as_ref()).await)
                     }
                 }
             },
@@ -2899,7 +2874,7 @@ mod serial_tool_helpers {
         SerialCloseArgs, SerialListOpenArgs, SerialListPortsArgs, SerialOpenArgs, SerialPressArgs,
         SerialWriteArgs,
     };
-    use crate::infra::mcp::helpers::structured::ok_text_and_structured;
+    use crate::infra::mcp::helpers::structured::ok_text_structured;
     use crate::infra::mcp::render::serial as render_serial;
     use crate::infra::mcp::results::{
         SerialCloseResult, SerialListOpenResult, SerialListPortsResult, SerialOpenResult,
@@ -2923,7 +2898,7 @@ mod serial_tool_helpers {
             "code":   "INVALID_ARGUMENT",
             "reason": reason,
         });
-        ok_text_and_structured(body, structured)
+        ok_text_structured(body, structured)
     }
 
     fn open_error(err: &SerialOpenError) -> CallToolResult {
@@ -2942,7 +2917,7 @@ mod serial_tool_helpers {
             "code":   code,
             "reason": reason,
         });
-        ok_text_and_structured(body, structured)
+        ok_text_structured(body, structured)
     }
 
     fn write_error(err: &SerialWriteError) -> CallToolResult {
@@ -2963,7 +2938,7 @@ mod serial_tool_helpers {
             "code":   code,
             "reason": err.to_string(),
         });
-        ok_text_and_structured(body, structured)
+        ok_text_structured(body, structured)
     }
 
     pub fn run_serial_open(args: SerialOpenArgs) -> CallToolResult {
@@ -2981,7 +2956,7 @@ mod serial_tool_helpers {
         let result = build_open_result(&serial_id, &port_state);
         let body = render_serial::serial_open_render(&result);
         let structured = render_serial::serial_open_structured(&result);
-        ok_text_and_structured(body, structured)
+        ok_text_structured(body, structured)
     }
 
     fn build_serial_config(args: SerialOpenArgs) -> Result<SerialConfig, String> {
@@ -3035,7 +3010,7 @@ mod serial_tool_helpers {
             "status":    result.status,
             "serial_id": result.serial_id,
         });
-        ok_text_and_structured(body, structured)
+        ok_text_structured(body, structured)
     }
 
     #[allow(
@@ -3077,11 +3052,11 @@ mod serial_tool_helpers {
             "serial_id":  result.serial_id,
             "bytes_sent": result.bytes_sent,
         });
-        ok_text_and_structured(body, structured)
+        ok_text_structured(body, structured)
     }
 
-    pub fn run_serial_send_key(args: SerialPressArgs) -> CallToolResult {
-        let Some(unit) = key_label_to_bytes(&args.key) else {
+    pub fn run_send_key(args: SerialPressArgs) -> CallToolResult {
+        let Some(unit) = key_label_bytes(&args.key) else {
             return invalid("serial_press", format!("unknown key: {}", args.key));
         };
         let repeat = args.repeat.clamp(1, 64);
@@ -3091,15 +3066,10 @@ mod serial_tool_helpers {
         if let Err(e) = state::write_port(&id, Bytes::from(payload)) {
             return write_error(&e);
         }
-        render_send_key_ok(&id, args.key, repeat, bytes_sent)
+        send_key_ok(&id, args.key, repeat, bytes_sent)
     }
 
-    fn render_send_key_ok(
-        id: &SerialId,
-        key: String,
-        repeat: u32,
-        bytes_sent: usize,
-    ) -> CallToolResult {
+    fn send_key_ok(id: &SerialId, key: String, repeat: u32, bytes_sent: usize) -> CallToolResult {
         let result = SerialPressResult {
             tool: "serial_press".to_string(),
             status: "ok".to_string(),
@@ -3122,10 +3092,10 @@ mod serial_tool_helpers {
             "repeat":     result.repeat,
             "bytes_sent": result.bytes_sent,
         });
-        ok_text_and_structured(body, structured)
+        ok_text_structured(body, structured)
     }
 
-    fn key_label_to_bytes(key: &str) -> Option<&'static [u8]> {
+    fn key_label_bytes(key: &str) -> Option<&'static [u8]> {
         match key.to_ascii_lowercase().as_str() {
             "enter" | "cr" => Some(b"\r"),
             "lf" => Some(b"\n"),
@@ -3151,7 +3121,7 @@ mod serial_tool_helpers {
         payload
     }
 
-    pub fn run_serial_list_ports(_args: &SerialListPortsArgs) -> CallToolResult {
+    pub fn run_list_ports(_args: &SerialListPortsArgs) -> CallToolResult {
         let paths = state::available_ports();
         let result = SerialListPortsResult {
             tool: "serial_scan".to_string(),
@@ -3166,14 +3136,14 @@ mod serial_tool_helpers {
             "paths":  result.paths,
             "total":  result.total,
         });
-        ok_text_and_structured(body, structured)
+        ok_text_structured(body, structured)
     }
 
-    pub fn run_serial_list_open(_args: &SerialListOpenArgs) -> CallToolResult {
+    pub fn run_list_open(_args: &SerialListOpenArgs) -> CallToolResult {
         let entries: Vec<_> = SERIAL_REGISTRY
             .snapshot()
             .iter()
-            .map(|s| render_serial::open_entry_from_state(s))
+            .map(|s| render_serial::entry_from_state(s))
             .collect();
         let result = SerialListOpenResult {
             tool: "serial_active".to_string(),
@@ -3188,7 +3158,7 @@ mod serial_tool_helpers {
             "ports":  serde_json::to_value(&result.ports).unwrap_or_default(),
             "total":  result.total,
         });
-        ok_text_and_structured(body, structured)
+        ok_text_structured(body, structured)
     }
 
     const fn format_stop_bits(b: SerialStopBits) -> &'static str {
@@ -3280,15 +3250,15 @@ where
 {
     let req = match build_connect_request(args) {
         Ok(r) => r,
-        Err(err) => return Ok(render_tool_error("SSH_CONNECT", &err)),
+        Err(err) => return Ok(render_error("SSH_CONNECT", &err)),
     };
     match use_case.execute(req).await {
         Ok(outcome) => {
             let structured = render::connection::connect_structured(&outcome);
             let body = render::connection::connect_render(outcome);
-            Ok(ok_text_and_structured(body, structured))
+            Ok(ok_text_structured(body, structured))
         }
-        Err(err) => Ok(render_tool_error("SSH_CONNECT", &err)),
+        Err(err) => Ok(render_error("SSH_CONNECT", &err)),
     }
 }
 
@@ -3384,14 +3354,14 @@ fn clamp_run_timeout(secs: Option<u64>) -> Duration {
 
 /// Clamp the caller-supplied `max_output_bytes` to
 /// [`RUN_OUTPUT_BYTES_CAP`]. `None` defaults to 16384.
-fn clamp_run_output_bytes(bytes: Option<usize>) -> usize {
+fn clamp_run_output(bytes: Option<usize>) -> usize {
     bytes.unwrap_or(16_384).min(RUN_OUTPUT_BYTES_CAP)
 }
 
 /// Build the `ConnectRequest` driving the implicit connect step of
 /// `ssh_run`. Uses `reuse=Auto` so repeated calls converge on the
 /// same long-lived session per host/user/agent triple.
-fn build_run_connect_request(args: &SshRunArgs) -> Result<ConnectRequest, DomainError> {
+fn run_connect_request(args: &SshRunArgs) -> Result<ConnectRequest, DomainError> {
     let address = parse_address(&args.address)?;
     let credentials = pick_credentials(
         &args.username,
@@ -3430,9 +3400,7 @@ enum ConnectOrigin {
 /// `Suggested` is unreachable (`reuse=Auto` returns `Reused` instead);
 /// kept as a defensive arm so a future use case change cannot silently
 /// break the orchestration.
-fn session_id_from_connect(
-    outcome: ConnectOutcome,
-) -> Result<(SessionId, ConnectOrigin), DomainError> {
+fn connect_session_id(outcome: ConnectOutcome) -> Result<(SessionId, ConnectOrigin), DomainError> {
     match outcome {
         ConnectOutcome::Connected { session, .. } => Ok((session.id, ConnectOrigin::Created)),
         ConnectOutcome::Reused { session, .. } => Ok((session.id, ConnectOrigin::Reused)),
@@ -3445,7 +3413,7 @@ fn session_id_from_connect(
 /// Drive the spawn -> wait pair backing both `ssh_run` and one
 /// iteration of `ssh_exec_batch`. Returns the terminal command
 /// snapshot the caller renders into the response body.
-async fn spawn_and_wait_for_command<S, SR, CR, OS, C, Idg, Cfg, Sub>(
+async fn spawn_and_wait<S, SR, CR, OS, C, Idg, Cfg, Sub>(
     execute: &ExecuteCommandUseCase<S, SR, CR, C, Idg, Cfg, Sub>,
     output: &GetCommandOutputUseCase<CR, OS>,
     session_id: &SessionId,
@@ -3498,12 +3466,12 @@ where
     Cfg: ConfigPort + Send + Sync,
     CF: ConnectFlightPort + Send + Sync,
 {
-    let req = build_run_connect_request(args).map_err(|e| render_tool_error("SSH_RUN", &e))?;
+    let req = run_connect_request(args).map_err(|e| render_error("SSH_RUN", &e))?;
     let outcome = connect
         .execute(req)
         .await
-        .map_err(|e| render_tool_error("SSH_RUN", &e))?;
-    session_id_from_connect(outcome).map_err(|e| render_tool_error("SSH_RUN", &e))
+        .map_err(|e| render_error("SSH_RUN", &e))?;
+    connect_session_id(outcome).map_err(|e| render_error("SSH_RUN", &e))
 }
 
 /// Drive the full `connect -> execute -> wait -> [disconnect]`
@@ -3529,14 +3497,14 @@ where
     CF: ConnectFlightPort + Send + Sync,
 {
     let timeout = clamp_run_timeout(args.timeout_secs);
-    let output_cap = clamp_run_output_bytes(args.max_output_bytes);
+    let output_cap = clamp_run_output(args.max_output_bytes);
     let pty = args.pty.unwrap_or(false);
     let disconnect_after = args.disconnect_after.unwrap_or(true);
     let (session_id, origin) = match connect_for_run(connect, &args).await {
         Ok(resolved) => resolved,
         Err(body) => return Ok(body),
     };
-    let result = match spawn_and_wait_for_command(
+    let result = match spawn_and_wait(
         execute,
         output,
         &session_id,
@@ -3548,7 +3516,7 @@ where
     .await
     {
         Ok(r) => r,
-        Err(err) => return Ok(render_tool_error("SSH_RUN", &err)),
+        Err(err) => return Ok(render_error("SSH_RUN", &err)),
     };
     Ok(finish_run(disconnect, result, session_id, origin, disconnect_after).await)
 }
@@ -3614,7 +3582,7 @@ fn build_run_response(
 ) -> CallToolResult {
     let body = render::execute::run_render(result, session_id, disconnected);
     let structured = render::execute::run_structured(result, session_id, disconnected);
-    ok_text_and_structured(body, structured)
+    ok_text_structured(body, structured)
 }
 
 /// Validate the batch input. Returns the rendered error body when the
@@ -3622,13 +3590,13 @@ fn build_run_response(
 /// entries; otherwise `Ok(())` and the orchestrator continues.
 fn validate_batch_args(args: &SshExecBatchArgs) -> Result<(), CallToolResult> {
     if args.commands.is_empty() {
-        return Err(render_tool_error(
+        return Err(render_error(
             "SSH_EXEC_BATCH",
             &DomainError::InvalidArgument("commands must contain at least one entry".to_string()),
         ));
     }
     if args.commands.len() > EXECUTE_BATCH_MAX_COMMANDS {
-        return Err(render_tool_error(
+        return Err(render_error(
             "SSH_EXEC_BATCH",
             &DomainError::InvalidArgument(format!(
                 "commands accepts up to {EXECUTE_BATCH_MAX_COMMANDS} entries, got {}",
@@ -3668,13 +3636,13 @@ where
             stop_on_failure: args.stop_on_failure.unwrap_or(true),
             pty: args.pty.unwrap_or(false),
             timeout: clamp_run_timeout(args.timeout_secs_per_command),
-            output_cap: clamp_run_output_bytes(args.max_output_bytes_per_command),
+            output_cap: clamp_run_output(args.max_output_bytes_per_command),
         },
     )
     .await;
     let body = render_batch_body(&args.session_id, &args.commands, &outcome);
     let structured = render_batch_structured(&args.session_id, &args.commands, &outcome);
-    Ok(ok_text_and_structured(body, structured))
+    Ok(ok_text_structured(body, structured))
 }
 
 /// Per-iteration outcome captured during the batch loop. The caller
@@ -3803,7 +3771,7 @@ where
     Cfg: ConfigPort + Send + Sync,
     Sub: SubscriberRegistryPort + Send + Sync,
 {
-    let outcome = spawn_and_wait_for_command(
+    let outcome = spawn_and_wait(
         execute,
         output,
         session_id,
@@ -3828,7 +3796,7 @@ where
 
 fn render_batch_body(session_id: &str, commands: &[String], outcome: &BatchOutcome) -> String {
     if let Some(err) = outcome.fatal.as_ref() {
-        return render_tool_error_body("SSH_EXEC_BATCH", err);
+        return render_error_body("SSH_EXEC_BATCH", err);
     }
     let entries = build_batch_views(commands, outcome);
     render::execute::batch_render(
@@ -3849,7 +3817,7 @@ fn render_batch_structured(
         let (code, reason, detail) = classify_error(err);
         return format_error_structured("SSH_EXEC_BATCH", code, &reason, detail.as_deref());
     }
-    let results = build_batch_structured_entries(commands, outcome);
+    let results = batch_entries(commands, outcome);
     let status = if outcome.halted { "halted" } else { "ok" };
     serde_json::json!({
         "tool":     "ssh_exec_batch",
@@ -3861,10 +3829,7 @@ fn render_batch_structured(
     })
 }
 
-fn build_batch_structured_entries(
-    commands: &[String],
-    outcome: &BatchOutcome,
-) -> Vec<serde_json::Value> {
+fn batch_entries(commands: &[String], outcome: &BatchOutcome) -> Vec<serde_json::Value> {
     let mut results: Vec<serde_json::Value> = Vec::with_capacity(commands.len());
     let mut iter = outcome.iterations.iter();
     let mut next = iter.next();
@@ -3909,10 +3874,10 @@ fn build_batch_views<'a>(
 }
 
 /// Render the canonical Markdown-only error body. Same shape as
-/// [`render_tool_error`] without the structured channel — used inline
+/// [`render_error`] without the structured channel — used inline
 /// when the orchestrator hits a fatal use case error before producing
 /// any per-command output.
-fn render_tool_error_body(tool: &str, err: &DomainError) -> String {
+fn render_error_body(tool: &str, err: &DomainError) -> String {
     let (code, reason, detail) = classify_error(err);
     format_error(tool, code, &reason, detail.as_deref())
 }
@@ -3920,9 +3885,9 @@ fn render_tool_error_body(tool: &str, err: &DomainError) -> String {
 /// Validate the bulk disconnect input. Returns the rendered error
 /// body when the caller passed an empty list or more than
 /// [`DISCONNECT_MANY_MAX_IDS`] entries.
-fn validate_disconnect_many_args(args: &SshDisconnectManyArgs) -> Result<(), CallToolResult> {
+fn validate_disconnect_many(args: &SshDisconnectManyArgs) -> Result<(), CallToolResult> {
     if args.session_ids.is_empty() {
-        return Err(render_tool_error(
+        return Err(render_error(
             "SSH_DISCONNECT_MANY",
             &DomainError::InvalidArgument(
                 "session_ids must contain at least one entry".to_string(),
@@ -3930,7 +3895,7 @@ fn validate_disconnect_many_args(args: &SshDisconnectManyArgs) -> Result<(), Cal
         ));
     }
     if args.session_ids.len() > DISCONNECT_MANY_MAX_IDS {
-        return Err(render_tool_error(
+        return Err(render_error(
             "SSH_DISCONNECT_MANY",
             &DomainError::InvalidArgument(format!(
                 "session_ids accepts up to {DISCONNECT_MANY_MAX_IDS} entries, got {}",
@@ -3981,7 +3946,7 @@ where
     ShR: ShellRepository + Send + Sync,
     TR: TransferRepository + Send + Sync,
 {
-    if let Err(body) = validate_disconnect_many_args(&args) {
+    if let Err(body) = validate_disconnect_many(&args) {
         return Ok(body);
     }
     let mut entries: Vec<render::connection::DisconnectManyEntry> =
@@ -3990,8 +3955,8 @@ where
         entries.push(disconnect_many_entry(disconnect, sid).await);
     }
     let body = render::connection::disconnect_many_render(&entries);
-    let structured = render::connection::disconnect_many_structured(&entries);
-    Ok(ok_text_and_structured(body, structured))
+    let structured = render::connection::disconnect_many(&entries);
+    Ok(ok_text_structured(body, structured))
 }
 
 // ---------------------------------------------------------------------------
@@ -4031,7 +3996,7 @@ fn build_implementation() -> Implementation {
 const MAX_SUPPORTED_PROTOCOL_VERSION: ProtocolVersion = ProtocolVersion::V_2025_11_25;
 
 /// Versions `initialize` may negotiate to, oldest first.
-fn supported_protocol_versions() -> &'static [ProtocolVersion] {
+fn protocol_versions() -> &'static [ProtocolVersion] {
     ProtocolVersion::known_up_to(&MAX_SUPPORTED_PROTOCOL_VERSION)
 }
 
@@ -4042,7 +4007,7 @@ fn supported_protocol_versions() -> &'static [ProtocolVersion] {
 /// catalogue and instructions differ.
 fn server_capabilities() -> ServerCapabilities {
     ServerCapabilities::builder()
-        .enable_experimental_with(build_experimental_capabilities())
+        .enable_experimental_with(experimental_caps())
         .enable_tools()
         .enable_tool_list_changed()
         .enable_resources()
@@ -4063,7 +4028,7 @@ fn server_capabilities() -> ServerCapabilities {
 /// [`CapabilityRegistry`]. Carrying the
 /// `{ "version": 1 }` value keeps future capability revisions (v7.2+)
 /// trivially distinguishable on the wire.
-fn build_experimental_capabilities() -> ExperimentalCapabilities {
+fn experimental_caps() -> ExperimentalCapabilities {
     let mut entry = JsonObject::new();
     entry.insert("version".to_string(), JsonValue::from(1_u32));
     let mut map = ExperimentalCapabilities::new();
@@ -4084,25 +4049,25 @@ pub(crate) const EXPERIMENTAL_INLINE_PUSH_KEY: &str = "ssh_inline_push";
 /// Splits into two layers so the unit tests can exercise the pure
 /// recording predicate without constructing a live rmcp transport:
 ///
-/// - [`record_inline_push_capability`] — adapter entry consumed by
+/// - [`record_inline_cap`] — adapter entry consumed by
 ///   the [`ServerHandler::initialize`] override; resolves the
 ///   [`crate::domain::ids::PeerId`] through the shared
 ///   [`PeerTable`] and delegates.
-/// - [`record_inline_push_for_peer`] — pure side-effect on the
+/// - [`record_inline_peer`] — pure side-effect on the
 ///   capability registry. Tests instantiate a stand-alone registry,
 ///   call this helper directly with a synthetic peer id and request
 ///   shape, then assert via [`CapabilityRegistry::peer_has_capability`].
 ///
 /// Idempotent: repeat handshakes from the same peer overwrite
 /// consistently.
-pub(crate) fn record_inline_push_capability(
+pub(crate) fn record_inline_cap(
     registry: &Arc<CapabilityRegistry>,
     peer_table: &Arc<PeerTable>,
     context: &RequestContext<RoleServer>,
     request: &InitializeRequestParams,
 ) {
     let handle = RmcpPeerHandle::resolve(context, peer_table);
-    record_inline_push_for_peer(registry, &handle.id(), request);
+    record_inline_peer(registry, &handle.id(), request);
 }
 
 /// Pure helper — record `experimental.ssh_inline_push` for the given
@@ -4110,7 +4075,7 @@ pub(crate) fn record_inline_push_capability(
 ///
 /// Pre-resolves the peer-id so unit tests can exercise the predicate
 /// without a live rmcp [`RequestContext`].
-pub(crate) fn record_inline_push_for_peer(
+pub(crate) fn record_inline_peer(
     registry: &Arc<CapabilityRegistry>,
     peer_id: &PeerId,
     request: &InitializeRequestParams,
@@ -4232,7 +4197,7 @@ where
     CF: ConnectFlightPort + Send + Sync + 'static,
 {
     fn supported_protocol_versions(&self) -> Cow<'static, [ProtocolVersion]> {
-        Cow::Borrowed(supported_protocol_versions())
+        Cow::Borrowed(protocol_versions())
     }
 
     fn get_info(&self) -> ServerConfig {
@@ -4257,7 +4222,7 @@ where
             context.peer.set_peer_info(request.clone());
         }
         if let Some(registry) = self.capability_registry.as_ref() {
-            record_inline_push_capability(registry, &self.peer_table, &context, &request);
+            record_inline_cap(registry, &self.peer_table, &context, &request);
         }
         self.negotiate_initialize(&request)
     }
@@ -4302,7 +4267,7 @@ where
         {
             return outcome
                 .map(|content| ReadResourceResult::new(vec![content]))
-                .map_err(|e| resource_handlers::map_rsync_read_error(&e))
+                .map_err(|e| resource_handlers::rsync_read_error(&e))
                 .map(Into::into);
         }
         resource_handlers::read_resource_impl(
@@ -4632,7 +4597,7 @@ mod tests {
     // shell_read, get_transfer_progress).
     // ---------------------------------------------------------------
 
-    use super::render_tool_error;
+    use super::render_error;
     use crate::application::connect_session::ConnectOutcome;
     use crate::application::execute_command::ExecuteOutcome;
     use crate::application::open_shell::OpenShellOutcome;
@@ -4640,7 +4605,7 @@ mod tests {
     use crate::domain::ids::{CommandId, SessionId, ShellId};
     use crate::domain::session::SessionEntity;
     use crate::domain::shell::{ShellEntity, ShellTerminal};
-    use crate::infra::mcp::helpers::structured::ok_text_and_structured;
+    use crate::infra::mcp::helpers::structured::ok_text_structured;
     use crate::infra::mcp::render;
     use chrono::{TimeZone, Utc};
     use std::time::Duration;
@@ -4673,7 +4638,7 @@ mod tests {
         };
         let structured = render::connection::connect_structured(&outcome);
         let body = render::connection::connect_render(outcome);
-        let result = ok_text_and_structured(body.clone(), structured.clone());
+        let result = ok_text_structured(body.clone(), structured.clone());
         // Markdown side stays byte-identical with v4.6.
         let text = result
             .content
@@ -4699,7 +4664,7 @@ mod tests {
         };
         let structured = render::execute::execute_structured(&outcome);
         let body = render::execute::execute_render(outcome);
-        let result = ok_text_and_structured(body, structured);
+        let result = ok_text_structured(body, structured);
         let json = result.structured_content.expect("structured present");
         assert_eq!(json["tool"], "ssh_exec");
         assert_eq!(json["status"], "started");
@@ -4725,7 +4690,7 @@ mod tests {
         };
         let structured = render::shell::shell_open_structured(&outcome);
         let body = render::shell::shell_open_render(outcome);
-        let result = ok_text_and_structured(body, structured);
+        let result = ok_text_structured(body, structured);
         let json = result.structured_content.expect("structured present");
         assert_eq!(json["tool"], "ssh_shell_open");
         assert_eq!(json["status"], "ok");
@@ -4739,7 +4704,7 @@ mod tests {
     #[test]
     fn structured_error_carries_code_and_reason() {
         let err = DomainError::InvalidArgument("EMPTY_PATTERNS: must contain >=1".to_string());
-        let result = render_tool_error("SSH_SHELL_WAIT_FOR", &err);
+        let result = render_error("SSH_SHELL_WAIT_FOR", &err);
         assert_eq!(result.is_error, Some(true));
         let json = result.structured_content.expect("structured present");
         assert_eq!(json["tool"], "ssh_shell_wait_for");
@@ -4762,7 +4727,7 @@ mod tests {
     // v4.7-step6 — closest-match suggestions on NOT_FOUND
     // ---------------------------------------------------------------
 
-    use super::{IdFuture, IdLister, NoopIdLister, render_tool_error_with_suggestions};
+    use super::{IdFuture, IdLister, NoopIdLister, render_error_suggestions};
     use futures::executor::block_on;
 
     /// Test lister that returns a fixed list of session ids.
@@ -4797,11 +4762,7 @@ mod tests {
             "s-xyz".to_string(),
         ]);
         let err = DomainError::SessionNotFound(SessionId::new("s-aad".to_string()));
-        let result = block_on(render_tool_error_with_suggestions(
-            "SSH_DISCONNECT",
-            &err,
-            &lister,
-        ));
+        let result = block_on(render_error_suggestions("SSH_DISCONNECT", &err, &lister));
         let body = result
             .content
             .first()
@@ -4820,11 +4781,7 @@ mod tests {
     fn not_found_error_omits_suggestions_when_repo_empty() {
         let lister = NoopIdLister;
         let err = DomainError::SessionNotFound(SessionId::new("s-missing".to_string()));
-        let result = block_on(render_tool_error_with_suggestions(
-            "SSH_DISCONNECT",
-            &err,
-            &lister,
-        ));
+        let result = block_on(render_error_suggestions("SSH_DISCONNECT", &err, &lister));
         let body = result
             .content
             .first()
@@ -4843,7 +4800,7 @@ mod tests {
     // v4.7-step7 — INITIAL_BUFFER on ssh_shell_open
     // ---------------------------------------------------------------
 
-    use super::peek_initial_shell_buffer;
+    use super::peek_shell_buffer;
     use crate::domain::error::DomainError as DomErr;
     use crate::ports::output_stream::{OutputSnapshot, OutputStreamPort};
     use bytes::Bytes;
@@ -4877,7 +4834,7 @@ mod tests {
     fn shell_open_includes_initial_buffer_when_data_arrives() {
         let streams = FixedShellOutput(Bytes::from_static(b"$ "));
         let id = ShellId::new("sh-banner".to_string());
-        let peek = block_on(peek_initial_shell_buffer(&streams, &id))
+        let peek = block_on(peek_shell_buffer(&streams, &id))
             .expect("peek must capture stdout when bytes are present");
         assert_eq!(peek.bytes, b"$ ".to_vec());
         assert!(!peek.truncated);
@@ -4901,7 +4858,7 @@ mod tests {
         let peek = rt.block_on(async {
             let streams = FixedShellOutput(Bytes::new());
             let id = ShellId::new("sh-silent".to_string());
-            peek_initial_shell_buffer(&streams, &id).await
+            peek_shell_buffer(&streams, &id).await
         });
         unsafe {
             std::env::remove_var("SSH_SHELL_OPEN_INITIAL_PEEK_MS");
@@ -4918,8 +4875,8 @@ mod tests {
         }
         let streams = FixedShellOutput(Bytes::from_static(b"abcdefghijklmnop"));
         let id = ShellId::new("sh-bigbanner".to_string());
-        let peek = block_on(peek_initial_shell_buffer(&streams, &id))
-            .expect("non-empty stdout must yield Some");
+        let peek =
+            block_on(peek_shell_buffer(&streams, &id)).expect("non-empty stdout must yield Some");
         unsafe {
             std::env::remove_var("SSH_SHELL_OPEN_INITIAL_BUFFER_MAX_BYTES");
         }
@@ -5091,10 +5048,10 @@ mod tests {
 
     #[test]
     fn supported_versions_stop_at_2025_11_25() {
-        use super::supported_protocol_versions;
+        use super::protocol_versions;
         use rmcp::model::ProtocolVersion;
         assert_eq!(
-            supported_protocol_versions(),
+            protocol_versions(),
             &[
                 ProtocolVersion::V_2024_11_05,
                 ProtocolVersion::V_2025_03_26,
@@ -5106,28 +5063,25 @@ mod tests {
 
     #[test]
     fn a_newer_client_is_negotiated_down_to_2025_11_25() {
-        use super::supported_protocol_versions;
+        use super::protocol_versions;
         use rmcp::model::ProtocolVersion;
         use rmcp::service::select_protocol_version;
         assert_eq!(
             select_protocol_version(
                 &[ProtocolVersion::V_2025_11_25, ProtocolVersion::V_2025_06_18],
-                supported_protocol_versions()
+                protocol_versions()
             ),
             Some(ProtocolVersion::V_2025_11_25)
         );
         assert_eq!(
             select_protocol_version(
                 &[ProtocolVersion::V_2026_07_28, ProtocolVersion::V_2025_11_25],
-                supported_protocol_versions()
+                protocol_versions()
             ),
             Some(ProtocolVersion::V_2025_11_25)
         );
         assert_eq!(
-            select_protocol_version(
-                &[ProtocolVersion::V_2025_06_18],
-                supported_protocol_versions()
-            ),
+            select_protocol_version(&[ProtocolVersion::V_2025_06_18], protocol_versions()),
             Some(ProtocolVersion::V_2025_06_18)
         );
     }
@@ -5167,8 +5121,8 @@ mod tests {
 
     #[test]
     fn experimental_capabilities_carry_version_field() {
-        use super::build_experimental_capabilities;
-        let map = build_experimental_capabilities();
+        use super::experimental_caps;
+        let map = experimental_caps();
         assert_eq!(map.len(), 1, "exactly one experimental entry");
         let entry = map
             .get("ssh_inline_push")
@@ -5197,7 +5151,7 @@ mod tests {
 
     #[test]
     fn initialize_with_client_echo_records_capability() {
-        use super::record_inline_push_for_peer;
+        use super::record_inline_peer;
         use crate::adapters::capability::registry::{CapabilityFlag, CapabilityRegistry};
         use crate::domain::ids::PeerId;
         use rmcp::model::{
@@ -5215,7 +5169,7 @@ mod tests {
         let request =
             InitializeRequestParams::new(caps, Implementation::new("client-under-test", "0.0.0"));
 
-        record_inline_push_for_peer(&registry, &peer, &request);
+        record_inline_peer(&registry, &peer, &request);
         assert!(
             registry.peer_has_capability(&peer, CapabilityFlag::InlinePush),
             "client echoing experimental.ssh_inline_push must flip the registry bit"
@@ -5224,7 +5178,7 @@ mod tests {
 
     #[test]
     fn initialize_without_client_echo_does_not_record() {
-        use super::record_inline_push_for_peer;
+        use super::record_inline_peer;
         use crate::adapters::capability::registry::{CapabilityFlag, CapabilityRegistry};
         use crate::domain::ids::PeerId;
         use rmcp::model::{ClientCapabilities, Implementation, InitializeRequestParams};
@@ -5238,7 +5192,7 @@ mod tests {
             Implementation::new("spec-only-client", "0.0.0"),
         );
 
-        record_inline_push_for_peer(&registry, &peer, &request);
+        record_inline_peer(&registry, &peer, &request);
         assert!(
             !registry.peer_has_capability(&peer, CapabilityFlag::InlinePush),
             "spec-only client must NOT have inline_push recorded"
@@ -5251,7 +5205,7 @@ mod tests {
 
     #[test]
     fn initialize_with_unknown_experimental_keys_ignored() {
-        use super::record_inline_push_for_peer;
+        use super::record_inline_peer;
         use crate::adapters::capability::registry::{CapabilityFlag, CapabilityRegistry};
         use crate::domain::ids::PeerId;
         use rmcp::model::{
@@ -5273,7 +5227,7 @@ mod tests {
             Implementation::new("forward-compat-client", "0.0.0"),
         );
 
-        record_inline_push_for_peer(&registry, &peer, &request);
+        record_inline_peer(&registry, &peer, &request);
         assert!(
             registry.peer_has_capability(&peer, CapabilityFlag::InlinePush),
             "ssh_inline_push present alongside unknown keys must still record"
@@ -5381,7 +5335,7 @@ mod tests {
                 "SESSION_NOT_FOUND",
             ),
         ] {
-            let body = super::render_tool_error("SUB_OPEN", &err);
+            let body = super::render_error("SUB_OPEN", &err);
             let text = body
                 .content
                 .first()
@@ -5500,7 +5454,7 @@ mod tests {
         fn peer_byte_cursor(&self, _peer_id: &crate::domain::ids::PeerId, _uri: &str) -> u64 {
             0
         }
-        fn advance_peer_byte_cursor(
+        fn advance_peer_cursor(
             &self,
             _peer_id: &crate::domain::ids::PeerId,
             _uri: &str,
@@ -5508,7 +5462,7 @@ mod tests {
         ) -> u64 {
             target
         }
-        fn gc_closed_peers(&self) -> usize {
+        fn sweep_peers(&self) -> usize {
             0
         }
     }

@@ -236,7 +236,7 @@ mod tests {
         let seeded = seed_shell(&wired.shells, "sh-1", "sess-1");
         wired
             .ssh
-            .queue_close_shell_error(DomainError::Transport("eof".to_string()));
+            .queue_close_err(DomainError::Transport("eof".to_string()));
         let err = wired
             .uc
             .execute(CloseShellRequest {
@@ -355,7 +355,7 @@ mod tests {
         let seeded = seed_shell(&wired.shells, "sh-1", "sess-1");
         wired
             .ssh
-            .queue_close_shell_error(DomainError::ShellNotFound(seeded.id.clone()));
+            .queue_close_err(DomainError::ShellNotFound(seeded.id.clone()));
         let err = wired
             .uc
             .execute(CloseShellRequest {

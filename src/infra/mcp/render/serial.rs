@@ -193,7 +193,7 @@ pub fn serial_list_open_render(entries: &[SerialOpenEntry]) -> String {
 
 /// Snapshot a [`SerialPortState`] into the wire-level entry shape.
 #[must_use]
-pub fn open_entry_from_state(state: &SerialPortState) -> SerialOpenEntry {
+pub fn entry_from_state(state: &SerialPortState) -> SerialOpenEntry {
     SerialOpenEntry {
         serial_id: state.id.as_str().to_string(),
         path: state.config.path.clone(),

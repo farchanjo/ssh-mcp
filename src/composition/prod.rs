@@ -36,8 +36,8 @@ use crate::adapters::config::env::EnvConfig;
 use tokio::sync::mpsc;
 
 use crate::adapters::config::internal::{
-    resolve_lane_buffer, resolve_max_subs_per_uri, resolve_max_subs_total, resolve_mux_buffer,
-    resolve_peer_gc_interval_s, resolve_resource_read_max_bytes,
+    peer_gc_secs, resolve_lane_buffer, resolve_mux_buffer, resource_read_cap, subs_total_cap,
+    subs_uri_cap,
 };
 use crate::adapters::connect_flight::ConnectFlightAdapter;
 use crate::adapters::id_generator::uuid::UuidIds;
@@ -274,10 +274,10 @@ fn build_use_cases_inner() -> (ProdWiring, Arc<MemoryRegistry<RmcpNotifier>>) {
     let ssh = Arc::new(
         RusshAdapter::new()
             .with_sftp_registry(sftp_registry.clone())
-            .with_command_status_sink(command_sink)
-            .with_shell_status_sink(shell_sink)
-            .with_command_registration_sink(command_registration_sink)
-            .with_shell_registration_sink(shell_registration_sink),
+            .with_command_status(command_sink)
+            .with_shell_status(shell_sink)
+            .with_command_register(command_registration_sink)
+            .with_shell_register(shell_registration_sink),
     );
     let sftp = Arc::new(
         RusshSftpAdapter::new(sftp_registry, 256, 10)
@@ -330,8 +330,8 @@ fn build_use_cases_inner() -> (ProdWiring, Arc<MemoryRegistry<RmcpNotifier>>) {
     let subscriber_lane_adapter = SubscriberLaneAdapter::new(
         Arc::clone(&ids),
         resolve_lane_buffer(),
-        resolve_max_subs_per_uri(),
-        resolve_max_subs_total(),
+        subs_uri_cap(),
+        subs_total_cap(),
     );
     let channel_mux = ChannelMuxAdapter::new();
     let mux_for_sink = Arc::clone(&channel_mux);
@@ -532,7 +532,7 @@ fn build_use_cases_inner() -> (ProdWiring, Arc<MemoryRegistry<RmcpNotifier>>) {
             Arc::clone(&output),
             Arc::clone(&subscribers),
         )
-        .with_max_read_bytes(resolve_resource_read_max_bytes()),
+        .with_read_cap(resource_read_cap()),
     );
 
     let subscribe_resource = Arc::new(SubscribeResourceUseCase::new(
@@ -715,17 +715,17 @@ fn lane_admin_from(adapter: &Arc<SubscriberLaneAdapter<UuidIds>>) -> Arc<dyn Lan
 
 /// Build a fresh [`McpSshServer`] backed by the production wiring.
 ///
-/// Discards the v5 Phase 3 lifecycle handle. Use [`build_server_with_lifecycle`]
+/// Discards the v5 Phase 3 lifecycle handle. Use [`build_lifecycle_server`]
 /// when the caller needs to spawn the `SUB_LEAK_RISK` watcher.
 #[must_use]
 pub fn build_server() -> McpSshServer<ProdUseCases> {
-    build_server_with_lifecycle().0
+    build_lifecycle_server().0
 }
 
 /// Build a fresh [`McpSshServer`] and surface the concrete lifecycle
 /// adapter for `SUB_LEAK_RISK` watcher wiring.
 #[must_use]
-pub fn build_server_with_lifecycle() -> (
+pub fn build_lifecycle_server() -> (
     McpSshServer<ProdUseCases>,
     Arc<RefcountedLifecycleAdapter<SystemClock>>,
 ) {
@@ -748,7 +748,7 @@ pub fn build_server_with_lifecycle() -> (
 /// lifecycle adapter, and the spawned [`LeakWatcherHandle`] the binary
 /// owns until graceful shutdown.
 #[must_use]
-pub fn build_server_with_leak_watcher() -> (
+pub fn build_leak_server() -> (
     McpSshServer<ProdUseCases>,
     Arc<RefcountedLifecycleAdapter<SystemClock>>,
     LeakWatcherHandle,
@@ -857,7 +857,7 @@ pub async fn run_http() -> Result<(), RuntimeError> {
     // the GC pump does not own a single table to prune. The stale
     // entries are reclaimed naturally when the session-scoped server
     // drops; we still pass `None` here so the GC pump compiles uniformly.
-    let gc_interval = resolve_peer_gc_interval_s();
+    let gc_interval = peer_gc_secs();
     let gc_task = spawn_peer_gc(gc_interval, gc_cancel.clone(), None, None);
     info!("peer GC task spawned (interval = {gc_interval}s)");
 
@@ -886,16 +886,15 @@ pub async fn run_stdio() -> Result<(), RuntimeError> {
     // its `PeerTable` with the GC pump so closed peers in the v4 side
     // table are pruned alongside the legacy registry.
     //
-    // v5 Phase 3 — `build_server_with_leak_watcher` plumbs the
+    // v5 Phase 3 — `build_leak_server` plumbs the
     // `SUB_LEAK_RISK` watcher into both consumer-side surfaces:
     //   1. notifications/progress (`leak_warn_bridge`) when the tool
     //      call supplies `_meta.progressToken`.
     //   2. WARN: SUB_LEAK_RISK lines on `ssh_list_*` responses.
-    let (server, _lifecycle_concrete, leak_handle, capability_registry) =
-        build_server_with_leak_watcher();
+    let (server, _lifecycle_concrete, leak_handle, capability_registry) = build_leak_server();
     let peer_table = Arc::clone(server.peer_table());
     tracing::info!("SUB_LEAK_RISK watcher spawned + wired into rmcp surface");
-    let gc_interval = resolve_peer_gc_interval_s();
+    let gc_interval = peer_gc_secs();
     let gc_task = spawn_peer_gc(
         gc_interval,
         gc_cancel.clone(),

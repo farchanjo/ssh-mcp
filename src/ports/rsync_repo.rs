@@ -35,8 +35,8 @@ pub trait LocalRsyncRepository: Sync {
     /// Atomic check-and-insert: insert `entity` only if the count of
     /// **active** rsync sessions owned by `entity.session_id()` is
     /// strictly below `cap`. Terminal sessions are ignored — see
-    /// [`Self::count_active_by_session`]. Closes the same TOCTOU race
-    /// [`crate::ports::transfer_repo::TransferRepository::insert_if_under_cap`]
+    /// [`Self::count_active`]. Closes the same TOCTOU race
+    /// [`crate::ports::transfer_repo::TransferRepository::insert_under_cap`]
     /// closes for transfers.
     ///
     /// # Errors
@@ -45,7 +45,7 @@ pub trait LocalRsyncRepository: Sync {
     ///   ADR 0011 § "Configuration surface" `max_rsync_sessions_per_session`)
     ///   when the session bucket is full.
     /// - [`DomainError::Internal`] when the id collides.
-    async fn insert_if_under_cap(
+    async fn insert_under_cap(
         &self,
         entity: Arc<RsyncSession>,
         cap: usize,
@@ -83,7 +83,7 @@ pub trait LocalRsyncRepository: Sync {
     /// # Errors
     ///
     /// Returns [`DomainError::Storage`] on backend failure.
-    async fn count_active_by_session(&self, session_id: &SessionId) -> Result<usize, DomainError>;
+    async fn count_active(&self, session_id: &SessionId) -> Result<usize, DomainError>;
 
     /// List rsync sessions filtered by optional session id.
     ///

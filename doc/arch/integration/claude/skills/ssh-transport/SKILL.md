@@ -57,7 +57,7 @@ any key with a `warn!` per check. Threat model entries TM-002 and TM-006.
   `MaxSessions` refusals; SFTP shares the retry.
 - Async exec batches output at the 8 KiB `FLUSH_THRESHOLD`, publishes through
   `ArcSwap<OutputBuffer>` plus broadcast, then `SUBSCRIPTION_REGISTRY.poke` and
-  `record_bytes_with_tail`. Every terminal path ends in `broadcast_close` ->
+  `record_tail_bytes`. Every terminal path ends in `broadcast_close` ->
   `end_resource`.
 - PTY exec is always `xterm` 80x24 and merges stdout/stderr.
 - PTY shell: open -> `request_pty` -> `request_shell`, each bounded by

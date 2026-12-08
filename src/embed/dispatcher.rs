@@ -61,9 +61,9 @@ pub fn op_call_arguments(op: &Op) -> Option<Map<String, Value>> {
     match op {
         Op::Connect { .. } => Some(connect_args_for(op)),
         Op::Exec { .. } => Some(exec_args_for(op)),
-        Op::ShellOpen { .. } => Some(shell_open_args_for(op)),
-        Op::ShellWrite { .. } => Some(shell_write_args_for(op)),
-        Op::ShellKey { .. } => Some(shell_key_args_for(op)),
+        Op::ShellOpen { .. } => Some(open_args_for(op)),
+        Op::ShellWrite { .. } => Some(write_args_for(op)),
+        Op::ShellKey { .. } => Some(key_args_for(op)),
         Op::Upload { .. } => Some(upload_args_for(op)),
         Op::Download { .. } => Some(download_args_for(op)),
         Op::Cancel { .. } => Some(cancel_args_for(op)),
@@ -113,7 +113,7 @@ fn exec_args_for(op: &Op) -> Map<String, Value> {
     Map::new()
 }
 
-fn shell_open_args_for(op: &Op) -> Map<String, Value> {
+fn open_args_for(op: &Op) -> Map<String, Value> {
     if let Op::ShellOpen {
         sid,
         cols,
@@ -136,14 +136,14 @@ fn shell_open_args_for(op: &Op) -> Map<String, Value> {
     Map::new()
 }
 
-fn shell_write_args_for(op: &Op) -> Map<String, Value> {
+fn write_args_for(op: &Op) -> Map<String, Value> {
     let Op::ShellWrite { shid, bytes, .. } = op else {
         return Map::new();
     };
     shell_write_arguments(shid.as_str(), bytes)
 }
 
-fn shell_key_args_for(op: &Op) -> Map<String, Value> {
+fn key_args_for(op: &Op) -> Map<String, Value> {
     if let Op::ShellKey {
         shid, key, repeat, ..
     } = op

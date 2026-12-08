@@ -48,7 +48,7 @@ Per-call parameter overrides are documented per tool in [API.md](./API.md). The 
 
 Every MCP tool returns two parallel payloads: the legacy block-style markdown body in `content[0]` and a typed JSON object on `result.structured_content`. The JSON twin lets smaller LLMs (27B class) index by key without parsing prose, but some hosts (notably some IDE hosts) render BOTH payloads, which clutters the human view.
 
-The default is `true` — preserves the v4.7 contract byte-identically. When set to `false` / `FALSE` / `0` (matching `SSH_COMPRESSION` semantics), both `ok_text_and_structured` and `error_text_and_structured` skip setting `structured_content`, so the wire becomes markdown-only. The text channel stays byte-identical regardless of this flag, and the `is_error` flag on error responses is preserved. The schema published per tool via `output_schema` on `#[tool]` describes the contract and is independent of this runtime gate.
+The default is `true` — preserves the v4.7 contract byte-identically. When set to `false` / `FALSE` / `0` (matching `SSH_COMPRESSION` semantics), both `ok_text_structured` and `error_text_structured` skip setting `structured_content`, so the wire becomes markdown-only. The text channel stays byte-identical regardless of this flag, and the `is_error` flag on error responses is preserved. The schema published per tool via `output_schema` on `#[tool]` describes the contract and is independent of this runtime gate.
 
 The gate is resolved once per process via `OnceLock`, so the env var is read exactly once on first tool invocation and cached for the binary lifetime. Recommended default: leave unset (on). Disable per process when running against a host that surfaces JSON dumps to humans (e.g. `SSH_MCP_STRUCTURED_CONTENT=false ssh-mcp`).
 
@@ -173,7 +173,7 @@ Opt-in `notifications/ssh/output` delivery surface. The fan-out runs synchronous
 | Variable | Type | Default | Floor | Cap | Description |
 |----------|------|---------|-------|-----|-------------|
 | `SSH_INLINE_PUSH_MAX_BYTES_PER_NOTIFY` | `usize` (bytes) or bytesize string (`b` / `k` / `m` / `kib` / `mib`) | `32k` (`32_768`) | `1024` (`1k`) | `1_048_576` (`1m`) | Per-notification byte ceiling. Oversize windows split into N fragments — every fragment except the last carries `truncated: true`. Values outside `[1k, 1m]` are logged and clamped. |
-| `SSH_INLINE_PUSH_COALESCE_MS` | `u64` (ms) | `10` | `0` | `1_000` | Coalescing window for the synchronous inline path. Byte windows accumulated inside the window ship as one concatenated notification; `seq` and `cursor_after` are minted at flush time, so they stay monotonic and gap-free. The async `notify_lanes_inline_bytes` path stays immediate. `0` ships one notification per producer write. |
+| `SSH_INLINE_PUSH_COALESCE_MS` | `u64` (ms) | `10` | `0` | `1_000` | Coalescing window for the synchronous inline path. Byte windows accumulated inside the window ship as one concatenated notification; `seq` and `cursor_after` are minted at flush time, so they stay monotonic and gap-free. The async `notify_inline_bytes` path stays immediate. `0` ships one notification per producer write. |
 | `SSH_INLINE_PUSH_DAEMON_RELAY` | `bool` (`true` / `1` / `yes` / `on`) | `false` | — | — | NDJSON daemon relay gate. When `true`, `ssh-mcp-tail` emits a new `ev=inline_push` event for every inline notification. Default `false` so existing v7.0.x NDJSON consumers keep a byte-identical stream. The phase 9 implementation intentionally diverges from ADR 0012 line 624's earlier "default true" sketch; the conservative default below is the wire-additive choice. |
 | `SSH_INLINE_PUSH_DEFAULT` | `bool` | reserved for v7.2 | — | — | **Reserved for v7.2.** The current implementation pins `sub_open.inline_push` to a plain `bool` with `serde(default = false)`. Flipping the global default would require a `bool` → `Option<bool>` wire migration, which is deferred. The variable name is documented here for forward-compat declaration; the v7.1 server ignores it. |
 
@@ -210,7 +210,7 @@ When the PTY emits stdout within ~100 ms after `ssh_shell_open`, the response em
 | `SSH_SHELL_OPEN_INITIAL_PEEK_TICK_MS` | `u64` (ms) | `5` | `>= 1` | Polling tick within the budget; lower values catch the first chunk faster but cost CPU. |
 | `SSH_SHELL_OPEN_INITIAL_BUFFER_MAX_BYTES` | `usize` | `4096` | `>= 1` | Hard cap on the rendered slice (head bytes; tail dropped on overflow). |
 
-Reference: `src/infra/mcp/render/shell.rs::shell_open_render_with_initial`.
+Reference: `src/infra/mcp/render/shell.rs::shell_open_initial`.
 
 ## Server transport
 

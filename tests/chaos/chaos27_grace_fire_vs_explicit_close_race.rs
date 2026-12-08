@@ -30,13 +30,13 @@ async fn chaos27_grace_vs_close_closes_exactly_once() {
 
         let hook_calls = Arc::new(AtomicUsize::new(0));
         let captured = Arc::clone(&hook_calls);
-        cascade.install_auto_disconnect_hook(Arc::new(move |_| {
+        cascade.install_disconnect_hook(Arc::new(move |_| {
             captured.fetch_add(1, Ordering::AcqRel);
         }));
 
         let session = SessionId::new(format!("grace-close-{iter}"));
         let resource_id = format!("sh-grace-close-{iter}");
-        let mut policy = LifecyclePolicy::release_with_default_grace();
+        let mut policy = LifecyclePolicy::release_default_grace();
         policy.grace_ms = GRACE_MS;
         // Opt into session cascade so the auto-disconnect hook is notified
         // on close — the default policy keeps cascade gated off.

@@ -35,8 +35,7 @@ use tokio::time::{sleep, timeout};
 use tracing::debug;
 
 use crate::adapters::config::internal::{
-    DEFAULT_INLINE_PUSH_COALESCE_MS, resolve_inline_push_coalesce_ms,
-    resolve_inline_push_max_bytes_per_notify,
+    DEFAULT_INLINE_PUSH_COALESCE_MS, inline_coalesce_ms, inline_notify_cap,
 };
 use crate::adapters::id_generator::uuid::UuidIds;
 use crate::adapters::subscription::memory_registry::MemoryRegistry;
@@ -140,12 +139,7 @@ where
     /// entrypoint.
     #[must_use]
     pub fn from_env(lanes: Arc<SubscriberLaneAdapter<I>>, notifier: Arc<N>) -> Arc<Self> {
-        Self::with_inline_max_and_coalesce(
-            lanes,
-            notifier,
-            resolve_inline_push_max_bytes_per_notify(),
-            resolve_inline_push_coalesce_ms(),
-        )
+        Self::with_inline_limits(lanes, notifier, inline_notify_cap(), inline_coalesce_ms())
     }
 
     /// Construct a bridge with an explicit inline-payload byte cap and
@@ -157,7 +151,7 @@ where
         notifier: Arc<N>,
         inline_max_bytes: usize,
     ) -> Arc<Self> {
-        Self::with_inline_max_and_coalesce(
+        Self::with_inline_limits(
             lanes,
             notifier,
             inline_max_bytes,
@@ -168,7 +162,7 @@ where
     /// Construct a bridge with an explicit inline-payload byte cap and
     /// coalescing window.
     #[must_use]
-    pub fn with_inline_max_and_coalesce(
+    pub fn with_inline_limits(
         lanes: Arc<SubscriberLaneAdapter<I>>,
         notifier: Arc<N>,
         inline_max_bytes: usize,
@@ -253,8 +247,8 @@ where
     /// the existing debouncer cadence. When the lane opted in AND
     /// composed a payload, inline notifications fire IN ADDITION,
     /// never as a replacement.
-    pub async fn notify_lanes_with_bytes(&self, uri: &str, bytes_added: &[u8]) {
-        let lanes = self.lanes.lanes_for_uri_public(uri);
+    pub async fn notify_all_bytes(&self, uri: &str, bytes_added: &[u8]) {
+        let lanes = self.lanes.lanes_for_uri(uri);
         for lane in lanes {
             self.notify_one_lane(&lane, uri, bytes_added).await;
         }
@@ -266,14 +260,13 @@ where
     /// The legacy fan-out still rides the debouncer-driven
     /// [`Self::notify_legacy_window`], so opt-out subscribers continue
     /// to see byte-identical traffic.
-    pub async fn notify_lanes_inline_bytes(&self, uri: &str, bytes_added: &[u8]) {
+    pub async fn notify_inline_bytes(&self, uri: &str, bytes_added: &[u8]) {
         if bytes_added.is_empty() {
             return;
         }
-        let lanes = self.lanes.lanes_for_uri_public(uri);
+        let lanes = self.lanes.lanes_for_uri(uri);
         for lane in lanes {
-            self.notify_one_lane_inline_only(&lane, uri, bytes_added)
-                .await;
+            self.notify_one_inline(&lane, uri, bytes_added).await;
         }
     }
 
@@ -283,7 +276,7 @@ where
     /// this delivers only `notifications/resources/updated`; the
     /// delivered byte count still advances the lane `bytes_sent` counter.
     async fn notify_legacy_window(&self, uri: &str, bytes_added: usize) {
-        let lanes = self.lanes.lanes_for_uri_public(uri);
+        let lanes = self.lanes.lanes_for_uri(uri);
         for lane in lanes {
             if lane.paused.load(Ordering::Acquire) {
                 continue;
@@ -313,7 +306,7 @@ where
             .await;
     }
 
-    async fn notify_one_lane_inline_only(&self, lane: &LaneState, uri: &str, bytes_added: &[u8]) {
+    async fn notify_one_inline(&self, lane: &LaneState, uri: &str, bytes_added: &[u8]) {
         let Some(peer) = lane.peer().map(Arc::clone) else {
             return;
         };
@@ -505,8 +498,8 @@ where
                 Ok(Some(window)) => window,
                 Ok(None) => break,
                 Err(_elapsed) => {
-                    let removed = channels
-                        .remove_if(&uri, |_, _| lanes.lanes_for_uri_public(&uri).is_empty());
+                    let removed =
+                        channels.remove_if(&uri, |_, _| lanes.lanes_for_uri(&uri).is_empty());
                     if removed.is_some() {
                         // The URI had no lanes; drop any last-moment
                         // enqueue for safety, then exit.
@@ -574,7 +567,7 @@ where
         if pending.is_empty() {
             return;
         }
-        for lane in lanes.lanes_for_uri_public(uri) {
+        for lane in lanes.lanes_for_uri(uri) {
             if !lane.inline_push.load(Ordering::Acquire) {
                 continue;
             }
@@ -612,7 +605,7 @@ where
         // this method only for the legacy `resources/updated`
         // delivery on the debouncer cadence. Producers that have the
         // real byte tail in scope drive the inline branch via
-        // [`Self::notify_lanes_inline_bytes`] (trait method
+        // [`Self::notify_inline_bytes`] (trait method
         // `notify_lanes_inline`) synchronously, BEFORE the byte
         // counter feeds the debouncer. The legacy tick therefore never
         // composes an inline payload and never duplicates an inline
@@ -645,7 +638,7 @@ where
             // Snapshot first: `close_lane` mutates `by_uri`/`lanes`, so the
             // iteration must not hold a shard guard (it does not; the
             // snapshot copies `Arc`s).
-            let lanes = self.lanes.lanes_for_uri_public(uri);
+            let lanes = self.lanes.lanes_for_uri(uri);
             for lane in lanes {
                 let _ = self.lanes.close_lane(&lane.sub_id).await;
             }
@@ -702,7 +695,7 @@ pub fn install_lane_lifetime<N>(
     registry.install_lane_presence(Arc::new(move |uri: &str| {
         weak_lanes
             .upgrade()
-            .is_some_and(|lanes| !lanes.lanes_for_uri_public(uri).is_empty())
+            .is_some_and(|lanes| !lanes.lanes_for_uri(uri).is_empty())
     }));
     let weak_registry = Arc::downgrade(registry);
     adapter.install_close_sink(Box::new(
@@ -832,7 +825,7 @@ mod tests {
             )
             .await
             .unwrap();
-        a.lanes_for_uri_public(uri)
+        a.lanes_for_uri(uri)
             .into_iter()
             .find(|l| l.sub_id == sid)
             .expect("lane present after open")
@@ -844,7 +837,7 @@ mod tests {
         n: Arc<RecordingNotifier>,
         inline_max: usize,
     ) -> Arc<LaneFanoutBridge<UuidIds, RecordingNotifier>> {
-        LaneFanoutBridge::with_inline_max_and_coalesce(a, n, inline_max, 0)
+        LaneFanoutBridge::with_inline_limits(a, n, inline_max, 0)
     }
 
     /// Bridge with an explicit coalescing window.
@@ -854,7 +847,7 @@ mod tests {
         inline_max: usize,
         coalesce_ms: u64,
     ) -> Arc<LaneFanoutBridge<UuidIds, RecordingNotifier>> {
-        LaneFanoutBridge::with_inline_max_and_coalesce(a, n, inline_max, coalesce_ms)
+        LaneFanoutBridge::with_inline_limits(a, n, inline_max, coalesce_ms)
     }
 
     /// Wait until at least `wanted` inline events landed, then return them.
@@ -1258,7 +1251,7 @@ mod tests {
         let lane = open_lane(&a, StubPeer::new("peer-inline"), "shell://x/output").await;
         a.set_inline_push(&lane.sub_id, true);
         let bytes: Vec<u8> = (0_u8..10).collect();
-        b.notify_lanes_with_bytes("shell://x/output", &bytes).await;
+        b.notify_all_bytes("shell://x/output", &bytes).await;
         let inline = n.inline_events.lock().unwrap().clone();
         let legacy = n.resource_events.lock().unwrap().clone();
         assert_eq!(inline.len(), 1, "exactly one inline notify");
@@ -1280,7 +1273,7 @@ mod tests {
         let n = Arc::new(RecordingNotifier::default());
         let b = bridge(Arc::clone(&a), Arc::clone(&n), DEFAULT_INLINE_MAX_BYTES);
         let _lane = open_lane(&a, StubPeer::new("peer-legacy"), "shell://x/output").await;
-        b.notify_lanes_with_bytes("shell://x/output", b"abc").await;
+        b.notify_all_bytes("shell://x/output", b"abc").await;
         let inline = n.inline_events.lock().unwrap().clone();
         let legacy = n.resource_events.lock().unwrap().clone();
         assert!(
@@ -1299,7 +1292,7 @@ mod tests {
         let lane = open_lane(&a, StubPeer::new("peer-split"), "shell://x/output").await;
         a.set_inline_push(&lane.sub_id, true);
         let bytes = vec![b'a'; 64 * 1024];
-        b.notify_lanes_with_bytes("shell://x/output", &bytes).await;
+        b.notify_all_bytes("shell://x/output", &bytes).await;
         let inline = n.inline_events.lock().unwrap().clone();
         assert_eq!(inline.len(), 2, "expected 2 fragments for 64 KiB / 32 KiB");
         assert_eq!(inline[0].1.seq, 0);
@@ -1327,7 +1320,7 @@ mod tests {
         bytes.extend_from_slice(&[0xC3, 0xA9]);
         bytes.extend_from_slice(b"trailing");
         let total = bytes.len();
-        b.notify_lanes_with_bytes("shell://x/output", &bytes).await;
+        b.notify_all_bytes("shell://x/output", &bytes).await;
         let inline = n.inline_events.lock().unwrap().clone();
         assert_eq!(inline.len(), 2);
         assert_eq!(inline[0].1.bytes.len(), (32 * 1024) - 1);
@@ -1350,7 +1343,7 @@ mod tests {
         a.set_inline_push(&lane.sub_id, true);
         let total = 96_usize * 1024;
         let bytes = vec![b'a'; total];
-        b.notify_lanes_with_bytes("shell://x/output", &bytes).await;
+        b.notify_all_bytes("shell://x/output", &bytes).await;
         let inline_events = lane.inline_events_sent.load(Ordering::Relaxed);
         let inline_bytes = lane.inline_bytes_sent.load(Ordering::Relaxed);
         let recorded = n.inline_events.lock().unwrap().len();
@@ -1374,8 +1367,7 @@ mod tests {
         let b = bridge(Arc::clone(&a), Arc::clone(&n), 32 * 1024);
         let lane = open_lane(&a, StubPeer::new("peer-both"), "shell://x/output").await;
         a.set_inline_push(&lane.sub_id, true);
-        b.notify_lanes_with_bytes("shell://x/output", b"hello")
-            .await;
+        b.notify_all_bytes("shell://x/output", b"hello").await;
         let inline = n.inline_events.lock().unwrap().clone();
         let legacy = n.resource_events.lock().unwrap().clone();
         assert_eq!(inline.len(), 1, "exactly one inline event for hello");
@@ -1404,7 +1396,7 @@ mod tests {
         let lane = open_lane(&a, StubPeer::new("peer-pause"), "shell://x/output").await;
         a.set_inline_push(&lane.sub_id, true);
         a.pause(&lane.sub_id).await.unwrap();
-        b.notify_lanes_with_bytes("shell://x/output", b"while-paused")
+        b.notify_all_bytes("shell://x/output", b"while-paused")
             .await;
         assert!(
             n.resource_events.lock().unwrap().is_empty(),
@@ -1415,7 +1407,7 @@ mod tests {
             "inline push must not reach a paused lane"
         );
         resume_lane(&a, &b, &lane.sub_id).await.unwrap();
-        b.notify_lanes_with_bytes("shell://x/output", b"after-resume")
+        b.notify_all_bytes("shell://x/output", b"after-resume")
             .await;
         // The resume itself sends one catch-up notification; the write
         // after it sends one more.
@@ -1438,8 +1430,7 @@ mod tests {
         let paused = open_lane(&a, StubPeer::new("peer-a"), "shell://x/output").await;
         let _running = open_lane(&a, StubPeer::new("peer-b"), "shell://x/output").await;
         a.pause(&paused.sub_id).await.unwrap();
-        b.notify_lanes_with_bytes("shell://x/output", b"burst")
-            .await;
+        b.notify_all_bytes("shell://x/output", b"burst").await;
         let events = n.resource_events.lock().unwrap().clone();
         assert_eq!(events.len(), 1, "only the running lane delivers");
         assert_eq!(events[0].0.as_str(), "peer-b");
@@ -1497,13 +1488,11 @@ mod tests {
         let b = bridge(Arc::clone(&a), Arc::clone(&n), DEFAULT_INLINE_MAX_BYTES);
         let lane = open_lane(&a, StubPeer::new("peer-gap"), "shell://x/output").await;
         a.set_inline_push(&lane.sub_id, true);
-        b.notify_lanes_with_bytes("shell://x/output", b"aaaaa")
-            .await;
+        b.notify_all_bytes("shell://x/output", b"aaaaa").await;
         a.pause(&lane.sub_id).await.unwrap();
-        b.notify_lanes_with_bytes("shell://x/output", b"bbbbb")
-            .await;
+        b.notify_all_bytes("shell://x/output", b"bbbbb").await;
         resume_lane(&a, &b, &lane.sub_id).await.unwrap();
-        b.notify_lanes_with_bytes("shell://x/output", b"cccc").await;
+        b.notify_all_bytes("shell://x/output", b"cccc").await;
         let events = n.inline_events.lock().unwrap().clone();
         assert_eq!(events.len(), 2, "the paused fragment is not shipped");
         assert_eq!(events[0].1.seq, 0);
@@ -1526,7 +1515,7 @@ mod tests {
         let lane = open_lane(&a, StubPeer::new("peer-counters"), "shell://x/output").await;
         a.set_inline_push(&lane.sub_id, true);
         a.pause(&lane.sub_id).await.unwrap();
-        b.notify_lanes_with_bytes("shell://x/output", b"while-paused")
+        b.notify_all_bytes("shell://x/output", b"while-paused")
             .await;
         let stats = a.stats_snapshot(&lane.sub_id).expect("lane present");
         assert_eq!(stats.events_sent, 0);
@@ -1534,7 +1523,7 @@ mod tests {
         assert_eq!(lane.inline_events_sent.load(Ordering::Relaxed), 0);
         assert_eq!(lane.inline_bytes_sent.load(Ordering::Relaxed), 0);
         resume_lane(&a, &b, &lane.sub_id).await.unwrap();
-        b.notify_lanes_with_bytes("shell://x/output", b"ok").await;
+        b.notify_all_bytes("shell://x/output", b"ok").await;
         let stats = a.stats_snapshot(&lane.sub_id).expect("lane present");
         assert_eq!(stats.events_sent, 2, "the catch-up and the write");
         assert_eq!(stats.bytes_sent, 2);
@@ -1549,7 +1538,7 @@ mod tests {
 
     #[tokio::test(flavor = "multi_thread")]
     async fn paused_lane_inline_only_path_is_gated() {
-        // `notify_lanes_inline_bytes` is the producer entry; the gate sits
+        // `notify_inline_bytes` is the producer entry; the gate sits
         // before its send.
         let a = adapter();
         let n = Arc::new(RecordingNotifier::default());
@@ -1557,12 +1546,10 @@ mod tests {
         let lane = open_lane(&a, StubPeer::new("peer-inline-only"), "shell://x/output").await;
         a.set_inline_push(&lane.sub_id, true);
         a.pause(&lane.sub_id).await.unwrap();
-        b.notify_lanes_inline_bytes("shell://x/output", b"paused")
-            .await;
+        b.notify_inline_bytes("shell://x/output", b"paused").await;
         assert!(n.inline_events.lock().unwrap().is_empty());
         resume_lane(&a, &b, &lane.sub_id).await.unwrap();
-        b.notify_lanes_inline_bytes("shell://x/output", b"running")
-            .await;
+        b.notify_inline_bytes("shell://x/output", b"running").await;
         assert_eq!(n.inline_events.lock().unwrap().len(), 1);
     }
 

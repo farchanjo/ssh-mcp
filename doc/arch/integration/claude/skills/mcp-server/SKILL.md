@@ -46,13 +46,13 @@ Text starts `TOOL: STATUS`, one `KEY: value` per line; output blocks are
 (`src/infra/mcp/helpers/output.rs`, `helpers/nonce.rs`). Exact-string tests
 guard it (`render_output_block_with_content`,
 `src/infra/mcp/render/connection.rs::tests::disconnect_render_emits_block`).
-`ok_text_and_structured`/`error_text_and_structured` add `structured_content`
+`ok_text_structured`/`error_text_structured` add `structured_content`
 unless `SSH_MCP_STRUCTURED_CONTENT` disables it (`helpers/structured.rs`).
 
 Errors are three lines, uppercase tool name in text (`SSH_UPLOAD: ERROR`),
 lowercase in structured; DETAIL is capped at 2048 bytes; fix text comes from
 `error_detail::detail_for` (`src/infra/mcp/helpers/error.rs`). `classify_error`
-feeds `render_tool_error` / `render_tool_error_smart` (closest-match ids on
+feeds `render_error` / `render_error_smart` (closest-match ids on
 NOT_FOUND). Resource handlers return `invalid_params`, `resource_not_found` or
 `internal_error` (`src/infra/mcp/resource_handlers.rs`).
 
@@ -120,7 +120,7 @@ Traced from `ssh_upload`:
 6. Args (`src/infra/mcp/args/sftp.rs`).
 7. Output-schema struct (`src/infra/mcp/results.rs`).
 8. Text and structured render (`src/infra/mcp/render/sftp.rs`).
-9. `#[tool]` fn in `tool_router.rs`, errors via `render_tool_error_smart`,
+9. `#[tool]` fn in `tool_router.rs`, errors via `render_error_smart`,
    feature-gated tools in a separate router.
 10. New error code: `classify_error` tags, `error_detail.rs`, the
     `docs/LLM_GUIDE.md` handbook, ADR 0007 category.

@@ -42,7 +42,7 @@ impl TruncationInfo {
 /// A `max_bytes == 0` call returns an empty string with truncation info
 /// reflecting the original buffer size.
 #[must_use]
-pub fn truncate_utf8_safe_tail(buffer: &[u8], max_bytes: usize) -> (String, TruncationInfo) {
+pub fn truncate_tail_utf8(buffer: &[u8], max_bytes: usize) -> (String, TruncationInfo) {
     let total = buffer.len();
     if max_bytes == 0 {
         return (String::new(), TruncationInfo::new(0, total));
@@ -51,7 +51,7 @@ pub fn truncate_utf8_safe_tail(buffer: &[u8], max_bytes: usize) -> (String, Trun
         let s = String::from_utf8_lossy(buffer).into_owned();
         return (s, TruncationInfo::new(total, total));
     }
-    let safe_start = find_char_boundary_forward(buffer, total - max_bytes);
+    let safe_start = char_boundary_forward(buffer, total - max_bytes);
     let slice = &buffer[safe_start..];
     let s = String::from_utf8_lossy(slice).into_owned();
     (s, TruncationInfo::new(slice.len(), total))
@@ -63,7 +63,7 @@ pub fn truncate_utf8_safe_tail(buffer: &[u8], max_bytes: usize) -> (String, Trun
 /// Returns a borrowed slice (zero-alloc when possible) plus a boolean
 /// indicating whether truncation occurred.
 #[must_use]
-pub fn truncate_utf8_safe_head(s: &str, max_bytes: usize) -> (&str, bool) {
+pub fn truncate_head_utf8(s: &str, max_bytes: usize) -> (&str, bool) {
     if s.len() <= max_bytes {
         return (s, false);
     }
@@ -75,7 +75,7 @@ pub fn truncate_utf8_safe_head(s: &str, max_bytes: usize) -> (&str, bool) {
 }
 
 /// Find the next valid UTF-8 char boundary at or after `from`.
-const fn find_char_boundary_forward(buffer: &[u8], from: usize) -> usize {
+const fn char_boundary_forward(buffer: &[u8], from: usize) -> usize {
     let mut idx = from;
     while idx < buffer.len() {
         if buffer[idx] & 0xC0 != 0x80 {
@@ -140,7 +140,7 @@ pub fn render_output_block(
     max_bytes: usize,
     status_hint: Option<&str>,
 ) -> String {
-    let (content, info) = truncate_utf8_safe_tail(buffer, max_bytes);
+    let (content, info) = truncate_tail_utf8(buffer, max_bytes);
     let is_empty = content.is_empty();
     let capacity = name.len() + nonce.len() + 16 + content.len() + 64;
     let mut out = String::with_capacity(capacity);
@@ -194,27 +194,27 @@ fn append_truncation_text(out: &mut String, info: &TruncationInfo) {
 #[cfg(test)]
 mod tests {
     use super::{
-        format_bytes_human, render_output_block, sanitize_value, truncate_utf8_safe_head,
-        truncate_utf8_safe_tail,
+        format_bytes_human, render_output_block, sanitize_value, truncate_head_utf8,
+        truncate_tail_utf8,
     };
 
     #[test]
     fn buffer_smaller_than_max_returns_full_string() {
-        let (s, info) = truncate_utf8_safe_tail(b"hello", 100);
+        let (s, info) = truncate_tail_utf8(b"hello", 100);
         assert_eq!(s, "hello");
         assert!(!info.was_truncated());
     }
 
     #[test]
     fn buffer_larger_than_max_returns_tail() {
-        let (s, info) = truncate_utf8_safe_tail(b"abcdefghij", 4);
+        let (s, info) = truncate_tail_utf8(b"abcdefghij", 4);
         assert_eq!(s, "ghij");
         assert!(info.was_truncated());
     }
 
     #[test]
     fn head_truncate_keeps_tail() {
-        let (s, t) = truncate_utf8_safe_head("abcdefghij", 4);
+        let (s, t) = truncate_head_utf8("abcdefghij", 4);
         assert_eq!(s, "abcd");
         assert!(t);
     }

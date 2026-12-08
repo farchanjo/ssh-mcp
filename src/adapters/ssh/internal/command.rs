@@ -13,7 +13,7 @@ use russh::{Channel, ChannelMsg, client};
 use tokio::time;
 use tracing::warn;
 
-use crate::adapters::ssh::internal::command_async::is_transient_open_error;
+use crate::adapters::ssh::internal::command_async::is_transient_open;
 use crate::adapters::ssh::internal::session::SshClientHandler;
 use crate::adapters::ssh::internal::types::SshCommandResponse;
 
@@ -51,8 +51,7 @@ pub async fn execute_ssh_command(
     timeout: Duration,
 ) -> Result<SshCommandResponse, String> {
     let deadline = time::Instant::now() + timeout;
-    let Some(channel) = open_channel_under_deadline(handle_arc, command, deadline, timeout).await?
-    else {
+    let Some(channel) = open_channel_deadline(handle_arc, command, deadline, timeout).await? else {
         return Ok(SshCommandResponse {
             stdout: String::new(),
             stderr: String::new(),
@@ -102,23 +101,18 @@ async fn collect_response(
 ///
 /// `Ok(None)` means the deadline fired before a channel existed, so the
 /// caller has nothing to close.
-async fn open_channel_under_deadline(
+async fn open_channel_deadline(
     handle_arc: &Arc<client::Handle<SshClientHandler>>,
     command: &str,
     deadline: time::Instant,
     timeout: Duration,
 ) -> Result<Option<Channel<client::Msg>>, String> {
-    bounded_open(
-        deadline,
-        timeout,
-        open_and_exec_command(handle_arc, command),
-    )
-    .await
+    bounded_open(deadline, timeout, open_exec_command(handle_arc, command)).await
 }
 
 /// Bound the channel-open + exec future with `deadline`.
 ///
-/// Split from [`open_channel_under_deadline`] so the deadline branch is
+/// Split from [`open_channel_deadline`] so the deadline branch is
 /// testable without a live SSH server.
 async fn bounded_open<F, T>(
     deadline: time::Instant,
@@ -140,11 +134,11 @@ where
 /// Open a session channel and execute a command on it.
 ///
 /// Helper that opens a session channel and issues the exec request.
-async fn open_and_exec_command(
+async fn open_exec_command(
     handle_arc: &Arc<client::Handle<SshClientHandler>>,
     command: &str,
 ) -> Result<Channel<client::Msg>, String> {
-    let channel = open_session_with_retry(handle_arc).await?;
+    let channel = open_session_retry(handle_arc).await?;
 
     channel
         .exec(true, command)
@@ -163,7 +157,7 @@ async fn open_and_exec_command(
 /// Shared with the SFTP transfer path (`open_sftp_session`): transfers
 /// compete with shells, commands and rsync for the same per-connection
 /// `MaxSessions` budget, so a slot shortage there is just as transient.
-pub async fn open_session_with_retry(
+pub async fn open_session_retry(
     handle_arc: &Arc<client::Handle<SshClientHandler>>,
 ) -> Result<Channel<client::Msg>, String> {
     const MAX_ATTEMPTS: u32 = 25;
@@ -173,7 +167,7 @@ pub async fn open_session_with_retry(
         match handle_arc.channel_open_session().await {
             Ok(ch) => return Ok(ch),
             Err(e) => {
-                if is_transient_open_error(&e) && attempt < MAX_ATTEMPTS {
+                if is_transient_open(&e) && attempt < MAX_ATTEMPTS {
                     time::sleep(Duration::from_millis(open_backoff_ms(attempt))).await;
                     continue;
                 }
@@ -258,7 +252,7 @@ mod tests {
             let started = time::Instant::now();
             let deadline = started + timeout;
 
-            // A pending open future stands in for `open_and_exec_command`: the
+            // A pending open future stands in for `open_exec_command`: the
             // SSH banner exchange never returns.
             let opened = bounded_open::<_, ()>(deadline, timeout, std::future::pending()).await;
             assert!(matches!(opened, Ok(None)), "a stalled open must time out");
@@ -306,7 +300,7 @@ mod tests {
             ] {
                 let err = Error::ChannelOpenFailure(reason);
                 assert!(
-                    is_transient_open_error(&err),
+                    is_transient_open(&err),
                     "an exhaustion refusal must be transient: {err}"
                 );
             }
@@ -321,7 +315,7 @@ mod tests {
                 reason: "resource_shortage".to_string(),
             });
             assert!(
-                !is_transient_open_error(&peer_reason),
+                !is_transient_open(&peer_reason),
                 "a reason string supplied by the peer must not decide a retry"
             );
             for err in [
@@ -329,10 +323,7 @@ mod tests {
                 Error::Disconnect,
                 Error::HUP,
             ] {
-                assert!(
-                    !is_transient_open_error(&err),
-                    "must not be transient: {err}"
-                );
+                assert!(!is_transient_open(&err), "must not be transient: {err}");
             }
         }
 

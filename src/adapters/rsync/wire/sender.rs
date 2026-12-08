@@ -23,7 +23,7 @@
 //! 4. Re-emit the four-field blockset header (`count, len, csum, rem`).
 //! 5. Open the local source file, read it whole into memory (slice 3
 //!    simplification), emit the literal/EOF token stream + 16-byte MD4
-//!    digest trailer via [`tokens::emit_whole_file_tokens`].
+//!    digest trailer via [`tokens::emit_whole_tokens`].
 //! 6. Push a [`RsyncProgressEvent::FileCompleted`] beacon onto the
 //!    progress lane.
 //! 7. Loop back to (1).
@@ -162,7 +162,7 @@ where
         table: &mut table,
         dry_run,
     };
-    drive_send_files_loop(&mut ctx, &mut stats).await?;
+    drive_send_files(&mut ctx, &mut stats).await?;
     finalise_sender(&mut ctx).await?;
     Ok(stats.finalize())
 }
@@ -221,7 +221,7 @@ where
 /// generator can advance its own phase counter. Skipping the echo
 /// deadlocks the generator (it waits forever for the sender's reply
 /// before emitting the next phase boundary).
-async fn drive_send_files_loop<R, W>(
+async fn drive_send_files<R, W>(
     ctx: &mut SenderCtx<'_, R, W>,
     stats: &mut ZeroStats,
 ) -> Result<(), DomainError>
@@ -338,7 +338,7 @@ where
         return process_itemize_only(ctx, idx, iflags, entry).await;
     }
     if ctx.dry_run {
-        return process_dry_run_transfer(ctx, idx, iflags, entry).await;
+        return dry_run_transfer(ctx, idx, iflags, entry).await;
     }
     process_full_transfer(ctx, idx, iflags, entry, stats).await
 }
@@ -383,7 +383,7 @@ where
 /// - the sender just echoes `write_ndx + write_iflags` and emits a
 ///   `FileSkipped { reason: DryRun }` beacon to keep the push lane
 ///   symmetric with the SFTP transport's dry-run reporting shape.
-async fn process_dry_run_transfer<R, W>(
+async fn dry_run_transfer<R, W>(
     ctx: &mut SenderCtx<'_, R, W>,
     idx: i32,
     iflags: u16,
@@ -926,7 +926,7 @@ mod tests {
 
     /// Slice 6: when the receiver streams `count > 0` block signatures
     /// the sender now drives the block-match path
-    /// ([`super::super::match_path::emit_block_match_tokens`]) instead
+    /// ([`super::super::match_path::emit_match_tokens`]) instead
     /// of erroring out. This test feeds an `idx=0`+blockset that would
     /// produce a token-stream miss on every block (the local file is
     /// 1 byte but the receiver claims a 4-byte block) and verifies the
@@ -1282,7 +1282,7 @@ mod tests {
         // proto < 29 keeps the synthetic generator simple: the sender
         // synthesises `ITEM_TRANSFER | ITEM_MISSING_DATA` per upstream
         // `read_ndx_and_attrs` line 384, so the dry-run echo path
-        // exercises the same `process_dry_run_transfer` branch as a
+        // exercises the same `dry_run_transfer` branch as a
         // proto-31 wire would.
         sess_sender.negotiated = 0;
 

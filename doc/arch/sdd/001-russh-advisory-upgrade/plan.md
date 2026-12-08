@@ -140,7 +140,7 @@ the repository documents at `CHANGELOG.md:24`, `CHANGELOG.md:71`,
 `docs/MIGRATION.md:884`, `src/adapters/ssh/internal/client.rs:506-510` and
 `:686-687`. The decision is to repair the classification in this change.
 
-`is_transient_open_error` (`src/adapters/ssh/internal/client.rs:684-694`)
+`is_transient_open` (`src/adapters/ssh/internal/client.rs:684-694`)
 becomes the typed classifier of `research.md` §4.
 
 Why this construct passes the lint table without a suppression:
@@ -161,13 +161,13 @@ Why this construct passes the lint table without a suppression:
 
 Both production call sites hand the classifier the typed value they already hold:
 
-- `open_session_with_retry` (`:526`, the synchronous path, shared with the SFTP
+- `open_session_retry` (`:526`, the synchronous path, shared with the SFTP
   transfer path through `open_sftp_session`) currently computes
   `let msg = e.to_string();` and passes `&msg`. That binding becomes unused and
-  is dropped; the call becomes `is_transient_open_error(&e)`.
+  is dropped; the call becomes `is_transient_open(&e)`.
 - `handle_open_error` (`:672`, the asynchronous path) keeps `let msg =
   err.to_string();` because the `warn!` line above it logs `msg`, and the call
-  becomes `is_transient_open_error(err)`.
+  becomes `is_transient_open(err)`.
 
 The `transient_open_errors` tests are replaced. The three literal-string tests at
 `:1393-1415` become two tests that build real values:
@@ -369,7 +369,7 @@ Package availability on this machine (measured; install nothing):
 | `Cargo.lock` (untracked) | FR-001, FR-002 (resolved, not committed) |
 | `src/adapters/ssh/internal/session.rs` — `check_server_key`, plus the certificate test and the existing host-key tests | FR-003, FR-004, FR-005 |
 | `src/adapters/ssh/internal/client.rs` — `build_client_config` and its `client_config` test module | FR-004 |
-| `src/adapters/ssh/internal/client.rs` — `is_transient_open_error`, both of its production callers (`open_session_with_retry` at `:526`, `handle_open_error` at `:672`) and the `transient_open_errors` test module | FR-006 |
+| `src/adapters/ssh/internal/client.rs` — `is_transient_open`, both of its production callers (`open_session_retry` at `:526`, `handle_open_error` at `:672`) and the `transient_open_errors` test module | FR-006 |
 | `CHANGELOG.md` | FR-010 |
 | `docs/MIGRATION.md` | FR-010 |
 | `doc/arch/threat-model/threat-model.md` | FR-010 |

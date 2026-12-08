@@ -70,7 +70,7 @@ async fn chaos37_legacy_subscribe_synthesises_sub_id_and_lifecycle_applies() {
     let clock = Arc::new(FakeClock::new(1_000_000));
     let cascade = CascadeCoordinator::new();
     let lifecycle = RefcountedLifecycleAdapter::new(Arc::clone(&cascade), Arc::clone(&clock));
-    let mut policy = LifecyclePolicy::release_with_default_grace();
+    let mut policy = LifecyclePolicy::release_default_grace();
     policy.grace_ms = 100;
     lifecycle.track_resource(
         ResourceKind::Shell,

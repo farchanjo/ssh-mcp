@@ -111,7 +111,7 @@ loom-aware, `CI.md:77`), so the model mirrors the state machine.
 
 ### 2. `ssh_run` disconnects only what it created (FR-006, FR-007)
 
-`session_id_from_connect` returns `(SessionId, ConnectOrigin)` with
+`connect_session_id` returns `(SessionId, ConnectOrigin)` with
 `enum ConnectOrigin { Created, Reused }`; `Connected` maps to `Created` and
 `Reused` to `Reused`. `Suggested` keeps the `Internal` error arm.
 
@@ -146,7 +146,7 @@ assumption.
 
 `execute_ssh_command` (`src/adapters/ssh/internal/client.rs:450-492`) computes
 `let deadline = time::Instant::now() + timeout;` once. The channel open and
-exec run under `time::timeout_at(deadline, open_and_exec_command(..))`; a
+exec run under `time::timeout_at(deadline, open_exec_command(..))`; a
 timeout there returns `SshCommandResponse { timed_out: true, exit_code: -1,
 stdout/stderr empty }` with no channel to close. On success the collection
 runs under `time::timeout_at(deadline, collect_sync_output(..))`; a timeout

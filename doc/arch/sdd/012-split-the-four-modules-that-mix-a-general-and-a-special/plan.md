@@ -43,7 +43,7 @@ change.
 ### 2. rmcp peer (FR-002, I-1, I-2)
 
 New `src/adapters/notifier/rmcp_peer_handle.rs` takes `PeerKey` (`:48`),
-`peer_key_from_context` (`:63`) and `RmcpPeerHandle` (`:194`) with its `impl`
+`peer_key` (`:63`) and `RmcpPeerHandle` (`:194`) with its `impl`
 (`:203`) and `impl PeerHandle` (`:227`). `rmcp_peer.rs` keeps `PeerTable`,
 `new_peer_table` and `use crate::adapters::notifier::rmcp_peer_handle::PeerKey;`.
 
@@ -65,19 +65,19 @@ where the module moved.
 
 New `src/adapters/ssh/internal/command.rs` takes the synchronous path:
 `execute_ssh_command` (`client.rs:450`), `collect_response` (`:472`),
-`open_channel_under_deadline` (`:507`), `bounded_open` (`:525`),
-`open_and_exec_command` (`:545`), `open_session_with_retry` (`:568`),
+`open_channel_deadline` (`:507`), `bounded_open` (`:525`),
+`open_exec_command` (`:545`), `open_session_retry` (`:568`),
 `open_backoff_ms` (`:591`), `collect_sync_output` (`:603`) and the `tests`
 submodules `deadline*`, `transient_open_errors`.
 
 New `src/adapters/ssh/internal/command_async.rs` takes the async path:
-`execute_ssh_command_async` (`:653`), `open_async_channel` (`:680`),
+`exec_command_async` (`:653`), `open_async_channel` (`:680`),
 `finish_open_channel` (`:709`), `handle_open_error` (`:716`),
-`is_transient_open_error` (`:743`), `wait_with_cancel` (`:755`),
+`is_transient_open` (`:743`), `wait_with_cancel` (`:755`),
 `exec_async_command` (`:769`), `CollectStop` (`:784`),
-`run_with_cancellation_and_timeout` (`:799`), `handle_cancellation` (`:830`),
+`run_cancel_timeout` (`:799`), `handle_cancellation` (`:830`),
 `handle_timeout` (`:855`), `timeout_step` (`:873`), `open_pty_shell` (`:911`),
-`execute_ssh_command_async_pty` (`:948`), `request_pty_on_channel` (`:972`),
+`exec_pty_async` (`:948`), `request_pty` (`:972`),
 `collect_async_output` (`:997`), `CollectBuffers` (`:1021`),
 `run_collect_loop` (`:1032`), `process_channel_msg` (`:1068`),
 `publish_stdout` (`:1103`), `publish_stderr` (`:1137`),
@@ -85,7 +85,7 @@ New `src/adapters/ssh/internal/command_async.rs` takes the async path:
 `terminal` test submodule (`:1552`).
 
 `client.rs` keeps `build_client_config` (`:91`), `parse_address` (`:152`),
-`connect_to_ssh_with_retry` (`:198`), `build_backoff` (`:237`),
+`connect_with_retry` (`:198`), `build_backoff` (`:237`),
 `execute_with_retry` (`:250`), `interpret_retry_result` (`:292`),
 `connect_to_ssh` (`:330`), `DEFAULT_KEY_NAMES` (`:368`),
 `discover_default_keys` (`:380`) and `build_auth_chain` (`:401`), with the

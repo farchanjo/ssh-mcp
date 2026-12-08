@@ -187,7 +187,7 @@ pub fn parse_address(address: &str) -> Result<(String, u16), String> {
     clippy::too_many_arguments,
     reason = "SSH connection requires many configuration parameters"
 )]
-pub async fn connect_to_ssh_with_retry(
+pub async fn connect_with_retry(
     address: &str,
     username: &str,
     password: Option<&str>,

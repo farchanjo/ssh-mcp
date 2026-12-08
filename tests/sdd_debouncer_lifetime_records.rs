@@ -90,7 +90,7 @@ fn session_records_every_measured_defect_with_its_file_line() {
 fn the_stop_decision_exists_once() {
     assert_eq!(occurrences(REGISTRY, "fn remove_debouncer"), 1);
     let release = REGISTRY
-        .split_once("pub fn release_if_idle_uri")
+        .split_once("pub fn release_idle_uri")
         .expect("the release function")
         .1;
     assert!(release.contains("self.remove_debouncer(kind, &id, occupied)"));
