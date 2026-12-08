@@ -45,22 +45,31 @@ pub const DEFAULT_GRACE_MS: u32 = 5_000;
 /// [`crate::ports::lifecycle_policy::LifecyclePolicyPort::snapshot`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
+#[repr(u8)]
 pub enum LifecycleState {
     /// The resource exists and has zero subscribers (or a positive
     /// `release_when_no_subs == false` policy keeps it pinned). Manual
     /// close paths transition directly from `Owned` to `Closed`.
-    Owned,
+    Owned = 0,
     /// At least one subscriber is currently observing the resource.
-    Observed,
+    Observed = 1,
     /// Subscribers dropped to zero, the policy requested release, and the
     /// adapter has armed a grace timer. A new subscribe before the timer
     /// fires cancels the timer and transitions back to [`Self::Observed`].
-    Releasing,
+    Releasing = 2,
     /// The resource has been torn down and any cascade hook has fired.
     /// Terminal state; further `on_subscribe` calls return
     /// [`crate::domain::error::DomainError::ResourceGone`].
-    Closed,
+    Closed = 3,
 }
+
+/// Decode table indexed by the stable byte tag, in discriminant order.
+const STATES: [LifecycleState; 4] = [
+    LifecycleState::Owned,
+    LifecycleState::Observed,
+    LifecycleState::Releasing,
+    LifecycleState::Closed,
+];
 
 impl LifecycleState {
     /// Stable byte tag used by the adapter's `AtomicU8` state encoding.
@@ -80,14 +89,8 @@ impl LifecycleState {
     /// `None` for any other value so callers can flag the bug rather than
     /// silently coerce to a default state.
     #[must_use]
-    pub const fn from_u8(tag: u8) -> Option<Self> {
-        match tag {
-            0 => Some(Self::Owned),
-            1 => Some(Self::Observed),
-            2 => Some(Self::Releasing),
-            3 => Some(Self::Closed),
-            _ => None,
-        }
+    pub fn from_u8(tag: u8) -> Option<Self> {
+        STATES.get(usize::from(tag)).copied()
     }
 
     /// True when the state is terminal (no further transitions allowed).
@@ -174,10 +177,21 @@ pub struct LifecycleSnapshot {
 #[cfg(test)]
 mod tests {
     use super::{
-        DEFAULT_GRACE_MS, LifecyclePolicy, LifecycleSnapshot, LifecycleState, ResourceKind,
+        DEFAULT_GRACE_MS, LifecyclePolicy, LifecycleSnapshot, LifecycleState, ResourceKind, STATES,
     };
 
     // --- Encoding / decoding ----------------------------------------
+
+    #[test]
+    fn discriminants_match_as_u8() {
+        // The table is the variant count: a missing entry fails here.
+        assert_eq!(STATES.len(), 4);
+        for (index, state) in STATES.iter().enumerate() {
+            assert_eq!(usize::from(state.as_u8()), index);
+            assert_eq!(usize::from(*state as u8), index);
+            assert_eq!(LifecycleState::from_u8(*state as u8), Some(*state));
+        }
+    }
 
     #[test]
     fn state_encodes_to_distinct_u8_tags() {

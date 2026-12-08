@@ -83,74 +83,90 @@ const OOB_PAYLOAD_CAP: usize = 1024;
 /// dispatch to the full rsync 3.2.x set so we can route fatal /
 /// advisory / semantic frames without losing fidelity.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[repr(u8)]
 pub enum MplexTag {
     /// `MSG_DATA = 0` — raw inner-protocol bytes.
-    Data,
+    Data = 7,
     /// `MSG_ERROR_XFER = 1` — per-file error.
-    ErrorXfer,
+    ErrorXfer = 8,
     /// `MSG_INFO = 2` — info message.
-    Info,
+    Info = 9,
     /// `MSG_ERROR = 3` — fatal error; caller must terminate.
-    Error,
+    Error = 10,
     /// `MSG_WARNING = 4`.
-    Warning,
+    Warning = 11,
     /// `MSG_ERROR_SOCKET = 5` — socket-layer error.
-    ErrorSocket,
+    ErrorSocket = 12,
     /// `MSG_LOG = 6`.
-    Log,
+    Log = 13,
     /// `MSG_CLIENT = 7`.
-    Client,
+    Client = 14,
     /// `MSG_ERROR_UTF8 = 8`.
-    ErrorUtf8,
+    ErrorUtf8 = 15,
     /// `MSG_REDO = 9` — reprocess indicated flist index.
-    Redo,
+    Redo = 16,
     /// `MSG_STATS = 10` — message has stats data for generator.
-    Stats,
+    Stats = 17,
     /// `MSG_IO_ERROR = 22` — sending side had an I/O error.
-    IoError,
+    IoError = 29,
     /// `MSG_IO_TIMEOUT = 33` — daemon's timeout value.
-    IoTimeout,
+    IoTimeout = 40,
     /// `MSG_NOOP = 42` — protocol-30 only do-nothing message.
-    Noop,
+    Noop = 49,
     /// `MSG_ERROR_EXIT = 86` — error exit synchronisation (v31+).
-    ErrorExit,
+    ErrorExit = 93,
     /// `MSG_SUCCESS = 100` — file index successfully updated.
-    Success,
+    Success = 107,
     /// `MSG_DELETED = 101` — file successfully deleted on receiver.
-    Deleted,
+    Deleted = 108,
     /// `MSG_NO_SEND = 102` — sender failed to open requested file.
-    NoSend,
+    NoSend = 109,
     /// Unknown tag byte. The biased byte is preserved so the caller
     /// can log + skip the frame.
     Unknown(u8),
 }
 
+/// One slot per biased wire byte, including the highest known tag.
+/// `wire_table_round_trips_every_known_tag` pins the last slot to
+/// `NoSend`, so a drifted value is caught there.
+const WIRE_TAG_TABLE_LEN: usize = 110;
+
+/// Decode table indexed by the *biased* wire byte (`tag + MPLEX_BASE`
+/// per `rsync.h` `enum msgcode`). The seven bytes below [`MPLEX_BASE`]
+/// and the gaps in `enum msgcode` stay `None`; [`MplexTag::from_wire`]
+/// falls back to `Unknown(byte)` for them.
+const WIRE_TAGS: [Option<MplexTag>; WIRE_TAG_TABLE_LEN] = {
+    let mut table = [None; WIRE_TAG_TABLE_LEN];
+    table[0x07] = Some(MplexTag::Data); // MSG_DATA = 0
+    table[0x08] = Some(MplexTag::ErrorXfer); // MSG_ERROR_XFER = 1
+    table[0x09] = Some(MplexTag::Info); // MSG_INFO = 2
+    table[0x0a] = Some(MplexTag::Error); // MSG_ERROR = 3
+    table[0x0b] = Some(MplexTag::Warning); // MSG_WARNING = 4
+    table[0x0c] = Some(MplexTag::ErrorSocket); // MSG_ERROR_SOCKET = 5
+    table[0x0d] = Some(MplexTag::Log); // MSG_LOG = 6
+    table[0x0e] = Some(MplexTag::Client); // MSG_CLIENT = 7
+    table[0x0f] = Some(MplexTag::ErrorUtf8); // MSG_ERROR_UTF8 = 8
+    table[0x10] = Some(MplexTag::Redo); // MSG_REDO = 9
+    table[0x11] = Some(MplexTag::Stats); // MSG_STATS = 10
+    table[0x1d] = Some(MplexTag::IoError); // MSG_IO_ERROR = 22
+    table[0x28] = Some(MplexTag::IoTimeout); // MSG_IO_TIMEOUT = 33
+    table[0x31] = Some(MplexTag::Noop); // MSG_NOOP = 42
+    table[0x5d] = Some(MplexTag::ErrorExit); // MSG_ERROR_EXIT = 86
+    table[0x6b] = Some(MplexTag::Success); // MSG_SUCCESS = 100
+    table[0x6c] = Some(MplexTag::Deleted); // MSG_DELETED = 101
+    table[0x6d] = Some(MplexTag::NoSend); // MSG_NO_SEND = 102
+    table
+};
+
 impl MplexTag {
     /// Convert a *biased* tag byte (the one read off the wire) into a
-    /// canonical [`MplexTag`].
+    /// canonical [`MplexTag`]. Unknown bytes are preserved as
+    /// [`MplexTag::Unknown`] so the decoder stays total.
     #[must_use]
-    pub const fn from_wire(byte: u8) -> Self {
-        match byte {
-            // tag + MPLEX_BASE (7) per rsync.h enum msgcode.
-            7 => Self::Data,         // MSG_DATA = 0
-            8 => Self::ErrorXfer,    // MSG_ERROR_XFER = 1
-            9 => Self::Info,         // MSG_INFO = 2
-            10 => Self::Error,       // MSG_ERROR = 3
-            11 => Self::Warning,     // MSG_WARNING = 4
-            12 => Self::ErrorSocket, // MSG_ERROR_SOCKET = 5
-            13 => Self::Log,         // MSG_LOG = 6
-            14 => Self::Client,      // MSG_CLIENT = 7
-            15 => Self::ErrorUtf8,   // MSG_ERROR_UTF8 = 8
-            16 => Self::Redo,        // MSG_REDO = 9
-            17 => Self::Stats,       // MSG_STATS = 10
-            29 => Self::IoError,     // MSG_IO_ERROR = 22
-            40 => Self::IoTimeout,   // MSG_IO_TIMEOUT = 33
-            49 => Self::Noop,        // MSG_NOOP = 42
-            93 => Self::ErrorExit,   // MSG_ERROR_EXIT = 86
-            107 => Self::Success,    // MSG_SUCCESS = 100
-            108 => Self::Deleted,    // MSG_DELETED = 101
-            109 => Self::NoSend,     // MSG_NO_SEND = 102
-            other => Self::Unknown(other),
+    pub fn from_wire(byte: u8) -> Self {
+        match WIRE_TAGS.get(usize::from(byte)) {
+            Some(Some(tag)) => *tag,
+            _ => Self::Unknown(byte),
         }
     }
 
@@ -662,7 +678,10 @@ async fn read_u32_le<R: AsyncRead + Unpin + Send>(r: &mut R) -> Result<u32, Doma
     reason = "test code uses unwrap/expect for brevity per project convention"
 )]
 mod tests {
-    use super::{MPLEX_BASE, MplexReader, MplexTag, MplexWriter, OOB_PAYLOAD_CAP};
+    use super::{
+        MPLEX_BASE, MplexReader, MplexTag, MplexWriter, OOB_PAYLOAD_CAP, WIRE_TAG_TABLE_LEN,
+        WIRE_TAGS,
+    };
     use crate::adapters::rsync::wire::session::WireSession;
     use tokio::io::duplex;
 
@@ -697,6 +716,58 @@ mod tests {
             let wire = tag.to_wire();
             let back = MplexTag::from_wire(wire);
             assert_eq!(tag, back, "wire byte {wire} did not round-trip");
+        }
+    }
+
+    /// Every fieldless [`MplexTag`] with its biased wire byte, in
+    /// `rsync.h` `enum msgcode` order. `MplexTag` carries `Unknown(u8)`,
+    /// so `tag as u8` does not compile (E0605); the discriminants are
+    /// pinned through this list instead.
+    const KNOWN_TAGS: [(MplexTag, u8); 18] = [
+        (MplexTag::Data, 0x07),
+        (MplexTag::ErrorXfer, 0x08),
+        (MplexTag::Info, 0x09),
+        (MplexTag::Error, 0x0a),
+        (MplexTag::Warning, 0x0b),
+        (MplexTag::ErrorSocket, 0x0c),
+        (MplexTag::Log, 0x0d),
+        (MplexTag::Client, 0x0e),
+        (MplexTag::ErrorUtf8, 0x0f),
+        (MplexTag::Redo, 0x10),
+        (MplexTag::Stats, 0x11),
+        (MplexTag::IoError, 0x1d),
+        (MplexTag::IoTimeout, 0x28),
+        (MplexTag::Noop, 0x31),
+        (MplexTag::ErrorExit, 0x5d),
+        (MplexTag::Success, 0x6b),
+        (MplexTag::Deleted, 0x6c),
+        (MplexTag::NoSend, 0x6d),
+    ];
+
+    #[test]
+    fn wire_table_round_trips_every_known_tag() {
+        for (tag, byte) in KNOWN_TAGS {
+            assert_eq!(tag.to_wire(), byte);
+            assert_eq!(MplexTag::from_wire(byte), tag);
+        }
+        assert_eq!(WIRE_TAGS.iter().flatten().count(), KNOWN_TAGS.len());
+        assert_eq!(WIRE_TAGS.len(), WIRE_TAG_TABLE_LEN);
+        assert_eq!(
+            WIRE_TAG_TABLE_LEN - 1,
+            usize::from(MplexTag::NoSend.to_wire())
+        );
+        for (index, entry) in WIRE_TAGS.iter().enumerate() {
+            let byte = u8::try_from(index).unwrap_or_default();
+            match entry {
+                Some(tag) => {
+                    assert_eq!(tag.to_wire(), byte, "table slot {index} is not its byte");
+                    assert_eq!(MplexTag::from_wire(byte), *tag);
+                }
+                None => assert_eq!(MplexTag::from_wire(byte), MplexTag::Unknown(byte)),
+            }
+        }
+        for byte in 0..MPLEX_BASE {
+            assert_eq!(MplexTag::from_wire(byte), MplexTag::Unknown(byte));
         }
     }
 

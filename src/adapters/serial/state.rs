@@ -24,7 +24,7 @@ use tokio::sync::mpsc;
 use tokio::sync::mpsc::error::TrySendError;
 use tokio::time::{MissedTickBehavior, interval};
 use tokio_serial::{
-    DataBits as SerialDataBits, FlowControl as TokioFlowControl, Parity as TokioParity, SerialPort,
+    DataBits as TokioDataBits, FlowControl as TokioFlowControl, Parity as TokioParity, SerialPort,
     SerialPortBuilderExt, SerialStream, StopBits as TokioStopBits,
 };
 use tokio_util::sync::CancellationToken;
@@ -359,10 +359,10 @@ pub fn open_port(config: &SerialConfig) -> Result<SerialId, SerialOpenError> {
 }
 
 fn open_native_stream(config: &SerialConfig) -> Result<SerialStream, SerialOpenError> {
-    let data_bits = into_tokio_data_bits(config.data_bits)
-        .ok_or(SerialOpenError::InvalidDataBits(config.data_bits))?;
+    let data_bits = SerialDataBits::try_from(config.data_bits)
+        .map_err(|_err| SerialOpenError::InvalidDataBits(config.data_bits))?;
     tokio_serial::new(&config.path, config.baud_rate)
-        .data_bits(data_bits)
+        .data_bits(data_bits.into_tokio())
         .stop_bits(config.stop_bits.into_tokio())
         .parity(config.parity.into_tokio())
         .flow_control(config.flow_control.into_tokio())
@@ -535,13 +535,51 @@ pub fn compensate_peer_cursor(uri: &str, bytes_dropped: u64) {
 // Internal helpers
 // ---------------------------------------------------------------------------
 
-const fn into_tokio_data_bits(bits: u8) -> Option<SerialDataBits> {
-    match bits {
-        5 => Some(SerialDataBits::Five),
-        6 => Some(SerialDataBits::Six),
-        7 => Some(SerialDataBits::Seven),
-        8 => Some(SerialDataBits::Eight),
-        _ => None,
+/// Data-bit width accepted by `tokio_serial`, with the configured byte
+/// as the discriminant.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[repr(u8)]
+enum SerialDataBits {
+    Five = 5,
+    Six = 6,
+    Seven = 7,
+    Eight = 8,
+}
+
+/// Decode table indexed by the configured data-bits byte. Only the
+/// four slots `5..=8` are populated; every other byte is rejected.
+const SERIAL_DATA_BITS: [Option<SerialDataBits>; 9] = [
+    None,
+    None,
+    None,
+    None,
+    None,
+    Some(SerialDataBits::Five),
+    Some(SerialDataBits::Six),
+    Some(SerialDataBits::Seven),
+    Some(SerialDataBits::Eight),
+];
+
+impl SerialDataBits {
+    const fn into_tokio(self) -> TokioDataBits {
+        match self {
+            Self::Five => TokioDataBits::Five,
+            Self::Six => TokioDataBits::Six,
+            Self::Seven => TokioDataBits::Seven,
+            Self::Eight => TokioDataBits::Eight,
+        }
+    }
+}
+
+impl TryFrom<u8> for SerialDataBits {
+    type Error = ();
+
+    fn try_from(bits: u8) -> Result<Self, Self::Error> {
+        SERIAL_DATA_BITS
+            .get(usize::from(bits))
+            .copied()
+            .flatten()
+            .ok_or(())
     }
 }
 
@@ -796,13 +834,35 @@ mod tests {
     }
 
     #[test]
-    fn data_bits_outside_5_to_8_round_trips_to_none() {
-        assert!(into_tokio_data_bits(4).is_none());
-        assert!(into_tokio_data_bits(9).is_none());
-        assert!(into_tokio_data_bits(0).is_none());
+    fn data_bits_outside_5_to_8_is_rejected() {
+        assert!(SerialDataBits::try_from(4).is_err());
+        assert!(SerialDataBits::try_from(9).is_err());
+        assert!(SerialDataBits::try_from(0).is_err());
         for bits in 5..=8 {
-            assert!(into_tokio_data_bits(bits).is_some(), "data_bits={bits}");
+            assert!(SerialDataBits::try_from(bits).is_ok(), "data_bits={bits}");
         }
+    }
+
+    #[test]
+    fn data_bits_try_from_maps_every_accepted_width() {
+        assert_eq!(SerialDataBits::Five as u8, 5);
+        assert_eq!(SerialDataBits::Six as u8, 6);
+        assert_eq!(SerialDataBits::Seven as u8, 7);
+        assert_eq!(SerialDataBits::Eight as u8, 8);
+        assert_eq!(SerialDataBits::try_from(5).ok(), Some(SerialDataBits::Five));
+        assert_eq!(SerialDataBits::try_from(6).ok(), Some(SerialDataBits::Six));
+        assert_eq!(
+            SerialDataBits::try_from(7).ok(),
+            Some(SerialDataBits::Seven)
+        );
+        assert_eq!(
+            SerialDataBits::try_from(8).ok(),
+            Some(SerialDataBits::Eight)
+        );
+        assert_eq!(SerialDataBits::Five.into_tokio(), TokioDataBits::Five);
+        assert_eq!(SerialDataBits::Six.into_tokio(), TokioDataBits::Six);
+        assert_eq!(SerialDataBits::Seven.into_tokio(), TokioDataBits::Seven);
+        assert_eq!(SerialDataBits::Eight.into_tokio(), TokioDataBits::Eight);
     }
 
     #[test]
