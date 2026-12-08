@@ -97,6 +97,19 @@ Prefer the LSP operations over text search for symbols: `documentSymbol`, `works
 - Test policy: a test module may call `unwrap` / `expect` under an
   `#[allow(..., reason = "…")]`; production code may not. The `reason` strings
   in `src/` point back to this line.
+- Source layers point inward: `bin` -> `composition` -> `infra` / `embed` ->
+  `application` / `adapters` -> `ports` -> `domain`; the layer table is
+  [docs/ARCHITECTURE.md → Layer rules](docs/ARCHITECTURE.md#layer-rules).
+- speckit keys live in `doc/arch/speckit.toml` (`project`, `git`,
+  `constitution`, `guard`, `crew`, `dedupe`, `adr`, `stats`, `semantic`,
+  `gitlab`, `hygiene`, `compliance`, `privacy`, `history`, `iac`, `decision`,
+  `roles`, `extraction`, `integration`, `lsp`, `workflow`, `deploy`); server
+  environment variables live in [docs/CONFIGURATION.md](docs/CONFIGURATION.md).
+- The speckit operating skill is the installed `speckit:speckit` plugin;
+  project procedures are in
+  [.claude/skills/ssh-mcp-dev/SKILL.md](.claude/skills/ssh-mcp-dev/SKILL.md).
+  [plugin/skills/speckit/SKILL.md](plugin/skills/speckit/SKILL.md) points at
+  both.
 - Rest of the map: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md),
   [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md), [docs/API.md](docs/API.md),
   [docs/LLM_GUIDE.md](docs/LLM_GUIDE.md).
