@@ -95,6 +95,10 @@ Prefer the LSP operations over text search for symbols: `documentSymbol`, `works
 - Test policy: a test module may call `unwrap` / `expect` under an
   `#[allow(..., reason = "…")]`; production code may not. The `reason` strings
   in `src/` point back to this line.
+- Windows: every checkout is LF-only (`.gitattributes` `eol=lf`), and the
+  Python MCP suite runs only the platform-neutral subset — a test that drives
+  a POSIX shell carries `@pytest.mark.posix_shell`; `SSH_MCP_TEST_TARGET`
+  runs the sshd-backed tests against a real endpoint.
 - Construction: one type per file, imported by its full `crate::` path with no
   `pub use` shim ([ADR 0014](doc/arch/adr/0014-module-and-type-moves.md));
   first-party port methods are nouns, not `get_`/`set_`
