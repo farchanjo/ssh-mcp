@@ -7,11 +7,9 @@ signatures that let them compile come first, so the tree is green before any
 gate lands; the four gates and their tests follow; the loom comment, the
 records, the gate and the commit plan close.
 
-Every file named below is in the file map of `plan.md`. Build rules for every
-task that builds: `RUSTC_WRAPPER=sccache` and `CARGO_BUILD_JOBS=4` stay
-exported; no `-j`, no `--release`, no `nice`/`taskset`; tests run with `cargo
-nextest run --test-threads num-cpus`, never `cargo test`; no `#[allow]` and no
-`#[expect]` is added; no test is ignored, deleted or weakened.
+Every file named below is in the file map of `plan.md`. The build rules for
+every task that builds are recorded once in the Task Breakdown intro of
+`doc/arch/sdd/003-direct-dependency-refresh/tasks.md`.
 
 - [x] **T001 Pin the resume outcome, the release and the residual, with the
   two port signatures they need.**

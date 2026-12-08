@@ -18,6 +18,8 @@ specScopeGlobs = [
   "CHANGELOG.md",
   "llms.txt",
   ".github/**",
+  "session.md",
+  "plugin/**",
 ]
 
 

@@ -59,11 +59,7 @@ Old:
 - `INTERNAL_ERROR` for registry-level failures (currently never raised — `subscribe` is infallible at runtime).
 ```
 
-New:
-
-```
-- `INTERNAL_ERROR` for registry-level failures — returned when a lane cap is reached: `SSH_MAX_SUBS_PER_URI` (default 16) on one URI, or `SSH_MAX_SUBS_TOTAL` server-wide. The message carries the domain display, for example `max subs per URI exceeded for forward://x/events (limit 16)`.
-```
+New: the corrected sentence recorded under FR-004 in `spec.md`.
 
 ### `docs/CONFIGURATION.md:149` and `:150` (FR-003)
 
