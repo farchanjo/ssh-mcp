@@ -44,6 +44,20 @@ changed.
   `SshExecuteBatchEntry`, `SshExecBatchResult`, `SshConnectResult`) stay
   together in `src/infra/mcp/results.rs`, because a short doc link between
   them would need a doc-only import under a new lint exception.
+- **The remaining first-party `get_*`/`set_*` methods are renamed to nouns and
+  25 deeply nested blocks flattened, with no behaviour change**, under
+  [ADR 0013](doc/arch/adr/0013-port-method-names.md): the port methods
+  `RsyncSftpFsPort::set_metadata` -> `metadata`, `LaneAdmin` /
+  `SubscriberLaneAsync` / `LocalSubscriberLaneAsync::set_filter` -> `filter`
+  and `set_inline_push` -> `inline_push`, the inherent `get_or_mint` -> `mint`,
+  `get_with_fingerprint` -> `with_fingerprint`, `get_file` -> `file`,
+  `get_meta` -> `meta`, `set_connect_gate` -> `connect_gate` and
+  `prompts::get_prompt` -> `prompts::prompt`, plus the test stubs `set_shell` /
+  `set_command` / `set_tail` -> `shell` / `command` / `tail`; the affected test
+  names move with their method. The rmcp `ServerHandler` methods `get_info` and
+  `get_prompt` keep their names. **The MCP wire is unchanged** — tool names,
+  arguments, response keys, error codes, push schemes, env vars and defaults
+  stay as they are.
 
 ## [7.2.0] — 2026-12-07
 

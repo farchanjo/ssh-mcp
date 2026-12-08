@@ -61,7 +61,7 @@ pub trait LocalSubscriberLaneAsync: Sync {
     /// - [`DomainError::SubNotFound`] for unknown lanes.
     /// - [`DomainError::InvalidArgument`] when the regex fails to
     ///   compile.
-    async fn set_filter(&self, sub_id: &SubId, filter: FilterRule) -> Result<(), DomainError>;
+    async fn filter(&self, sub_id: &SubId, filter: FilterRule) -> Result<(), DomainError>;
 
     /// Re-emit the lane buffer starting at `cursor` (within the
     /// adapter's replay window).

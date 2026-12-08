@@ -140,9 +140,7 @@ where
         is_dir: true,
         is_symlink: false,
     };
-    fs.set_metadata(session, scratch_dir, probe_meta)
-        .await
-        .is_ok()
+    fs.metadata(session, scratch_dir, probe_meta).await.is_ok()
 }
 
 async fn probe_symlink<F>(fs: &F, session: &SessionId, scratch_dir: &str) -> bool

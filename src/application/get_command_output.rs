@@ -176,20 +176,16 @@ where
         let deadline = Instant::now() + budget;
         loop {
             let entity = self.fetch_required(command_id).await?;
-            match entity.status {
-                CommandStatus::Completed | CommandStatus::Cancelled | CommandStatus::Failed => {
-                    return Ok(false);
-                }
-                CommandStatus::Running => {
-                    let now = Instant::now();
-                    if now >= deadline {
-                        return Ok(true);
-                    }
-                    let remaining = deadline.saturating_duration_since(now);
-                    let nap = remaining.min(WAIT_POLL_INTERVAL);
-                    sleep(nap).await;
-                }
+            if !matches!(entity.status, CommandStatus::Running) {
+                return Ok(false);
             }
+            let now = Instant::now();
+            if now >= deadline {
+                return Ok(true);
+            }
+            let remaining = deadline.saturating_duration_since(now);
+            let nap = remaining.min(WAIT_POLL_INTERVAL);
+            sleep(nap).await;
         }
     }
 }

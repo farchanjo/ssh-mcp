@@ -1057,17 +1057,23 @@ where
         let mut closed: Vec<PeerId> = Vec::new();
         let mut seen: HashSet<PeerId> = HashSet::new();
         for entry in &self.subscribers {
-            for sub in entry.value() {
-                if seen.insert(sub.peer_id.clone()) && sub.peer.is_closed() {
-                    closed.push(sub.peer_id.clone());
-                }
-            }
+            collect_closed_peer(entry.value(), &mut seen, &mut closed);
         }
         let dropped = closed.len();
         for peer_id in closed {
             self.drop_peer_sync(&peer_id);
         }
         dropped
+    }
+}
+
+/// Append the not-yet-seen `peer_id`s in `subs` whose transport has
+/// closed.
+fn collect_closed_peer(subs: &[Subscriber], seen: &mut HashSet<PeerId>, closed: &mut Vec<PeerId>) {
+    for sub in subs {
+        if seen.insert(sub.peer_id.clone()) && sub.peer.is_closed() {
+            closed.push(sub.peer_id.clone());
+        }
     }
 }
 

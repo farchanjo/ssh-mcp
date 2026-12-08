@@ -18,6 +18,11 @@ informed: []
   the same name on `LocalSubscriberLaneAsync` (`:230`);
 - `SubscriberLanePort::set_inline_push` (`src/ports/subscriber_lane.rs:166`).
 
+Review note 2026-12-08: the 0014 move relocated the traits — `metadata` is
+`src/ports/rsync_sftp_fs.rs:117`, `filter` is `src/ports/lane_admin.rs:57`
+and `src/ports/local_subscriber_lane_async.rs:64`, `inline_push` is
+`src/ports/lane_admin.rs:83`. The decision is unchanged.
+
 Two more are rmcp trait methods and cannot be renamed without breaking the
 `ServerHandler` impl: `get_info` (`src/infra/mcp/tool_router.rs:4234`) and
 `get_prompt` (`:4350`). The rest are first-party inherent methods, fakes and

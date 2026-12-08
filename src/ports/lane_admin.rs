@@ -54,7 +54,7 @@ pub trait LaneAdmin: fmt::Debug + Send + Sync + 'static {
     fn resume<'a>(&'a self, sub_id: &'a SubId) -> LaneFuture<'a, Result<bool, DomainError>>;
 
     /// Hot-reload the lane filter.
-    fn set_filter<'a>(
+    fn filter<'a>(
         &'a self,
         sub_id: &'a SubId,
         filter: FilterRule,
@@ -80,7 +80,7 @@ pub trait LaneAdmin: fmt::Debug + Send + Sync + 'static {
     /// Cold-path -- runs once per `sub_open`, never on the producer
     /// path. Sync because the underlying atomic store needs no
     /// `.await`.
-    fn set_inline_push(&self, sub_id: &SubId, enabled: bool) -> bool;
+    fn inline_push(&self, sub_id: &SubId, enabled: bool) -> bool;
 
     /// ADR 0012 phase 5 -- read the inline counters bundle for
     /// `sub_id`. Returns `None` for unknown lanes. The `inline_push`

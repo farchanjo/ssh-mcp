@@ -27,9 +27,7 @@ impl SetFilterUseCase {
     /// - [`DomainError::InvalidArgument`] when the regex fails to
     ///   compile.
     pub async fn execute(&self, req: SetFilterRequest) -> Result<SetFilterOutcome, DomainError> {
-        self.lane
-            .set_filter(&req.sub_id, req.filter.clone())
-            .await?;
+        self.lane.filter(&req.sub_id, req.filter.clone()).await?;
         Ok(SetFilterOutcome {
             sub_id: req.sub_id,
             filter: req.filter,
@@ -57,7 +55,7 @@ mod tests {
     use std::sync::Arc;
 
     #[tokio::test(flavor = "multi_thread")]
-    async fn set_filter_hot_reloads_regex() {
+    async fn filter_hot_reloads_regex() {
         let adapter = lane_admin_concrete();
         let lane: Arc<dyn LaneAdmin> = Arc::clone(&adapter) as Arc<dyn LaneAdmin>;
         let sub_id = adapter
@@ -85,7 +83,7 @@ mod tests {
     }
 
     #[tokio::test(flavor = "multi_thread")]
-    async fn set_filter_invalid_regex_returns_invalid_argument() {
+    async fn filter_invalid_regex_returns_invalid_argument() {
         let adapter = lane_admin_concrete();
         let lane: Arc<dyn LaneAdmin> = Arc::clone(&adapter) as Arc<dyn LaneAdmin>;
         let sub_id = adapter
@@ -109,7 +107,7 @@ mod tests {
     }
 
     #[tokio::test(flavor = "multi_thread")]
-    async fn set_filter_unknown_returns_sub_not_found() {
+    async fn filter_unknown_returns_sub_not_found() {
         let uc = SetFilterUseCase::new(lane_admin());
         let err = uc
             .execute(SetFilterRequest {
@@ -122,7 +120,7 @@ mod tests {
     }
 
     #[tokio::test(flavor = "multi_thread")]
-    async fn set_filter_clear_with_none_round_trips() {
+    async fn filter_clear_with_none_round_trips() {
         let adapter = lane_admin_concrete();
         let lane: Arc<dyn LaneAdmin> = Arc::clone(&adapter) as Arc<dyn LaneAdmin>;
         let sub_id = adapter

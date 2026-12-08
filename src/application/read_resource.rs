@@ -831,13 +831,13 @@ mod tests {
     }
 
     impl StubOutput {
-        fn set_shell(&self, snap: OutputSnapshot) {
+        fn shell(&self, snap: OutputSnapshot) {
             if let Ok(mut g) = self.shell.lock() {
                 *g = Some(snap);
             }
         }
 
-        fn set_command(&self, snap: OutputSnapshot) {
+        fn command(&self, snap: OutputSnapshot) {
             if let Ok(mut g) = self.command.lock() {
                 *g = Some(snap);
             }
@@ -873,7 +873,7 @@ mod tests {
     }
 
     impl StubRegistry {
-        fn set_tail(&self, kind: ResourceKind, id: &str, tail: Bytes) {
+        fn tail(&self, kind: ResourceKind, id: &str, tail: Bytes) {
             self.tails.insert((kind, id.to_string()), tail);
         }
     }
@@ -1140,7 +1140,7 @@ mod tests {
     async fn read_shell_returns_buffer_slice_and_advances_cursor() {
         let h = build_harness();
         seed_shell(&h.shells, "sh-1", "s-1").await;
-        h.output.set_shell(OutputSnapshot {
+        h.output.shell(OutputSnapshot {
             byte_cursor: 0,
             last_seq: 3,
             stdout: Bytes::from_static(b"hello world"),
@@ -1180,7 +1180,7 @@ mod tests {
     async fn read_shell_with_auto_cursor_returns_only_fresh_bytes() {
         let h = build_harness();
         seed_shell(&h.shells, "sh-1", "s-1").await;
-        h.output.set_shell(OutputSnapshot {
+        h.output.shell(OutputSnapshot {
             byte_cursor: 0,
             last_seq: 1,
             stdout: Bytes::from_static(b"hello world"),
@@ -1192,7 +1192,7 @@ mod tests {
                 .await
                 .expect("first");
         // Producer adds " more" -> total 16 bytes.
-        h.output.set_shell(OutputSnapshot {
+        h.output.shell(OutputSnapshot {
             byte_cursor: 0,
             last_seq: 2,
             stdout: Bytes::from_static(b"hello world more"),
@@ -1215,7 +1215,7 @@ mod tests {
     async fn read_shell_with_explicit_cursor_overrides_registry_state() {
         let h = build_harness();
         seed_shell(&h.shells, "sh-1", "s-1").await;
-        h.output.set_shell(OutputSnapshot {
+        h.output.shell(OutputSnapshot {
             byte_cursor: 0,
             last_seq: 1,
             stdout: Bytes::from_static(b"hello world"),
@@ -1251,7 +1251,7 @@ mod tests {
     async fn read_command_concatenates_stdout_and_stderr_lengths() {
         let h = build_harness();
         seed_command(&h.commands, "c-1", "s-1", "echo hi").await;
-        h.output.set_command(OutputSnapshot {
+        h.output.command(OutputSnapshot {
             byte_cursor: 0,
             last_seq: 5,
             stdout: Bytes::from_static(b"hi"),
@@ -1284,7 +1284,7 @@ mod tests {
     async fn read_command_second_auto_poll_with_no_new_bytes_returns_empty() {
         let h = build_harness();
         seed_command(&h.commands, "c-1", "s-1", "echo hi").await;
-        h.output.set_command(OutputSnapshot {
+        h.output.command(OutputSnapshot {
             byte_cursor: 0,
             last_seq: 5,
             stdout: Bytes::from_static(b"hi"),
@@ -1319,7 +1319,7 @@ mod tests {
     async fn read_command_cursor_landing_inside_stderr_slices_only_remaining_stderr() {
         let h = build_harness();
         seed_command(&h.commands, "c-1", "s-1", "echo hi").await;
-        h.output.set_command(OutputSnapshot {
+        h.output.command(OutputSnapshot {
             byte_cursor: 0,
             last_seq: 7,
             stdout: Bytes::from_static(b"hi"),
@@ -1500,7 +1500,7 @@ mod tests {
     async fn shell_cursor_advance_persists_across_consecutive_reads() {
         let h = build_harness();
         seed_shell(&h.shells, "sh-1", "s-1").await;
-        h.output.set_shell(OutputSnapshot {
+        h.output.shell(OutputSnapshot {
             byte_cursor: 0,
             last_seq: 1,
             stdout: Bytes::from_static(b"abcdef"),
@@ -1612,7 +1612,7 @@ mod tests {
         let mut h = build_harness();
         h.uc = h.uc.with_read_cap(10);
         seed_shell(&h.shells, "sh-cap", "s-1").await;
-        h.output.set_shell(OutputSnapshot {
+        h.output.shell(OutputSnapshot {
             byte_cursor: 0,
             last_seq: 1,
             stdout: Bytes::from_static(&[b'a'; 100]),
@@ -1654,7 +1654,7 @@ mod tests {
         let mut h = build_harness();
         h.uc = h.uc.with_read_cap(12);
         seed_command(&h.commands, "c-cap", "s-1", "echo hi").await;
-        h.output.set_command(OutputSnapshot {
+        h.output.command(OutputSnapshot {
             byte_cursor: 0,
             last_seq: 2,
             stdout: Bytes::from_static(&[b'a'; 10]),
@@ -1693,7 +1693,7 @@ mod tests {
         let mut h = build_harness();
         h.uc = h.uc.with_read_cap(10);
         seed_forward(&h.forwards, "f-cap", "s-1").await;
-        h.subscribers.set_tail(
+        h.subscribers.tail(
             ResourceKind::Forward,
             "f-cap",
             Bytes::from_static(b"0123456789abcdefghij"),
@@ -1730,7 +1730,7 @@ mod tests {
         let mut h = build_harness();
         h.uc = h.uc.with_read_cap(8);
         seed_shell(&h.shells, "sh-page", "s-1").await;
-        h.output.set_shell(OutputSnapshot {
+        h.output.shell(OutputSnapshot {
             byte_cursor: 0,
             last_seq: 1,
             stdout: Bytes::from_static(b"abcdefghijklmnopqrstuvwx"),
@@ -1743,24 +1743,23 @@ mod tests {
                 h.uc.execute(req("shell://sh-page/output?cursor=auto", "peer-page"))
                     .await
                     .expect("read");
-            match outcome {
+            let (data, cursor, buffer_size) = match outcome {
                 ReadResourceOutcome::Shell {
                     data,
                     cursor,
                     buffer_size,
                     ..
-                } => {
-                    assert!(cursor >= last_cursor, "cursor went backwards");
-                    assert_eq!(buffer_size, 24, "buffer_size must stay the full length");
-                    last_cursor = cursor;
-                    if data.is_empty() {
-                        break;
-                    }
-                    assert!(data.len() <= 8);
-                    collected.extend_from_slice(&data);
-                }
+                } => (data, cursor, buffer_size),
                 other => panic!("expected Shell, got {other:?}"),
+            };
+            assert!(cursor >= last_cursor, "cursor went backwards");
+            assert_eq!(buffer_size, 24, "buffer_size must stay the full length");
+            last_cursor = cursor;
+            if data.is_empty() {
+                break;
             }
+            assert!(data.len() <= 8);
+            collected.extend_from_slice(&data);
         }
         assert_eq!(collected, b"abcdefghijklmnopqrstuvwx");
         assert_eq!(last_cursor, 24);
@@ -1777,7 +1776,7 @@ mod tests {
         h.uc = h.uc.with_read_cap(6);
         seed_shell(&h.shells, "sh-utf8", "s-1").await;
         let full = "abcd😀ef".as_bytes().to_vec();
-        h.output.set_shell(OutputSnapshot {
+        h.output.shell(OutputSnapshot {
             byte_cursor: 0,
             last_seq: 1,
             stdout: Bytes::from(full.clone()),
@@ -1789,15 +1788,13 @@ mod tests {
                 h.uc.execute(req("shell://sh-utf8/output?cursor=auto", "peer-utf8"))
                     .await
                     .expect("read");
-            match outcome {
-                ReadResourceOutcome::Shell { data, .. } => {
-                    if data.is_empty() {
-                        break;
-                    }
-                    collected.extend_from_slice(&data);
-                }
-                other => panic!("expected Shell, got {other:?}"),
+            let ReadResourceOutcome::Shell { data, .. } = outcome else {
+                panic!("expected Shell, got {outcome:?}");
+            };
+            if data.is_empty() {
+                break;
             }
+            collected.extend_from_slice(&data);
         }
         assert_eq!(collected, full);
         assert!(std::str::from_utf8(&collected).is_ok());

@@ -299,7 +299,7 @@ async fn chaos_inline_peer_gc_evicts_during_fan_out() {
     let n = Arc::new(RecordingNotifier::default());
     let peer: Arc<dyn PeerHandle> = StubPeer::new(peer_id.as_str()) as Arc<dyn PeerHandle>;
     let lane = open_lane(&a, Arc::clone(&peer), "shell://gc/output").await;
-    lane.set_inline_push(true);
+    lane.inline_push(true);
 
     let br = bridge(Arc::clone(&a), Arc::clone(&n), 64);
     let gc_registry = Arc::clone(&registry);
@@ -374,7 +374,7 @@ async fn chaos_inline_mpsc_backpressure_lane_full() {
     let n = Arc::new(RecordingNotifier::default());
     let peer: Arc<dyn PeerHandle> = StubPeer::new("chaos-bp") as Arc<dyn PeerHandle>;
     let lane = open_lane(&a, Arc::clone(&peer), "shell://bp/output").await;
-    lane.set_inline_push(true);
+    lane.inline_push(true);
     let br = bridge(Arc::clone(&a), Arc::clone(&n), 32);
     // Fire enough fragments that the legacy lane mpsc would overflow.
     let payload = vec![0xAA_u8; 16];
@@ -492,7 +492,7 @@ async fn chaos_inline_fragments_under_concurrent_compose() {
     let n = Arc::new(RecordingNotifier::default());
     let peer: Arc<dyn PeerHandle> = StubPeer::new("chaos-compose") as Arc<dyn PeerHandle>;
     let lane = open_lane(&a, Arc::clone(&peer), "shell://compose/output").await;
-    lane.set_inline_push(true);
+    lane.inline_push(true);
     let br = bridge(Arc::clone(&a), Arc::clone(&n), 64);
 
     let mut set = JoinSet::new();
@@ -534,7 +534,7 @@ async fn chaos_inline_max_bytes_zero_edge() {
     let n = Arc::new(RecordingNotifier::default());
     let peer: Arc<dyn PeerHandle> = StubPeer::new("chaos-zero") as Arc<dyn PeerHandle>;
     let lane = open_lane(&a, Arc::clone(&peer), "shell://zero/output").await;
-    lane.set_inline_push(true);
+    lane.inline_push(true);
     let br = bridge(Arc::clone(&a), Arc::clone(&n), 0);
     let payload = vec![0xCC_u8; 100];
     br.notify_all_bytes("shell://zero/output", &payload).await;

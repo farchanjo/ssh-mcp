@@ -102,7 +102,7 @@ impl Node {
 struct Knobs {
     /// When set, every `symlink` call fails with [`DomainError::Sftp`].
     symlink_unsupported: AtomicBool,
-    /// When set, every `set_metadata` call fails with
+    /// When set, every `metadata` call fails with
     /// [`DomainError::Sftp`].
     setstat_unsupported: AtomicBool,
     /// When set, every `mkdir` call fails with [`DomainError::Sftp`],
@@ -166,7 +166,7 @@ impl FakeRsyncSftpFs {
             .store(true, Ordering::Release);
     }
 
-    /// Inject failure on every future `set_metadata` call.
+    /// Inject failure on every future `metadata` call.
     pub fn fail_setstat(&self) {
         self.inner
             .knobs
@@ -186,7 +186,7 @@ impl FakeRsyncSftpFs {
     /// Read back the bytes stored at `path`. `None` when the entry is
     /// missing or not a regular file.
     #[must_use]
-    pub fn get_file(&self, path: &str) -> Option<Bytes> {
+    pub fn file(&self, path: &str) -> Option<Bytes> {
         let node = self.inner.nodes.get(path)?;
         match &node.kind {
             Entry::File { bytes } => Some(bytes.clone()),
@@ -196,7 +196,7 @@ impl FakeRsyncSftpFs {
 
     /// Read back the metadata for `path`. `None` when missing.
     #[must_use]
-    pub fn get_meta(&self, path: &str) -> Option<RemoteMetadata> {
+    pub fn meta(&self, path: &str) -> Option<RemoteMetadata> {
         self.inner.nodes.get(path).map(|n| n.meta)
     }
 
@@ -409,7 +409,7 @@ impl RsyncSftpFsPort for FakeRsyncSftpFs {
         Ok(())
     }
 
-    async fn set_metadata(
+    async fn metadata(
         &self,
         _session_id: &SessionId,
         path: &str,
@@ -530,10 +530,7 @@ mod tests {
         fs.write_chunk(&s(), "/root/f.txt", 0, Bytes::from_static(b"hello"))
             .await
             .expect("write");
-        assert_eq!(
-            fs.get_file("/root/f.txt"),
-            Some(Bytes::from_static(b"hello"))
-        );
+        assert_eq!(fs.file("/root/f.txt"), Some(Bytes::from_static(b"hello")));
     }
 
     #[tokio::test]
@@ -547,7 +544,7 @@ mod tests {
             .await
             .expect("second");
         assert_eq!(
-            fs.get_file("/root/f.txt"),
+            fs.file("/root/f.txt"),
             Some(Bytes::from_static(b"hello world"))
         );
     }
@@ -590,9 +587,9 @@ mod tests {
         let fs = FakeRsyncSftpFs::new();
         fs.put_dir("/root", 0o755);
         fs.fail_setstat();
-        let meta = fs.get_meta("/root").expect("meta");
+        let meta = fs.meta("/root").expect("meta");
         let err = fs
-            .set_metadata(&s(), "/root", meta)
+            .metadata(&s(), "/root", meta)
             .await
             .expect_err("must err");
         assert!(format!("{err}").contains("setstat unsupported"));

@@ -240,14 +240,14 @@ where
             ));
         }
         let idx = read_ndx(ctx.reader, ctx.sess, ctx.ndx_in, negotiated).await?;
-        if idx == NDX_DONE {
-            if handle_phase_boundary(ctx, &mut phase, max_phase).await? {
-                return Ok(());
-            }
+        if idx != NDX_DONE {
+            validate_positive_idx(idx, phase)?;
+            process_one_file(ctx, idx, stats).await?;
             continue;
         }
-        validate_positive_idx(idx, phase)?;
-        process_one_file(ctx, idx, stats).await?;
+        if handle_phase_boundary(ctx, &mut phase, max_phase).await? {
+            return Ok(());
+        }
     }
 }
 

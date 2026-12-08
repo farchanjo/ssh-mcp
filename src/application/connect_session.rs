@@ -490,7 +490,7 @@ mod tests {
     /// connect.
     fn install_connect_gate(ssh: &FakeSshClient) -> Arc<Semaphore> {
         let gate = Arc::new(Semaphore::new(0));
-        ssh.set_connect_gate(Arc::clone(&gate));
+        ssh.connect_gate(Arc::clone(&gate));
         gate
     }
 

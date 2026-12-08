@@ -25,7 +25,7 @@ use rmcp::ErrorData as McpError;
 use rmcp::model::{ContentBlock, GetPromptResult, Prompt, PromptArgument, PromptMessage, Role};
 use serde_json::{Map, Value};
 
-/// Map shape consumed by [`get_prompt`]. Aliases `serde_json::Map`
+/// Map shape consumed by [`prompt`]. Aliases `serde_json::Map`
 /// (`BTreeMap`-backed) so the rmcp `GetPromptRequestParams::arguments`
 /// payload feeds directly into the catalogue without an extra clone.
 pub type PromptArguments = Map<String, Value>;
@@ -202,7 +202,7 @@ fn build_prompt_definition(def: &PromptDef) -> Prompt {
 ///
 /// - `invalid_request` when `name` is not in [`CATALOG`].
 /// - `invalid_params` when a required argument is missing.
-pub fn get_prompt(name: &str, args: &PromptArguments) -> Result<GetPromptResult, McpError> {
+pub fn prompt(name: &str, args: &PromptArguments) -> Result<GetPromptResult, McpError> {
     let def = CATALOG
         .iter()
         .find(|d| d.name == name)
@@ -379,7 +379,7 @@ fn render_chaos_resume(args: &PromptArguments) -> Result<String, McpError> {
 
 #[cfg(test)]
 mod tests {
-    use super::{CATALOG, PromptArguments, get_prompt, list_prompts};
+    use super::{CATALOG, PromptArguments, list_prompts, prompt};
     use rmcp::model::ContentBlock;
     use serde_json::{Value, json};
 
@@ -441,7 +441,7 @@ mod tests {
             ("username", json!("alice")),
             ("command", json!("uptime")),
         ]);
-        let result = get_prompt("run_one_shot_command", &args).expect("prompt body");
+        let result = prompt("run_one_shot_command", &args).expect("prompt body");
         let message = result.messages.first().expect("at least one message");
         let ContentBlock::Text(content) = &message.content else {
             panic!("expected text content");
@@ -456,21 +456,21 @@ mod tests {
     #[test]
     fn get_prompt_unknown_name_returns_invalid_request() {
         let args = PromptArguments::new();
-        let err = get_prompt("nope", &args).expect_err("must fail");
+        let err = prompt("nope", &args).expect_err("must fail");
         assert!(err.message.contains("unknown prompt"));
     }
 
     #[test]
     fn get_prompt_missing_required_argument_yields_invalid_params() {
         let args = build_args(&[("agent_id", Value::Null)]);
-        let err = get_prompt("cleanup_agent", &args).expect_err("must fail");
+        let err = prompt("cleanup_agent", &args).expect_err("must fail");
         assert!(err.message.contains("agent_id"));
     }
 
     #[test]
     fn render_investigate_lists_three_steps() {
         let args = build_args(&[("session_id", json!("sess-x"))]);
-        let result = get_prompt("investigate_session", &args).expect("body");
+        let result = prompt("investigate_session", &args).expect("body");
         let ContentBlock::Text(content) = &result.messages[0].content else {
             panic!("text expected");
         };
@@ -482,7 +482,7 @@ mod tests {
     #[test]
     fn cleanup_agent_renders_disconnect_agent_call() {
         let args = build_args(&[("agent_id", json!("host-9"))]);
-        let result = get_prompt("cleanup_agent", &args).expect("body");
+        let result = prompt("cleanup_agent", &args).expect("body");
         let ContentBlock::Text(content) = &result.messages[0].content else {
             panic!("text expected");
         };
@@ -509,7 +509,7 @@ mod tests {
             ("session_id", json!("s-1")),
             ("command", json!("tail -f /var/log/app.log")),
         ]);
-        let result = get_prompt("push_first_long_command", &args).expect("body");
+        let result = prompt("push_first_long_command", &args).expect("body");
         let ContentBlock::Text(content) = &result.messages[0].content else {
             panic!("text expected");
         };
@@ -525,7 +525,7 @@ mod tests {
             ("session_id", json!("s-2")),
             ("prompt_pattern", json!("$ ")),
         ]);
-        let result = get_prompt("push_first_interactive_shell", &args).expect("body");
+        let result = prompt("push_first_interactive_shell", &args).expect("body");
         let ContentBlock::Text(content) = &result.messages[0].content else {
             panic!("text expected");
         };
@@ -541,7 +541,7 @@ mod tests {
             ("local_path", json!("/tmp/x")),
             ("remote_path", json!("/r/x")),
         ]);
-        let result = get_prompt("push_first_file_transfer", &args).expect("body");
+        let result = prompt("push_first_file_transfer", &args).expect("body");
         let ContentBlock::Text(content) = &result.messages[0].content else {
             panic!("text expected");
         };
@@ -553,13 +553,13 @@ mod tests {
     #[test]
     fn subscription_render_hygiene_audit_supports_optional_prefix() {
         let mut args = PromptArguments::new();
-        let result = get_prompt("subscription_hygiene_audit", &args).expect("body");
+        let result = prompt("subscription_hygiene_audit", &args).expect("body");
         let ContentBlock::Text(content) = &result.messages[0].content else {
             panic!("text expected");
         };
         assert!(content.text.contains("all schemes"));
         args.insert("uri_prefix".to_string(), json!("shell://"));
-        let with_prefix = get_prompt("subscription_hygiene_audit", &args).expect("body");
+        let with_prefix = prompt("subscription_hygiene_audit", &args).expect("body");
         let ContentBlock::Text(content) = &with_prefix.messages[0].content else {
             panic!("text expected");
         };
@@ -569,14 +569,14 @@ mod tests {
     #[test]
     fn push_first_long_command_missing_session_id_returns_invalid_params() {
         let args = build_args(&[("command", json!("uptime"))]);
-        let err = get_prompt("push_first_long_command", &args).expect_err("must fail");
+        let err = prompt("push_first_long_command", &args).expect_err("must fail");
         assert!(err.message.contains("session_id"));
     }
 
     #[test]
     fn push_first_long_command_missing_command_returns_invalid_params() {
         let args = build_args(&[("session_id", json!("s-1"))]);
-        let err = get_prompt("push_first_long_command", &args).expect_err("must fail");
+        let err = prompt("push_first_long_command", &args).expect_err("must fail");
         assert!(err.message.contains("command"));
     }
 
@@ -584,7 +584,7 @@ mod tests {
     fn subscription_render_hygiene_audit_rejects_non_string_uri_prefix() {
         let mut args = PromptArguments::new();
         args.insert("uri_prefix".to_string(), json!(123));
-        let err = get_prompt("subscription_hygiene_audit", &args).expect_err("must fail");
+        let err = prompt("subscription_hygiene_audit", &args).expect_err("must fail");
         assert!(err.message.contains("uri_prefix"));
     }
 
@@ -593,7 +593,7 @@ mod tests {
         let mut args = PromptArguments::new();
         args.insert("sub_id".to_string(), json!("x"));
         args.insert("from_cursor".to_string(), json!("not a number"));
-        let err = get_prompt("chaos_resume_after_disconnect", &args).expect_err("must fail");
+        let err = prompt("chaos_resume_after_disconnect", &args).expect_err("must fail");
         assert!(err.message.contains("from_cursor"));
     }
 
@@ -614,7 +614,7 @@ mod tests {
     fn chaos_resume_uses_sub_id_and_optional_cursor() {
         let mut args = PromptArguments::new();
         args.insert("sub_id".to_string(), json!("019"));
-        let result = get_prompt("chaos_resume_after_disconnect", &args).expect("body");
+        let result = prompt("chaos_resume_after_disconnect", &args).expect("body");
         let ContentBlock::Text(content) = &result.messages[0].content else {
             panic!("text expected");
         };
@@ -624,7 +624,7 @@ mod tests {
                 .contains("sub_replay(sub_id=019, from_cursor=0)")
         );
         args.insert("from_cursor".to_string(), json!(2_048));
-        let with_cursor = get_prompt("chaos_resume_after_disconnect", &args).expect("body");
+        let with_cursor = prompt("chaos_resume_after_disconnect", &args).expect("body");
         let ContentBlock::Text(content) = &with_cursor.messages[0].content else {
             panic!("text expected");
         };

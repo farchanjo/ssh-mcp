@@ -195,7 +195,7 @@ where
     /// Returns `None` when the lane has not opted in or when the
     /// window is empty. Pure data composition: no `.await`, no locks,
     /// no shard guards held. The `Acquire` load on `inline_push`
-    /// pairs with the `Release` store in `LaneState::set_inline_push`.
+    /// pairs with the `Release` store in `LaneState::inline_push`.
     ///
     /// ADR 0012 phase 5 (D1 fix) -- cursor source is the lane's
     /// existing `cursor` byte-anchor atomic, advanced atomically here
@@ -464,6 +464,11 @@ where
         });
     }
 
+    /// Drop every byte already queued on `receiver` without awaiting.
+    fn drain_pending(receiver: &mut mpsc::Receiver<Bytes>) {
+        while receiver.try_recv().is_ok() {}
+    }
+
     /// Drain the per-URI channel FIFO, coalescing windows before ship.
     ///
     /// One flush accumulates every window that is immediately available,
@@ -500,17 +505,17 @@ where
             let first = match timeout(INLINE_CONSUMER_IDLE_CHECK, rx.recv()).await {
                 Ok(Some(window)) => window,
                 Ok(None) => break,
-                Err(_elapsed) => {
-                    let removed =
-                        channels.remove_if(&uri, |_, _| lanes.lanes_for_uri(&uri).is_empty());
-                    if removed.is_some() {
-                        // The URI had no lanes; drop any last-moment
-                        // enqueue for safety, then exit.
-                        while rx.try_recv().is_ok() {}
-                        break;
-                    }
-                    continue;
+                Err(_elapsed)
+                    if channels
+                        .remove_if(&uri, |_, _| lanes.lanes_for_uri(&uri).is_empty())
+                        .is_some() =>
+                {
+                    // The URI had no lanes; drop any last-moment
+                    // enqueue for safety, then exit.
+                    Self::drain_pending(&mut rx);
+                    break;
                 }
+                Err(_elapsed) => continue,
             };
             let pending =
                 Self::accumulate(&mut rx, first, flush_at, max_pending, coalesce_ms).await;
@@ -905,7 +910,7 @@ mod tests {
     async fn compose_returns_payload_when_inline_push_on() {
         let a = adapter();
         let lane = open_lane(&a, StubPeer::new("p1"), "shell://x/output").await;
-        a.set_inline_push(&lane.sub_id, true);
+        a.inline_push(&lane.sub_id, true);
         let fragments = LaneFanoutBridge::<UuidIds, RecordingNotifier>::compose_inline_payload(
             &lane,
             "shell://x/output",
@@ -925,7 +930,7 @@ mod tests {
     async fn seq_monotonic_per_lane() {
         let a = adapter();
         let lane = open_lane(&a, StubPeer::new("p1"), "shell://x/output").await;
-        a.set_inline_push(&lane.sub_id, true);
+        a.inline_push(&lane.sub_id, true);
         let p0 = LaneFanoutBridge::<UuidIds, RecordingNotifier>::compose_inline_payload(
             &lane,
             "shell://x/output",
@@ -953,7 +958,7 @@ mod tests {
     async fn cursor_monotonic_per_lane() {
         let a = adapter();
         let lane = open_lane(&a, StubPeer::new("p1"), "shell://x/output").await;
-        a.set_inline_push(&lane.sub_id, true);
+        a.inline_push(&lane.sub_id, true);
         let p0 = LaneFanoutBridge::<UuidIds, RecordingNotifier>::compose_inline_payload(
             &lane,
             "shell://x/output",
@@ -984,7 +989,7 @@ mod tests {
         // never reuses a seq already assigned to a trailing fragment.
         let a = adapter();
         let lane = open_lane(&a, StubPeer::new("peer-bug4"), "shell://x/output").await;
-        a.set_inline_push(&lane.sub_id, true);
+        a.inline_push(&lane.sub_id, true);
         // 64 KiB at a 32 KiB cap -> 2 fragments, seq 0 and 1.
         let first = LaneFanoutBridge::<UuidIds, RecordingNotifier>::compose_inline_payload(
             &lane,
@@ -1016,7 +1021,7 @@ mod tests {
         let n = Arc::new(RecordingNotifier::default());
         let b = bridge(Arc::clone(&a), Arc::clone(&n), DEFAULT_INLINE_MAX_BYTES);
         let lane = open_lane(&a, StubPeer::new("peer-order"), "shell://x/output").await;
-        a.set_inline_push(&lane.sub_id, true);
+        a.inline_push(&lane.sub_id, true);
 
         b.notify_lanes_inline("shell://x/output", b"AAAA");
         b.notify_lanes_inline("shell://x/output", b"BBBBBB");
@@ -1046,7 +1051,7 @@ mod tests {
         let n = Arc::new(RecordingNotifier::default());
         let b = bridge(Arc::clone(&a), Arc::clone(&n), DEFAULT_INLINE_MAX_BYTES);
         let lane = open_lane(&a, StubPeer::new("peer-fifo"), "shell://x/output").await;
-        a.set_inline_push(&lane.sub_id, true);
+        a.inline_push(&lane.sub_id, true);
 
         // Drive the synchronous producer hook twice in a row on this
         // thread (mirrors one resource reader task's sequential writes).
@@ -1091,7 +1096,7 @@ mod tests {
         let n = Arc::new(RecordingNotifier::default());
         let b = coalescing_bridge(Arc::clone(&a), Arc::clone(&n), DEFAULT_INLINE_MAX_BYTES, 50);
         let lane = open_lane(&a, StubPeer::new("peer-burst"), "shell://x/output").await;
-        a.set_inline_push(&lane.sub_id, true);
+        a.inline_push(&lane.sub_id, true);
 
         let mut produced = Vec::new();
         for i in 0_u16..1_000 {
@@ -1128,7 +1133,7 @@ mod tests {
         let n = Arc::new(RecordingNotifier::default());
         let b = coalescing_bridge(Arc::clone(&a), Arc::clone(&n), 1_024, 50);
         let lane = open_lane(&a, StubPeer::new("peer-coalesce"), "shell://x/output").await;
-        a.set_inline_push(&lane.sub_id, true);
+        a.inline_push(&lane.sub_id, true);
 
         for _ in 0..3 {
             b.notify_lanes_inline("shell://x/output", &[b'z'; 1_024]);
@@ -1161,7 +1166,7 @@ mod tests {
         let n = Arc::new(RecordingNotifier::default());
         let b = coalescing_bridge(Arc::clone(&a), Arc::clone(&n), DEFAULT_INLINE_MAX_BYTES, 0);
         let lane = open_lane(&a, StubPeer::new("peer-nocoalesce"), "shell://x/output").await;
-        a.set_inline_push(&lane.sub_id, true);
+        a.inline_push(&lane.sub_id, true);
 
         b.notify_lanes_inline("shell://x/output", b"first");
         b.notify_lanes_inline("shell://x/output", b"second");
@@ -1180,7 +1185,7 @@ mod tests {
         let n = Arc::new(RecordingNotifier::default());
         let b = bridge(Arc::clone(&a), Arc::clone(&n), DEFAULT_INLINE_MAX_BYTES);
         let lane = open_lane(&a, StubPeer::new("peer-replace"), "shell://x/output").await;
-        a.set_inline_push(&lane.sub_id, true);
+        a.inline_push(&lane.sub_id, true);
         let (dead_tx, dead_rx) = mpsc::channel(4);
         drop(dead_rx);
         b.inline_channels
@@ -1201,7 +1206,7 @@ mod tests {
         let n = Arc::new(RecordingNotifier::default());
         let b = coalescing_bridge(Arc::clone(&a), Arc::clone(&n), 0, 50);
         let lane = open_lane(&a, StubPeer::new("peer-zero-cap"), "shell://x/output").await;
-        a.set_inline_push(&lane.sub_id, true);
+        a.inline_push(&lane.sub_id, true);
 
         let mut produced = Vec::new();
         for i in 0_u16..100 {
@@ -1257,7 +1262,7 @@ mod tests {
         let n = Arc::new(RecordingNotifier::default());
         let b = bridge(Arc::clone(&a), Arc::clone(&n), DEFAULT_INLINE_MAX_BYTES);
         let lane = open_lane(&a, StubPeer::new("peer-inline"), "shell://x/output").await;
-        a.set_inline_push(&lane.sub_id, true);
+        a.inline_push(&lane.sub_id, true);
         let bytes: Vec<u8> = (0_u8..10).collect();
         b.notify_all_bytes("shell://x/output", &bytes).await;
         let inline = n.inline_events.lock().unwrap().clone();
@@ -1298,7 +1303,7 @@ mod tests {
         let n = Arc::new(RecordingNotifier::default());
         let b = bridge(Arc::clone(&a), Arc::clone(&n), 32 * 1024);
         let lane = open_lane(&a, StubPeer::new("peer-split"), "shell://x/output").await;
-        a.set_inline_push(&lane.sub_id, true);
+        a.inline_push(&lane.sub_id, true);
         let bytes = vec![b'a'; 64 * 1024];
         b.notify_all_bytes("shell://x/output", &bytes).await;
         let inline = n.inline_events.lock().unwrap().clone();
@@ -1323,7 +1328,7 @@ mod tests {
         let n = Arc::new(RecordingNotifier::default());
         let b = bridge(Arc::clone(&a), Arc::clone(&n), 32 * 1024);
         let lane = open_lane(&a, StubPeer::new("peer-utf8"), "shell://x/output").await;
-        a.set_inline_push(&lane.sub_id, true);
+        a.inline_push(&lane.sub_id, true);
         let mut bytes = vec![b'a'; (32 * 1024) - 1];
         bytes.extend_from_slice(&[0xC3, 0xA9]);
         bytes.extend_from_slice(b"trailing");
@@ -1348,7 +1353,7 @@ mod tests {
         let n = Arc::new(RecordingNotifier::default());
         let b = bridge(Arc::clone(&a), Arc::clone(&n), 32 * 1024);
         let lane = open_lane(&a, StubPeer::new("peer-counter"), "shell://x/output").await;
-        a.set_inline_push(&lane.sub_id, true);
+        a.inline_push(&lane.sub_id, true);
         let total = 96_usize * 1024;
         let bytes = vec![b'a'; total];
         b.notify_all_bytes("shell://x/output", &bytes).await;
@@ -1374,7 +1379,7 @@ mod tests {
         let n = Arc::new(RecordingNotifier::default());
         let b = bridge(Arc::clone(&a), Arc::clone(&n), 32 * 1024);
         let lane = open_lane(&a, StubPeer::new("peer-both"), "shell://x/output").await;
-        a.set_inline_push(&lane.sub_id, true);
+        a.inline_push(&lane.sub_id, true);
         b.notify_all_bytes("shell://x/output", b"hello").await;
         let inline = n.inline_events.lock().unwrap().clone();
         let legacy = n.resource_events.lock().unwrap().clone();
@@ -1402,7 +1407,7 @@ mod tests {
         let n = Arc::new(RecordingNotifier::default());
         let b = bridge(Arc::clone(&a), Arc::clone(&n), DEFAULT_INLINE_MAX_BYTES);
         let lane = open_lane(&a, StubPeer::new("peer-pause"), "shell://x/output").await;
-        a.set_inline_push(&lane.sub_id, true);
+        a.inline_push(&lane.sub_id, true);
         a.pause(&lane.sub_id).await.unwrap();
         b.notify_all_bytes("shell://x/output", b"while-paused")
             .await;
@@ -1495,7 +1500,7 @@ mod tests {
         let n = Arc::new(RecordingNotifier::default());
         let b = bridge(Arc::clone(&a), Arc::clone(&n), DEFAULT_INLINE_MAX_BYTES);
         let lane = open_lane(&a, StubPeer::new("peer-gap"), "shell://x/output").await;
-        a.set_inline_push(&lane.sub_id, true);
+        a.inline_push(&lane.sub_id, true);
         b.notify_all_bytes("shell://x/output", b"aaaaa").await;
         a.pause(&lane.sub_id).await.unwrap();
         b.notify_all_bytes("shell://x/output", b"bbbbb").await;
@@ -1521,7 +1526,7 @@ mod tests {
         let n = Arc::new(RecordingNotifier::default());
         let b = bridge(Arc::clone(&a), Arc::clone(&n), DEFAULT_INLINE_MAX_BYTES);
         let lane = open_lane(&a, StubPeer::new("peer-counters"), "shell://x/output").await;
-        a.set_inline_push(&lane.sub_id, true);
+        a.inline_push(&lane.sub_id, true);
         a.pause(&lane.sub_id).await.unwrap();
         b.notify_all_bytes("shell://x/output", b"while-paused")
             .await;
@@ -1552,7 +1557,7 @@ mod tests {
         let n = Arc::new(RecordingNotifier::default());
         let b = bridge(Arc::clone(&a), Arc::clone(&n), DEFAULT_INLINE_MAX_BYTES);
         let lane = open_lane(&a, StubPeer::new("peer-inline-only"), "shell://x/output").await;
-        a.set_inline_push(&lane.sub_id, true);
+        a.inline_push(&lane.sub_id, true);
         a.pause(&lane.sub_id).await.unwrap();
         b.notify_inline_bytes("shell://x/output", b"paused").await;
         assert!(n.inline_events.lock().unwrap().is_empty());
@@ -1580,7 +1585,7 @@ mod tests {
             100,
         );
         let lane = open_lane(&a, StubPeer::new("peer-prepare"), "shell://x/output").await;
-        a.set_inline_push(&lane.sub_id, true);
+        a.inline_push(&lane.sub_id, true);
 
         b.notify_lanes_inline("shell://x/output", b"aa");
         let delivered = wait_inline_events(&n, 1).await;
@@ -1623,7 +1628,7 @@ mod tests {
             100,
         );
         let lane = open_lane(&a, StubPeer::new("peer-ship"), "shell://x/output").await;
-        a.set_inline_push(&lane.sub_id, true);
+        a.inline_push(&lane.sub_id, true);
 
         b.notify_lanes_inline("shell://x/output", b"queued");
         a.pause(&lane.sub_id).await.unwrap();

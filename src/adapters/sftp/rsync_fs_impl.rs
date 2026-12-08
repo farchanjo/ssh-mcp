@@ -3,7 +3,7 @@
 //! Distinct from [`crate::adapters::sftp::russh_sftp_adapter::RusshSftpAdapter`] (legacy `ssh_upload` / `ssh_download`):
 //! exposes a fine-grained "remote filesystem" surface
 //! (`readdir`, `lstat`, `read_link`, `mkdir`, `rmdir`, `remove_file`,
-//! `symlink`, `set_metadata`, `read_chunk`, `write_chunk`) that the
+//! `symlink`, `metadata`, `read_chunk`, `write_chunk`) that the
 //! ADR 0011 SFTP rsync transport drives directly.
 //!
 //! Each port operation opens its own short-lived SFTP channel through
@@ -206,7 +206,7 @@ impl RsyncSftpFsPort for RusshRsyncSftpFs {
         Ok(())
     }
 
-    async fn set_metadata(
+    async fn metadata(
         &self,
         session_id: &SessionId,
         path: &str,
@@ -515,7 +515,7 @@ mod tests {
             is_symlink: false,
         };
         let err = fs
-            .set_metadata(&SessionId::new("missing".to_string()), "/x", meta)
+            .metadata(&SessionId::new("missing".to_string()), "/x", meta)
             .await
             .expect_err("must err");
         assert!(matches!(err, DomainError::SessionNotFound(_)));

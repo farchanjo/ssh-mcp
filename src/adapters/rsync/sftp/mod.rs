@@ -649,7 +649,7 @@ impl RsyncSftpFsPort for NoopFs {
         Err(DomainError::RsyncProtocolError(STUB_DETAIL.to_string()))
     }
 
-    async fn set_metadata(
+    async fn metadata(
         &self,
         _session_id: &SessionId,
         _path: &str,
@@ -1171,7 +1171,7 @@ where
             is_dir: false,
             is_symlink: false,
         };
-        if let Err(err) = self.fs.set_metadata(session_id, &abs, meta).await {
+        if let Err(err) = self.fs.metadata(session_id, &abs, meta).await {
             // Setstat failures are non-fatal — surface as FileFailed
             // tagged with SFTP_FEATURE_MISSING so the LLM host knows the
             // bytes landed but the metadata did not.
@@ -1365,7 +1365,7 @@ mod tests {
         ));
         // The destination must carry the seeded file.
         assert_eq!(
-            fs.get_file("/dst/a.txt"),
+            fs.file("/dst/a.txt"),
             Some(bytes::Bytes::from_static(b"hello"))
         );
         t.close(&outcome.rsync_id).await.expect("close");
@@ -1393,7 +1393,7 @@ mod tests {
                 _ => break,
             }
         }
-        assert!(fs.get_file("/dst/a.txt").is_none());
+        assert!(fs.file("/dst/a.txt").is_none());
         t.close(&outcome.rsync_id).await.expect("close");
     }
 
@@ -1471,7 +1471,7 @@ mod tests {
         assert_eq!(stats.files_done, 0);
         assert_eq!(stats.files_skipped, 1);
         // Destination must remain untouched.
-        assert!(fs.get_file("/dst/a.txt").is_none());
+        assert!(fs.file("/dst/a.txt").is_none());
     }
 
     #[tokio::test]
@@ -1503,7 +1503,7 @@ mod tests {
         assert_eq!(stats.files_done, 1);
         assert_eq!(stats.bytes_transferred, 11);
         assert_eq!(
-            fs.get_file("/dst/a.txt"),
+            fs.file("/dst/a.txt"),
             Some(bytes::Bytes::from_static(b"hello world"))
         );
         let events = drain_events(&mut rx).await;
@@ -1540,7 +1540,7 @@ mod tests {
             .await
             .expect("ok");
         assert_eq!(stats.files_done, 0);
-        assert!(fs.get_file("/dst/a.txt").is_none());
+        assert!(fs.file("/dst/a.txt").is_none());
     }
 
     #[tokio::test]
@@ -1569,7 +1569,7 @@ mod tests {
             .await
             .expect("ok");
         assert_eq!(stats.files_deleted, 1);
-        assert!(fs.get_file("/dst/old.txt").is_none());
+        assert!(fs.file("/dst/old.txt").is_none());
     }
 
     #[tokio::test]

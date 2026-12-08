@@ -96,7 +96,7 @@ impl RmcpPeerHandle {
     #[must_use]
     pub fn resolve(ctx: &RequestContext<RoleServer>, table: &Arc<PeerTable>) -> Self {
         let key = peer_key(ctx);
-        let id = table.get_or_mint(key, ctx.peer.clone());
+        let id = table.mint(key, ctx.peer.clone());
         Self {
             id,
             peer: ctx.peer.clone(),

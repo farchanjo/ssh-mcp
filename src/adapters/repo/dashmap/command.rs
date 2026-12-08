@@ -183,11 +183,12 @@ impl DashMapCommandRepo {
             .unwrap_or_default();
         let mut acc = Vec::with_capacity(ids.len());
         for id in &ids {
-            if let Some(entry) = self.by_id.get(id) {
-                let entity = entry.value().clone();
-                if status.is_none_or(|filter| filter.matches(entity.status)) {
-                    acc.push(entity);
-                }
+            let Some(entry) = self.by_id.get(id) else {
+                continue;
+            };
+            let entity = entry.value().clone();
+            if status.is_none_or(|filter| filter.matches(entity.status)) {
+                acc.push(entity);
             }
         }
         acc

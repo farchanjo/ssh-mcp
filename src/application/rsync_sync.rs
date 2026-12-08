@@ -633,31 +633,37 @@ async fn pump_progress_events<T>(
     T: RsyncTransportPort + ?Sized,
 {
     loop {
-        match transport.recv_event(rsync_id).await {
-            Ok(Some(event)) => {
-                if apply_progress_event(session, &event, rsync_id, resource_end) {
-                    return;
-                }
-            }
+        let event = match transport.recv_event(rsync_id).await {
+            Ok(Some(event)) => event,
             Ok(None) => {
                 // Lane closed without a terminal event — surface as
                 // `Failed` so the snapshot eventually flips off
                 // `Pending` for callers polling `ssh_rsync_stats`, and
                 // end the resource so its lane and debouncer go too.
-                session.terminate(TerminalStatus::Failed);
-                if let Some(sink) = resource_end {
-                    sink.terminal(ResourceKind::Rsync, rsync_id.as_str());
-                }
+                fail_session(session, rsync_id, resource_end);
                 return;
             }
             Err(_) => {
-                session.terminate(TerminalStatus::Failed);
-                if let Some(sink) = resource_end {
-                    sink.terminal(ResourceKind::Rsync, rsync_id.as_str());
-                }
+                fail_session(session, rsync_id, resource_end);
                 return;
             }
+        };
+        if apply_progress_event(session, &event, rsync_id, resource_end) {
+            return;
         }
+    }
+}
+
+/// Terminate the session after a failed or closed transport and end its
+/// resource.
+fn fail_session(
+    session: &RsyncSession,
+    rsync_id: &RsyncId,
+    resource_end: Option<&Arc<dyn ResourceEndSink>>,
+) {
+    session.terminate(TerminalStatus::Failed);
+    if let Some(sink) = resource_end {
+        sink.terminal(ResourceKind::Rsync, rsync_id.as_str());
     }
 }
 

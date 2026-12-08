@@ -334,21 +334,25 @@ where
     /// read) — see [`Self::decode_line`].
     pub async fn next(&mut self) -> ParseOutcome {
         loop {
-            self.buf.clear();
-            match self.fill_bounded_line().await {
-                Ok(LineStatus::Eof) => return ParseOutcome::Eof,
-                Ok(LineStatus::TooLong(len)) => {
-                    return ParseOutcome::Invalid(ParseError::LineTooLong(len));
-                }
-                Ok(LineStatus::Line) => {
-                    if let Some(outcome) = Self::decode_line(&self.buf) {
-                        return outcome;
-                    }
-                    // Empty / whitespace-only line — loop back around and
-                    // read the next physical line instead of recursing.
-                }
-                Err(err) => return Self::io_error_outcome(&err),
+            if let Some(outcome) = self.next_line().await {
+                return outcome;
             }
+            // Empty / whitespace-only line — loop back around and read the
+            // next physical line instead of recursing.
+        }
+    }
+
+    /// Read one physical line and decode it. Returns `None` for a blank
+    /// line so [`Self::next`] reads the next physical line.
+    async fn next_line(&mut self) -> Option<ParseOutcome> {
+        self.buf.clear();
+        match self.fill_bounded_line().await {
+            Ok(LineStatus::Eof) => Some(ParseOutcome::Eof),
+            Ok(LineStatus::TooLong(len)) => {
+                Some(ParseOutcome::Invalid(ParseError::LineTooLong(len)))
+            }
+            Ok(LineStatus::Line) => Self::decode_line(&self.buf),
+            Err(err) => Some(Self::io_error_outcome(&err)),
         }
     }
 

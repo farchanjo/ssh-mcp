@@ -419,7 +419,7 @@ impl FakeSshClient {
     /// Install a gate every `connect` acquires one permit from, after the
     /// call is recorded. The test releases a parked connect with
     /// [`Semaphore::add_permits`]; a permit that arrives early persists.
-    pub fn set_connect_gate(&self, gate: Arc<Semaphore>) {
+    pub fn connect_gate(&self, gate: Arc<Semaphore>) {
         if let Ok(mut slot) = self.inner.connect_gate.lock() {
             *slot = Some(gate);
         }

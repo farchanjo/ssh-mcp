@@ -610,7 +610,7 @@ fn replay_terminal(
     key: &str,
     fingerprint: &str,
 ) -> Option<CallToolResult> {
-    match cache.get_with_fingerprint(tool, key, fingerprint) {
+    match cache.with_fingerprint(tool, key, fingerprint) {
         IdempotencyOutcome::Hit(cached) => Some(replay(&cached)),
         IdempotencyOutcome::Mismatch => Some(render_mismatch(tool, key)),
         IdempotencyOutcome::Miss => None,
@@ -4360,7 +4360,7 @@ where
         _context: RequestContext<RoleServer>,
     ) -> Result<GetPromptResponse, McpError> {
         let args = request.arguments.unwrap_or_default();
-        prompts::get_prompt(&request.name, &args).map(Into::into)
+        prompts::prompt(&request.name, &args).map(Into::into)
     }
 }
 

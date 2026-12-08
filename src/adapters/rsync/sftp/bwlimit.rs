@@ -66,26 +66,21 @@ impl TokenBucket {
         loop {
             self.refill();
             let balance = self.tokens.load(Ordering::Acquire);
-            if balance >= want {
-                if self
-                    .tokens
-                    .compare_exchange_weak(
-                        balance,
-                        balance - want,
-                        Ordering::AcqRel,
-                        Ordering::Acquire,
-                    )
-                    .is_ok()
-                {
-                    return;
-                }
+            if balance < want {
+                // Sleep enough to accumulate the shortfall.
+                let shortfall = want.saturating_sub(balance);
+                let micros = shortfall.saturating_mul(1_000_000) / self.rate_bps.max(1);
+                let pause = Duration::from_micros(micros).max(Duration::from_millis(60));
+                sleep(pause).await;
                 continue;
             }
-            // Sleep enough to accumulate the shortfall.
-            let shortfall = want.saturating_sub(balance);
-            let micros = shortfall.saturating_mul(1_000_000) / self.rate_bps.max(1);
-            let pause = Duration::from_micros(micros).max(Duration::from_millis(60));
-            sleep(pause).await;
+            if self
+                .tokens
+                .compare_exchange_weak(balance, balance - want, Ordering::AcqRel, Ordering::Acquire)
+                .is_ok()
+            {
+                return;
+            }
         }
     }
 

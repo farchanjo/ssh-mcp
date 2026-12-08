@@ -5,7 +5,7 @@
 //! flows and exposes only `upload` / `download` / `cancel`. The rsync
 //! SFTP transport needs a lower-level "remote filesystem" surface
 //! (`readdir`, `stat`, `mkdir`, `rmdir`, `remove_file`, `symlink`,
-//! `read_link`, `set_metadata`, `read_chunk`, `write_chunk`) to drive
+//! `read_link`, `metadata`, `read_chunk`, `write_chunk`) to drive
 //! a recursive mirror without a remote helper.
 //!
 //! The port stays narrow: every method maps 1:1 onto an SFTP request
@@ -114,7 +114,7 @@ pub trait LocalRsyncSftpFsPort: Sync {
     ///
     /// Returns [`DomainError::Sftp`] when the SFTP server rejects any
     /// component of the setstat request.
-    async fn set_metadata(
+    async fn metadata(
         &self,
         session_id: &SessionId,
         path: &str,
@@ -137,7 +137,7 @@ pub trait LocalRsyncSftpFsPort: Sync {
 
     /// Write `data` to `path` starting at `offset`. The first call
     /// against a path implicitly creates / truncates it (mode 0o644 by
-    /// default; the executor follows up with [`Self::set_metadata`]
+    /// default; the executor follows up with [`Self::metadata`]
     /// when preserve flags ask for explicit perms).
     ///
     /// # Errors

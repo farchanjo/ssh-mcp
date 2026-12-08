@@ -392,7 +392,7 @@ impl LaneState {
     /// confirms the peer advertised `ssh_inline_push`. Uses `Release`
     /// ordering so the bridge's `Acquire` load on `inline_push`
     /// happens-after this store. Idempotent; safe to call repeatedly.
-    pub fn set_inline_push(&self, enabled: bool) {
+    pub fn inline_push(&self, enabled: bool) {
         self.inline_push.store(enabled, Ordering::Release);
     }
 
@@ -1019,14 +1019,12 @@ impl<I: IdGeneratorPort + fmt::Debug> LaneAdmin for SubscriberLaneAdapter<I> {
         Box::pin(async move { <Self as SubscriberLaneAsync>::resume_lane(self, sub_id).await })
     }
 
-    fn set_filter<'a>(
+    fn filter<'a>(
         &'a self,
         sub_id: &'a SubId,
         filter: FilterRule,
     ) -> LaneFuture<'a, Result<(), DomainError>> {
-        Box::pin(
-            async move { <Self as SubscriberLaneAsync>::set_filter(self, sub_id, filter).await },
-        )
+        Box::pin(async move { <Self as SubscriberLaneAsync>::filter(self, sub_id, filter).await })
     }
 
     fn replay<'a>(
@@ -1047,7 +1045,7 @@ impl<I: IdGeneratorPort + fmt::Debug> LaneAdmin for SubscriberLaneAdapter<I> {
         <Self as SubscriberLanePort>::list_subs(self)
     }
 
-    fn set_inline_push(&self, sub_id: &SubId, enabled: bool) -> bool {
+    fn inline_push(&self, sub_id: &SubId, enabled: bool) -> bool {
         self.lanes.get(sub_id).is_some_and(|entry| {
             let lane = entry.value();
             // The swap return value names the previous state, so only the
@@ -1126,7 +1124,7 @@ impl<I: IdGeneratorPort> SubscriberLaneAsync for SubscriberLaneAdapter<I> {
         Ok(was_paused)
     }
 
-    async fn set_filter(&self, sub_id: &SubId, filter: FilterRule) -> Result<(), DomainError> {
+    async fn filter(&self, sub_id: &SubId, filter: FilterRule) -> Result<(), DomainError> {
         self.lanes.get(sub_id).map_or_else(
             || Err(DomainError::SubNotFound(sub_id.clone())),
             |entry| entry.value().filter.set(filter),
@@ -1328,11 +1326,11 @@ mod tests {
             .await
             .unwrap();
         assert!(!a.has_inline_lanes(), "a fresh lane is not opted in");
-        assert!(a.set_inline_push(&sid, true));
+        assert!(a.inline_push(&sid, true));
         assert!(a.has_inline_lanes(), "the opt-in must be counted once");
-        assert!(a.set_inline_push(&sid, false));
+        assert!(a.inline_push(&sid, false));
         assert!(!a.has_inline_lanes(), "the opt-out must undo the count");
-        assert!(a.set_inline_push(&sid, true));
+        assert!(a.inline_push(&sid, true));
         assert!(a.has_inline_lanes());
         a.close_lane(&sid).await.unwrap();
         assert!(
@@ -1352,7 +1350,7 @@ mod tests {
     }
 
     #[tokio::test(flavor = "multi_thread")]
-    async fn set_filter_hot_reloads_regex() {
+    async fn filter_hot_reloads_regex() {
         let a = adapter();
         let sid = a
             .open_lane(
@@ -1363,16 +1361,16 @@ mod tests {
             )
             .await
             .unwrap();
-        LaneAdmin::set_filter(a.as_ref(), &sid, FilterRule::Regex("ERROR.*".to_string()))
+        LaneAdmin::filter(a.as_ref(), &sid, FilterRule::Regex("ERROR.*".to_string()))
             .await
             .unwrap();
-        LaneAdmin::set_filter(a.as_ref(), &sid, FilterRule::None)
+        LaneAdmin::filter(a.as_ref(), &sid, FilterRule::None)
             .await
             .unwrap();
     }
 
     #[tokio::test(flavor = "multi_thread")]
-    async fn set_filter_rejects_invalid_regex() {
+    async fn filter_rejects_invalid_regex() {
         let a = adapter();
         let sid = a
             .open_lane(
@@ -1383,7 +1381,7 @@ mod tests {
             )
             .await
             .unwrap();
-        let err = LaneAdmin::set_filter(a.as_ref(), &sid, FilterRule::Regex("([".to_string()))
+        let err = LaneAdmin::filter(a.as_ref(), &sid, FilterRule::Regex("([".to_string()))
             .await
             .unwrap_err();
         assert!(matches!(err, DomainError::InvalidArgument(_)));
@@ -1734,7 +1732,7 @@ mod tests {
     }
 
     #[test]
-    fn set_returns_invalid_argument_for_bad_regex() {
+    fn filter_returns_invalid_argument_for_bad_regex() {
         let f = FilterPipeline::new(FilterRule::None);
         let err = f.set(FilterRule::Regex("([".to_string())).unwrap_err();
         match err {
@@ -1746,7 +1744,7 @@ mod tests {
     }
 
     #[test]
-    fn set_swaps_active_regex() {
+    fn filter_swaps_active_regex() {
         let f = FilterPipeline::new(FilterRule::None);
         f.set(FilterRule::Regex("ERROR".to_string())).unwrap();
         assert!(f.passes(&data(b"ERROR")));
@@ -1754,7 +1752,7 @@ mod tests {
     }
 
     #[test]
-    fn set_back_to_none_re_enables_passthrough() {
+    fn filter_back_to_none_re_enables_passthrough() {
         let f = FilterPipeline::new(FilterRule::Regex("ERROR".to_string()));
         f.set(FilterRule::None).unwrap();
         assert!(f.passes(&data(b"WARN")));

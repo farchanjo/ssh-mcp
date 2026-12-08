@@ -226,19 +226,11 @@ async fn collect_exec_output(
     loop {
         match channel.wait().await {
             Some(ChannelMsg::Data { data }) => stdout.extend_from_slice(&data),
-            Some(ChannelMsg::ExtendedData { data, ext }) => {
-                if ext == 1 {
-                    stderr.extend_from_slice(&data);
-                }
-            }
+            Some(ChannelMsg::ExtendedData { data, ext: 1 }) => stderr.extend_from_slice(&data),
             Some(ChannelMsg::ExitStatus { exit_status }) => {
                 *exit_code = Some(exit_status);
             }
-            Some(ChannelMsg::Eof) => {
-                if exit_code.is_some() {
-                    break;
-                }
-            }
+            Some(ChannelMsg::Eof) if exit_code.is_some() => break,
             Some(ChannelMsg::Close) | None => break,
             Some(_) => {}
         }

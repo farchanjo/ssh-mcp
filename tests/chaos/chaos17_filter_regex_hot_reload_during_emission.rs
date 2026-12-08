@@ -72,7 +72,7 @@ async fn chaos17_filter_hot_reload_during_emission_is_atomic() {
                 2 => FilterRule::None,
                 _ => FilterRule::Regex("([".to_string()), // invalid -> Err
             };
-            match reloader_adapter.set_filter(&reloader_id, rule).await {
+            match reloader_adapter.filter(&reloader_id, rule).await {
                 Ok(()) => {}
                 Err(DomainError::InvalidArgument(_)) => invalid_rejections += 1,
                 Err(other) => panic!("unexpected error: {other:?}"),

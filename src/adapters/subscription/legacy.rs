@@ -285,17 +285,27 @@ impl SubscriptionRegistry {
         let mut closed_peer_ids: Vec<String> = Vec::new();
         let mut seen: HashSet<String> = HashSet::new();
         for entry in &self.subscribers {
-            for handle in entry.value() {
-                if seen.insert(handle.peer_id.clone()) && handle.peer.is_transport_closed() {
-                    closed_peer_ids.push(handle.peer_id.clone());
-                }
-            }
+            Self::collect_closed_peer(entry.value(), &mut seen, &mut closed_peer_ids);
         }
         let dropped = closed_peer_ids.len();
         for peer_id in closed_peer_ids {
             self.drop_peer(&peer_id);
         }
         dropped
+    }
+
+    /// Append the not-yet-seen `peer_id`s in `subs` whose transport has
+    /// closed.
+    fn collect_closed_peer(
+        subs: &[SubscriberHandle],
+        seen: &mut HashSet<String>,
+        closed_peer_ids: &mut Vec<String>,
+    ) {
+        for handle in subs {
+            if seen.insert(handle.peer_id.clone()) && handle.peer.is_transport_closed() {
+                closed_peer_ids.push(handle.peer_id.clone());
+            }
+        }
     }
 
     /// Drop every subscription owned by `peer_id` across all URIs. Stops

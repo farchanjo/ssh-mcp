@@ -68,7 +68,7 @@ impl PeerTable {
     /// [`PeerKey`] (regardless of the `peer` argument) return the same
     /// [`PeerId`].
     #[must_use]
-    pub fn get_or_mint(&self, key: PeerKey, peer: Peer<RoleServer>) -> PeerId {
+    pub fn mint(&self, key: PeerKey, peer: Peer<RoleServer>) -> PeerId {
         if let Some(existing) = self.by_key.get(&key) {
             return existing.value().clone();
         }
@@ -214,7 +214,7 @@ mod tests {
     }
 
     // The next two tests exercise the table directly — no rmcp Peer is
-    // available without a live transport, but `get_or_mint` only needs a
+    // available without a live transport, but `mint` only needs a
     // sentinel value for the reverse map. We construct one through the
     // table's internal API by leaning on `Default` for an empty table and
     // skipping the reverse-map assertion (covered by integration tests in
@@ -232,7 +232,7 @@ mod tests {
 
     #[test]
     fn drop_by_id_clears_both_maps() {
-        // Build a side table and emulate `get_or_mint` by inserting
+        // Build a side table and emulate `mint` by inserting
         // directly through DashMap — we cannot construct a real Peer here.
         let table = PeerTable::new();
         let id = PeerId::new("p1".to_string());

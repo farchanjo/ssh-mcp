@@ -164,13 +164,10 @@ pub async fn open_session_retry(
         attempt += 1;
         match handle_arc.channel_open_session().await {
             Ok(ch) => return Ok(ch),
-            Err(e) => {
-                if is_transient_open(&e) && attempt < MAX_ATTEMPTS {
-                    time::sleep(Duration::from_millis(open_backoff_ms(attempt))).await;
-                    continue;
-                }
-                return Err(format!("Failed to open channel: {e}"));
+            Err(e) if is_transient_open(&e) && attempt < MAX_ATTEMPTS => {
+                time::sleep(Duration::from_millis(open_backoff_ms(attempt))).await;
             }
+            Err(e) => return Err(format!("Failed to open channel: {e}")),
         }
     }
 }
@@ -201,20 +198,16 @@ async fn collect_sync_output(
             Some(ChannelMsg::Data { data }) => {
                 stdout.extend_from_slice(&data);
             }
-            Some(ChannelMsg::ExtendedData { data, ext }) => {
-                // ext == 1 is stderr in SSH protocol
-                if ext == 1 {
-                    stderr.extend_from_slice(&data);
-                }
+            // ext == 1 is stderr in SSH protocol
+            Some(ChannelMsg::ExtendedData { data, ext: 1 }) => {
+                stderr.extend_from_slice(&data);
             }
             Some(ChannelMsg::ExitStatus { exit_status }) => {
                 *exit_code = Some(exit_status);
             }
-            Some(ChannelMsg::Eof) => {
-                // Continue to wait for exit status if not received yet
-                if exit_code.is_some() {
-                    break;
-                }
+            // Continue to wait for exit status if not received yet
+            Some(ChannelMsg::Eof) if exit_code.is_some() => {
+                break;
             }
             Some(ChannelMsg::Close) => {
                 break;

@@ -898,12 +898,13 @@ async fn drain_directory_into(
         DomainError::RsyncProtocolError(format!("receiver: --delete readdir-next: {e}"))
     })? {
         let path = entry.path();
-        if let Some(meta) = fetch_lstat_logging(&path).await {
-            if meta.is_dir() && !meta.file_type().is_symlink() {
-                stack.push(path);
-            } else {
-                files.push(path);
-            }
+        let Some(meta) = fetch_lstat_logging(&path).await else {
+            continue;
+        };
+        if meta.is_dir() && !meta.file_type().is_symlink() {
+            stack.push(path);
+        } else {
+            files.push(path);
         }
     }
     Ok(())

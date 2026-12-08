@@ -398,25 +398,8 @@ impl<C: ClockPort> RefcountedLifecycleAdapter<C> {
         let observed = LifecycleState::Observed;
         loop {
             let current = entry.current_state();
-            match current {
-                LifecycleState::Owned => {
-                    if entry.cas_state(LifecycleState::Owned, observed) {
-                        return Ok(observed);
-                    }
-                }
-                LifecycleState::Releasing => {
-                    if entry.cas_state(LifecycleState::Releasing, observed) {
-                        // Clear the grace deadline — a subsequent
-                        // `cancel_grace_timer` is still safe but the
-                        // timer task will treat the zero deadline as
-                        // "do nothing".
-                        entry.grace_until_ms.store(0, Ordering::Release);
-                        // Wake the grace task so it observes the new
-                        // state and exits. `notify_one` is a sync call.
-                        entry.waker.notify_one();
-                        return Ok(observed);
-                    }
-                }
+            let from = match current {
+                LifecycleState::Owned | LifecycleState::Releasing => current,
                 LifecycleState::Observed => return Ok(observed),
                 LifecycleState::Closed => {
                     return Err(DomainError::ResourceGone(format!(
@@ -424,7 +407,21 @@ impl<C: ClockPort> RefcountedLifecycleAdapter<C> {
                         entry.session_id
                     )));
                 }
+            };
+            if !entry.cas_state(from, observed) {
+                continue;
             }
+            if from == LifecycleState::Releasing {
+                // Clear the grace deadline — a subsequent
+                // `cancel_grace_timer` is still safe but the
+                // timer task will treat the zero deadline as
+                // "do nothing".
+                entry.grace_until_ms.store(0, Ordering::Release);
+                // Wake the grace task so it observes the new
+                // state and exits. `notify_one` is a sync call.
+                entry.waker.notify_one();
+            }
+            return Ok(observed);
         }
     }
 

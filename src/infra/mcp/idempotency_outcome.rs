@@ -1,7 +1,7 @@
-//! Outcome of an [`crate::infra::mcp::idempotency::IdempotencyCache::get_with_fingerprint`] lookup.
+//! Outcome of an [`crate::infra::mcp::idempotency::IdempotencyCache::with_fingerprint`] lookup.
 
 use crate::infra::mcp::idempotency::CachedResponse;
-/// Outcome of an [`crate::infra::mcp::idempotency::IdempotencyCache::get_with_fingerprint`] lookup.
+/// Outcome of an [`crate::infra::mcp::idempotency::IdempotencyCache::with_fingerprint`] lookup.
 #[derive(Debug, Clone)]
 pub enum IdempotencyOutcome {
     /// No live entry — the use case must run.

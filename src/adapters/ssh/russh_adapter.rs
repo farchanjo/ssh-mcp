@@ -1401,22 +1401,31 @@ fn spawn_shell_writer(
                     break;
                 }
                 req = input_rx.recv() => {
-                    match req {
-                        Some(WriteRequest::Data(bytes)) => {
-                            if let Err(e) = writer.write(&bytes).await {
-                                warn!("russh adapter shell writer task: {e}");
-                                break;
-                            }
-                        }
-                        Some(WriteRequest::Close) | None => {
-                            let _ = writer.close().await;
-                            break;
-                        }
+                    if handle_write_request(&writer, req).await {
+                        break;
                     }
                 }
             }
         }
     });
+}
+
+/// Apply one [`WriteRequest`] to the shell writer. Returns `true` when
+/// the writer task must stop (channel closed or write failed).
+async fn handle_write_request(writer: &ChannelWriter, req: Option<WriteRequest>) -> bool {
+    match req {
+        Some(WriteRequest::Data(bytes)) => {
+            if let Err(e) = writer.write(&bytes).await {
+                warn!("russh adapter shell writer task: {e}");
+                return true;
+            }
+            false
+        }
+        Some(WriteRequest::Close) | None => {
+            let _ = writer.close().await;
+            true
+        }
+    }
 }
 
 /// Bundle of `Arc`s that the shell reader task needs to publish bytes

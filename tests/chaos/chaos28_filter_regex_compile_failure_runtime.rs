@@ -1,6 +1,6 @@
 //! Chaos 28 — runtime filter compile failure leaves lane unaffected.
 //!
-//! `set_filter` with an invalid regex MUST return `InvalidArgument`
+//! `filter` with an invalid regex MUST return `InvalidArgument`
 //! synchronously and leave the lane's previous filter intact —
 //! producers continue to drain through the prior compiled regex.
 
@@ -58,7 +58,7 @@ async fn chaos28_invalid_regex_keeps_previous_filter_intact() {
     // Now attempt to install an invalid regex. MUST return
     // InvalidArgument synchronously.
     let err = adapter
-        .set_filter(&sub_id, FilterRule::Regex("([".to_string()))
+        .filter(&sub_id, FilterRule::Regex("([".to_string()))
         .await
         .unwrap_err();
     assert!(

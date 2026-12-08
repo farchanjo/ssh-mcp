@@ -664,7 +664,7 @@ sequenceDiagram
     Server-->>Client: SSH_SHELL_OPEN: OK\nSHELL_ID: 4b9c8e2a-...\nTERM: xterm 80x24
 
     Client->>Server: resources/subscribe shell://4b9c8e2a-.../output
-    Server->>Server: peer_id = PeerTable.get_or_mint(Mcp-Session-Id or Stdio)
+    Server->>Server: peer_id = PeerTable.mint(Mcp-Session-Id or Stdio)
     Server->>Reg: subscribe(Shell, "4b9c8e2a-...", uri, peer_id, peer)
     Reg->>Reg: spawn debouncer (first subscriber)
     Server-->>Client: ()

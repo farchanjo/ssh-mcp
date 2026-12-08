@@ -76,17 +76,13 @@ async fn open_async_channel(
         }
         attempt += 1;
         match handle.channel_open_session().await {
-            Ok(ch) => {
-                if attempt > 1 {
-                    info!("channel_open_session succeeded on attempt {attempt}");
-                }
+            Ok(ch) if attempt > 1 => {
+                info!("channel_open_session succeeded on attempt {attempt}");
                 return Some(ch);
             }
-            Err(e) => {
-                if handle_open_error(command, attempt, MAX_ATTEMPTS, &e).await {
-                    return None;
-                }
-            }
+            Ok(ch) => return Some(ch),
+            Err(e) if handle_open_error(command, attempt, MAX_ATTEMPTS, &e).await => return None,
+            Err(_) => {}
         }
     }
 }

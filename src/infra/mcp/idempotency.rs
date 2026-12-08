@@ -175,7 +175,7 @@ impl IdempotencyCache {
     ///
     /// This variant ignores the args fingerprint and is preserved for
     /// existing callers and tests. Production code paths use
-    /// [`Self::get_with_fingerprint`] to enforce
+    /// [`Self::with_fingerprint`] to enforce
     /// `IDEMPOTENCY_KEY_MISMATCH`.
     #[must_use]
     pub fn get(&self, tool: &str, key: &str) -> Option<CachedResponse> {
@@ -205,12 +205,7 @@ impl IdempotencyCache {
     ///   the args fingerprint differs — the caller must surface
     ///   `IDEMPOTENCY_KEY_MISMATCH` rather than replay the stale body.
     #[must_use]
-    pub fn get_with_fingerprint(
-        &self,
-        tool: &str,
-        key: &str,
-        fingerprint: &str,
-    ) -> IdempotencyOutcome {
+    pub fn with_fingerprint(&self, tool: &str, key: &str, fingerprint: &str) -> IdempotencyOutcome {
         let composite = (tool.to_string(), key.to_string());
         let Some(entry) = self.inner.get(&composite) else {
             return IdempotencyOutcome::Miss;
@@ -387,7 +382,7 @@ pub enum ClaimOutcome<'a> {
     Mismatch,
     /// A concurrent caller is mid-flight for this exact key + fingerprint.
     /// Await the [`Notify`] then re-read via
-    /// [`IdempotencyCache::get_with_fingerprint`].
+    /// [`IdempotencyCache::with_fingerprint`].
     Wait(Arc<Notify>),
 }
 
@@ -863,7 +858,7 @@ mod tests {
             "body".to_string(),
             json!({"v": 1}),
         );
-        match cache.get_with_fingerprint("ssh_exec", "k1", &fp) {
+        match cache.with_fingerprint("ssh_exec", "k1", &fp) {
             IdempotencyOutcome::Hit(c) => {
                 assert_eq!(c.body, "body");
                 assert_eq!(c.args_fingerprint, fp);
@@ -883,7 +878,7 @@ mod tests {
             json!({"v": "a"}),
         );
         // Same key, different fingerprint -> Mismatch (NOT Hit).
-        match cache.get_with_fingerprint("ssh_exec", "k1", "fp-B") {
+        match cache.with_fingerprint("ssh_exec", "k1", "fp-B") {
             IdempotencyOutcome::Mismatch => {}
             other => unreachable!("expected Mismatch, got {other:?}"),
         }
@@ -892,7 +887,7 @@ mod tests {
     #[test]
     fn cache_miss_when_no_entry_exists() {
         let cache = IdempotencyCache::new(Duration::from_secs(60), 16);
-        let outcome = cache.get_with_fingerprint("ssh_exec", "ghost", "fp");
+        let outcome = cache.with_fingerprint("ssh_exec", "ghost", "fp");
         assert!(matches!(outcome, IdempotencyOutcome::Miss));
     }
 
@@ -907,7 +902,7 @@ mod tests {
             Value::Null,
         );
         std::thread::sleep(Duration::from_millis(5));
-        let outcome = cache.get_with_fingerprint("ssh_exec", "k1", "fp");
+        let outcome = cache.with_fingerprint("ssh_exec", "k1", "fp");
         assert!(matches!(outcome, IdempotencyOutcome::Miss));
     }
 
@@ -929,11 +924,11 @@ mod tests {
             "body-2".to_string(),
             json!({"v": 2}),
         );
-        match cache.get_with_fingerprint("ssh_exec", "k1", &fp) {
+        match cache.with_fingerprint("ssh_exec", "k1", &fp) {
             IdempotencyOutcome::Hit(c) => assert_eq!(c.body, "body-1"),
             other => unreachable!("expected Hit, got {other:?}"),
         }
-        match cache.get_with_fingerprint("ssh_exec", "k2", &fp) {
+        match cache.with_fingerprint("ssh_exec", "k2", &fp) {
             IdempotencyOutcome::Hit(c) => assert_eq!(c.body, "body-2"),
             other => unreachable!("expected Hit, got {other:?}"),
         }
@@ -942,12 +937,12 @@ mod tests {
     #[test]
     fn put_legacy_path_stores_empty_fingerprint_so_get_with_match_works() {
         // The legacy `put` (no fingerprint) stores an empty fingerprint;
-        // the new `get_with_fingerprint("")` therefore matches and replays
+        // the new `with_fingerprint("")` therefore matches and replays
         // — preserves byte-compat for any callers that bypass the
         // fingerprint API.
         let cache = IdempotencyCache::new(Duration::from_secs(60), 16);
         cache.put("ssh_exec", "k1", "body".to_string(), Value::Null);
-        match cache.get_with_fingerprint("ssh_exec", "k1", "") {
+        match cache.with_fingerprint("ssh_exec", "k1", "") {
             IdempotencyOutcome::Hit(c) => assert_eq!(c.body, "body"),
             other => unreachable!("expected Hit on legacy entry, got {other:?}"),
         }
@@ -973,7 +968,7 @@ mod tests {
         let response = super::ok_text_structured("body".to_string(), json!({"v": 1}));
         guard.publish("fp".to_string(), &response);
         // Every subsequent caller now replays the Done slot.
-        match cache.get_with_fingerprint("ssh_exec", "k1", "fp") {
+        match cache.with_fingerprint("ssh_exec", "k1", "fp") {
             IdempotencyOutcome::Hit(c) => assert_eq!(c.body, "body"),
             other => unreachable!("expected Hit, got {other:?}"),
         }
@@ -1003,7 +998,7 @@ mod tests {
         }
         // The key is free again; the abandoned Pending left no residue.
         assert!(matches!(
-            cache.get_with_fingerprint("ssh_exec", "k1", "fp"),
+            cache.with_fingerprint("ssh_exec", "k1", "fp"),
             IdempotencyOutcome::Miss
         ));
         assert!(matches!(

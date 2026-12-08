@@ -128,7 +128,7 @@ impl SubscribeUseCase {
     fn honor_inline_push(&self, sub_id: &SubId, requested: bool, peer_id: Option<&PeerId>) -> bool {
         let honored = self.resolve_inline_honored(requested, peer_id);
         if honored {
-            self.lane.set_inline_push(sub_id, true);
+            self.lane.inline_push(sub_id, true);
         }
         honored
     }

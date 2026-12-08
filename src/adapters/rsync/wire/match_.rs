@@ -128,12 +128,9 @@ impl BlockHashtable {
     pub fn reset_for(&mut self, blockset: &BlockSet) {
         if self.buckets.is_empty() {
             self.buckets.resize_with(BLKTAB_SZ, Vec::new);
-        } else {
-            for bucket in &mut self.buckets {
-                if !bucket.is_empty() {
-                    bucket.clear();
-                }
-            }
+        }
+        for bucket in &mut self.buckets {
+            bucket.clear();
         }
         for sig in &blockset.blocks {
             let bucket_idx = bucket_for(sig.rolling);
