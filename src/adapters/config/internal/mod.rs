@@ -809,10 +809,9 @@ pub fn notify_flush_bytes() -> usize {
     }
     let parsed = parse_bytesize(trimmed).unwrap_or(DEFAULT_NOTIFY_FLUSH_BYTES);
     if parsed == 0 {
-        0
-    } else {
-        parsed.clamp(NOTIFY_FLUSH_BYTES_MIN, NOTIFY_FLUSH_BYTES_MAX)
+        return 0;
     }
+    parsed.clamp(NOTIFY_FLUSH_BYTES_MIN, NOTIFY_FLUSH_BYTES_MAX)
 }
 
 /// Minimal bytesize parser — enough for `123`, `8k`, `64k`, `1m`, `2mb`,
@@ -888,10 +887,9 @@ pub fn resource_read_cap() -> usize {
     }
     let parsed = parse_bytesize(trimmed).unwrap_or(DEFAULT_RESOURCE_READ_MAX_BYTES);
     if parsed == 0 {
-        0
-    } else {
-        parsed.clamp(RESOURCE_READ_MAX_BYTES_MIN, RESOURCE_READ_MAX_BYTES_MAX)
+        return 0;
     }
+    parsed.clamp(RESOURCE_READ_MAX_BYTES_MIN, RESOURCE_READ_MAX_BYTES_MAX)
 }
 
 /// Resolve the inline push coalescing window (milliseconds).

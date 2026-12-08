@@ -451,11 +451,10 @@ where
     }
 
     async fn guard_session(&self, session_id: &SessionId) -> Result<(), DomainError> {
-        if self.sessions.get(session_id).await?.is_some() {
-            Ok(())
-        } else {
-            Err(DomainError::SessionNotFound(session_id.clone()))
+        if self.sessions.get(session_id).await?.is_none() {
+            return Err(DomainError::SessionNotFound(session_id.clone()));
         }
+        Ok(())
     }
 
     /// Reject the request when the per-session rsync cap is reached.
@@ -466,10 +465,9 @@ where
         let cap = self.config.rsync_limit();
         let count = self.rsync_repo.count_active(session_id).await?;
         if count >= cap {
-            Err(DomainError::MaxTransfersExceeded { limit: cap })
-        } else {
-            Ok(())
+            return Err(DomainError::MaxTransfersExceeded { limit: cap });
         }
+        Ok(())
     }
 
     async fn select_transport(
@@ -590,10 +588,9 @@ const fn infer_direction(src: &str, dst: &str) -> RsyncDirection {
     let src_remote = is_remote_spec(src);
     let dst_remote = is_remote_spec(dst);
     if src_remote && !dst_remote {
-        RsyncDirection::Pull
-    } else {
-        RsyncDirection::Push
+        return RsyncDirection::Pull;
     }
+    RsyncDirection::Push
 }
 
 fn guard_capabilities(

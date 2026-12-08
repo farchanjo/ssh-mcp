@@ -152,10 +152,9 @@ where
 fn compute_deadline(requested: Option<Duration>) -> Duration {
     let raw = requested.unwrap_or(DEFAULT_WAIT_TIMEOUT);
     if raw > MAX_WAIT_TIMEOUT {
-        MAX_WAIT_TIMEOUT
-    } else {
-        raw
+        return MAX_WAIT_TIMEOUT;
     }
+    raw
 }
 
 /// `true` when the supplied status is terminal (no further state changes

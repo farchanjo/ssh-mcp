@@ -269,12 +269,11 @@ fn append_match_decorations(out: &mut String, m: &SessionEntity) {
 
 /// Extract `HH:MM:SS` from an RFC 3339 timestamp.
 fn extract_time(ts: &str) -> &str {
-    if let Some((_, rest)) = ts.split_once('T') {
-        let end = rest.find(['Z', '+', '-']).unwrap_or(rest.len());
-        &rest[..end]
-    } else {
-        ts
-    }
+    let Some((_, rest)) = ts.split_once('T') else {
+        return ts;
+    };
+    let end = rest.find(['Z', '+', '-']).unwrap_or(rest.len());
+    &rest[..end]
 }
 
 /// Format the host portion of a session entity, omitting the default port.
@@ -282,10 +281,9 @@ fn format_host(session: &SessionEntity) -> String {
     let host = session.address.host();
     let port = session.address.port();
     if port == 22 {
-        host.to_string()
-    } else {
-        format!("{host}:{port}")
+        return host.to_string();
     }
+    format!("{host}:{port}")
 }
 
 /// Render a [`DisconnectOutcome`] as the v3 `SSH_DISCONNECT` block.

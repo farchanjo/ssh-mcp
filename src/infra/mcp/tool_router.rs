@@ -270,10 +270,9 @@ pub(crate) async fn render_error_smart(
     lister: &dyn IdLister,
 ) -> CallToolResult {
     if is_not_found(err) {
-        render_error_suggestions(tool, err, lister).await
-    } else {
-        render_error(tool, err)
+        return render_error_suggestions(tool, err, lister).await;
     }
+    render_error(tool, err)
 }
 
 /// Variant of [`render_error`] that augments a `NOT_FOUND` error
@@ -1010,16 +1009,14 @@ fn classify_error(err: &DomainError) -> (&'static str, String, Option<String>) {
 
 /// Convert a string `host[:port]` into a domain [`Address`].
 fn parse_address(input: &str) -> Result<Address, DomainError> {
-    if let Some((host, port_str)) = input.rsplit_once(':') {
-        let port = port_str
-            .parse::<u16>()
-            .map_err(|e| DomainError::InvalidArgument(format!("invalid port {port_str:?}: {e}")))?;
-        Address::new(host.to_string(), port)
-            .map_err(|e| DomainError::InvalidArgument(e.to_string()))
-    } else {
-        Address::with_default_port(input.to_string())
-            .map_err(|e| DomainError::InvalidArgument(e.to_string()))
-    }
+    let Some((host, port_str)) = input.rsplit_once(':') else {
+        return Address::with_default_port(input.to_string())
+            .map_err(|e| DomainError::InvalidArgument(e.to_string()));
+    };
+    let port = port_str
+        .parse::<u16>()
+        .map_err(|e| DomainError::InvalidArgument(format!("invalid port {port_str:?}: {e}")))?;
+    Address::new(host.to_string(), port).map_err(|e| DomainError::InvalidArgument(e.to_string()))
 }
 
 /// Spawn the v5 Phase 3 leak-warn bridge when the request supplies a
@@ -3247,13 +3244,13 @@ mod serial_tool_helpers {
         for (i, &c) in chunk.iter().enumerate() {
             if c == b'=' {
                 pad += 1;
-            } else {
-                let idx = ALPHA
-                    .iter()
-                    .position(|&a| a == c)
-                    .ok_or_else(|| format!("invalid base64 char: {}", char::from(c)))?;
-                buf[i] = u32::try_from(idx).unwrap_or(0);
+                continue;
             }
+            let idx = ALPHA
+                .iter()
+                .position(|&a| a == c)
+                .ok_or_else(|| format!("invalid base64 char: {}", char::from(c)))?;
+            buf[i] = u32::try_from(idx).unwrap_or(0);
         }
         let n = (buf[0] << 18) | (buf[1] << 12) | (buf[2] << 6) | buf[3];
         out.push(u8::try_from((n >> 16) & 0xFF).unwrap_or(0));
@@ -3823,10 +3820,9 @@ where
         Ok(result) => {
             let iteration = BatchIteration { index, result };
             if settings.stop_on_failure && iteration.failed() {
-                BatchStep::Halt(iteration)
-            } else {
-                BatchStep::Continue(iteration)
+                return BatchStep::Halt(iteration);
             }
+            BatchStep::Continue(iteration)
         }
         Err(err) => BatchStep::Fatal(err),
     }
@@ -3879,9 +3875,9 @@ fn batch_entries(commands: &[String], outcome: &BatchOutcome) -> Vec<serde_json:
                 &iteration.result,
             ));
             next = iter.next();
-        } else {
-            results.push(render::execute::batch_skipped_entry(index, command));
+            continue;
         }
+        results.push(render::execute::batch_skipped_entry(index, command));
     }
     results
 }
@@ -3901,12 +3897,12 @@ fn build_batch_views<'a>(
                 result: &iteration.result,
             });
             next = iter.next();
-        } else {
-            views.push(render::execute::BatchEntryView::Skipped {
-                index,
-                command: command.as_str(),
-            });
+            continue;
         }
+        views.push(render::execute::BatchEntryView::Skipped {
+            index,
+            command: command.as_str(),
+        });
     }
     views
 }

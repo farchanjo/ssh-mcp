@@ -118,16 +118,17 @@ pub fn format_bytes_human(bytes: u64) -> String {
     const GB: u64 = 1024 * MB;
     if bytes >= GB {
         let v = bytes as f64 / GB as f64;
-        format!("{v:.1}GB")
-    } else if bytes >= MB {
-        let v = bytes as f64 / MB as f64;
-        format!("{v:.1}MB")
-    } else if bytes >= KB {
-        let v = bytes as f64 / KB as f64;
-        format!("{v:.1}KB")
-    } else {
-        format!("{bytes}B")
+        return format!("{v:.1}GB");
     }
+    if bytes >= MB {
+        let v = bytes as f64 / MB as f64;
+        return format!("{v:.1}MB");
+    }
+    if bytes >= KB {
+        let v = bytes as f64 / KB as f64;
+        return format!("{v:.1}KB");
+    }
+    format!("{bytes}B")
 }
 
 /// Render an output block (stdout/stderr/data) with anti-injection

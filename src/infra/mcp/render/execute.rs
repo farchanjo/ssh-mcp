@@ -144,10 +144,9 @@ const fn classify_state(
         CommandStatus::Running => ("RUNNING", Some("partial"), None),
         CommandStatus::Completed => {
             if timed_out {
-                ("TIMEOUT", Some("partial"), None)
-            } else {
-                ("COMPLETED", None, exit_code)
+                return ("TIMEOUT", Some("partial"), None);
             }
+            ("COMPLETED", None, exit_code)
         }
         CommandStatus::Cancelled => ("CANCELLED", Some("partial"), None),
         CommandStatus::Failed => ("FAILED", Some("partial"), None),
@@ -235,12 +234,11 @@ const fn status_name_upper(s: CommandStatus) -> &'static str {
 }
 
 fn extract_time(ts: &str) -> &str {
-    if let Some((_, rest)) = ts.split_once('T') {
-        let end = rest.find(['Z', '+', '-']).unwrap_or(rest.len());
-        &rest[..end]
-    } else {
-        ts
-    }
+    let Some((_, rest)) = ts.split_once('T') else {
+        return ts;
+    };
+    let end = rest.find(['Z', '+', '-']).unwrap_or(rest.len());
+    &rest[..end]
 }
 
 /// Render a [`CancelCommandOutcome`] as the v3 `SSH_EXEC_CANCEL`
@@ -440,14 +438,13 @@ pub fn cancel_command_structured(outcome: &CancelCommandOutcome) -> Value {
 #[must_use]
 pub const fn run_status_label(result: &GetCommandOutputResult) -> &'static str {
     if result.timed_out && matches!(result.status, CommandStatus::Completed) {
-        "TIMEOUT"
-    } else {
-        match result.status {
-            CommandStatus::Running => "RUNNING",
-            CommandStatus::Completed => "COMPLETED",
-            CommandStatus::Cancelled => "CANCELLED",
-            CommandStatus::Failed => "FAILED",
-        }
+        return "TIMEOUT";
+    }
+    match result.status {
+        CommandStatus::Running => "RUNNING",
+        CommandStatus::Completed => "COMPLETED",
+        CommandStatus::Cancelled => "CANCELLED",
+        CommandStatus::Failed => "FAILED",
     }
 }
 
@@ -455,10 +452,9 @@ pub const fn run_status_label(result: &GetCommandOutputResult) -> &'static str {
 #[must_use]
 pub const fn run_status_lower(result: &GetCommandOutputResult) -> &'static str {
     if result.timed_out && matches!(result.status, CommandStatus::Completed) {
-        "timeout"
-    } else {
-        command_status_lower(result.status)
+        return "timeout";
     }
+    command_status_lower(result.status)
 }
 
 /// Render the Markdown body for the `ssh_run` tool.

@@ -148,7 +148,7 @@ ADR number 0020 was retired unused with 015; F-05 uses 0021.
 | ID | Rule | Scope | Wire | Port | Risk | Proof |
 | --- | --- | --- | --- | --- | --- | --- |
 | F-06 | `one-type-per-file` | closed: 109 -> 54; residuals by policy (slice 2: 50 residual files + 4 slice-1) | no | no | medium | zero-widening rule; 7 doc-link residuals in results.rs; shallow trade 56 -> 68, 16 residuals; master has 17 pre-existing Windows errors, open item |
-| F-07 | `getter-setter` + `nesting-depth` + `no-else` | F-07a closed: getter-setter 28 -> 2 (rmcp residuals), nesting 25 -> 0; F-07b `no-else`: 023 closed 37, 024 takes the remaining 85 | no | port renames per ADR 0013 | high | F-07a done; `no-else` next |
+| F-07 | `getter-setter` + `nesting-depth` + `no-else` | F-07a closed: getter-setter 28 -> 2 (rmcp residuals), nesting 25 -> 0; F-07 closed: no-else 157 -> 78 (78 residuals by policy), getter-setter 28 -> 2, nesting 25 -> 0 | no | port renames per ADR 0013 | high | F-07 closed; all three rules at their residual counts |
 | F-08 | `small-entities` + `two-instance-variables` | 174 + 65 | no | no | high | extract value objects; 239 -> 0 |
 | F-09 | `wrap-primitives` + `first-class-collection` | 545 + 36; split wire then rest | yes | port fields | high | ADR 0011; `tools-export-check` unchanged |
 | F-10 | `no-abbreviation` | 693; split production then tests | no | no | medium | rename bindings; 693 -> 0 |

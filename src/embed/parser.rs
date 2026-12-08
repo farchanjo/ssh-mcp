@@ -382,10 +382,9 @@ where
     /// matching [`ParseOutcome::Invalid`] variant.
     fn io_error_outcome(err: &io::Error) -> ParseOutcome {
         if matches!(err.kind(), ErrorKind::InvalidData) {
-            ParseOutcome::Invalid(ParseError::InvalidUtf8(err.to_string()))
-        } else {
-            ParseOutcome::Invalid(ParseError::Io(err.to_string()))
+            return ParseOutcome::Invalid(ParseError::InvalidUtf8(err.to_string()));
         }
+        ParseOutcome::Invalid(ParseError::Io(err.to_string()))
     }
 
     /// Drain one physical line from `inner` into `self.buf`, bounded by
@@ -428,10 +427,9 @@ where
     /// line already buffered).
     const fn line_status(total_len: usize, overflowed: bool) -> LineStatus {
         if overflowed {
-            LineStatus::TooLong(total_len)
-        } else {
-            LineStatus::Line
+            return LineStatus::TooLong(total_len);
         }
+        LineStatus::Line
     }
 }
 

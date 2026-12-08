@@ -823,12 +823,11 @@ impl SshClientPort for RusshAdapter {
             .await
             .map_err(|err| {
                 if err.kind() == IoErrorKind::AddrInUse {
-                    DomainError::PortInUse(local_port)
-                } else {
-                    DomainError::Transport(format!(
-                        "FORWARD_FAILED: bind 0.0.0.0:{local_port} failed: {err}"
-                    ))
+                    return DomainError::PortInUse(local_port);
                 }
+                DomainError::Transport(format!(
+                    "FORWARD_FAILED: bind 0.0.0.0:{local_port} failed: {err}"
+                ))
             })?;
         let bound_addr = listener
             .local_addr()

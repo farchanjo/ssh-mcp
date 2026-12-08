@@ -72,14 +72,14 @@ impl SshClientHandler {
                         port = self.port,
                         "host key MISMATCH against known_hosts — rejecting connection (possible MITM)"
                     );
-                } else {
-                    warn!(
-                        host = %self.host,
-                        port = self.port,
-                        error = %err,
-                        "known_hosts lookup failed — rejecting connection"
-                    );
+                    return false;
                 }
+                warn!(
+                    host = %self.host,
+                    port = self.port,
+                    error = %err,
+                    "known_hosts lookup failed — rejecting connection"
+                );
                 false
             }
         }

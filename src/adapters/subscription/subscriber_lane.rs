@@ -644,12 +644,11 @@ impl<I: IdGeneratorPort> SubscriberLaneAdapter<I> {
                 (current < max).then_some(current + 1)
             });
         if updated.is_ok() {
-            Ok(())
-        } else {
-            Err(DomainError::MaxSubsTotalExceeded {
-                limit: self.max_total,
-            })
+            return Ok(());
         }
+        Err(DomainError::MaxSubsTotalExceeded {
+            limit: self.max_total,
+        })
     }
 
     /// Release a previously reserved global lane slot.

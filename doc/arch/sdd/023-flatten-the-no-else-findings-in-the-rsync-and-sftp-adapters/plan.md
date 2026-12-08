@@ -144,3 +144,5 @@ equal or clearer) and **residual** with a reason class:
 
 Totals: flatten 37, residual 35 (R1 19, R2 10, R3 4, R4 2). No new
 `allow`/`expect`, no visibility widening, no schema change, tests unchanged.
+
+Follow-up slice: `doc/arch/sdd/024-flatten-the-remaining-no-else-findings-outside-rsync-and/plan.md`.

@@ -177,10 +177,9 @@ fn append_subscribe_advice(out: &mut String, outcome: &SubscribeOutcome) {
 /// available as a verification path.
 const fn hygiene_line_for(outcome: &SubscribeOutcome) -> &'static str {
     if outcome.inline_push_requested && outcome.inline_push_honored {
-        "When inline_push=true, bytes arrive in notifications/ssh/output; you do not need to read resources/read?cursor=auto separately. Pull-mode resources/read?cursor=... is still available as a verification path. Hold the SUB_ID; never re-open the same URI without first unsubscribing."
-    } else {
-        "Hold the SUB_ID; never re-open the same URI without first unsubscribing"
+        return "When inline_push=true, bytes arrive in notifications/ssh/output; you do not need to read resources/read?cursor=auto separately. Pull-mode resources/read?cursor=... is still available as a verification path. Hold the SUB_ID; never re-open the same URI without first unsubscribing.";
     }
+    "Hold the SUB_ID; never re-open the same URI without first unsubscribing"
 }
 
 /// Render the structured JSON twin for `sub_open`.

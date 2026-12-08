@@ -277,11 +277,10 @@ fn render_progress_failed(
     reason = "percentage calculation where precision loss is acceptable and result is always 0..=100"
 )]
 fn compute_percent(transferred: u64, total: u64) -> u8 {
-    if total > 0 {
-        (transferred as f64 / total as f64 * 100.0) as u8
-    } else {
-        0
+    if total == 0 {
+        return 0;
     }
+    (transferred as f64 / total as f64 * 100.0) as u8
 }
 
 // ---------------------------------------------------------------------------

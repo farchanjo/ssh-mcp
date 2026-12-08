@@ -58,17 +58,21 @@ changed.
   `get_prompt` keep their names. **The MCP wire is unchanged** — tool names,
   arguments, response keys, error codes, push schemes, env vars and defaults
   stay as they are.
-- **37 `calisthenics-code.no-else` findings in the rsync and SFTP adapters
-  (`src/adapters/rsync/**`, `src/adapters/sftp/**`) are flattened into guard
-  clauses, early returns, `continue` and `let ... else`, with no behaviour
-  change**, under
-  [ADR 0015](doc/arch/adr/0015-calisthenics-program-governance.md). The other
-  35 findings in the two adapters are residuals and stay, because removing the
-  `else` would read worse or move an edge: 19 symmetric value expressions, 10
-  arms carrying an `.await` or `?`, 4 loop tails whose return would duplicate
-  the tail value and 2 boolean chains. Slice 024 takes the 85 `no-else`
-  findings outside rsync and sftp. **The MCP wire is unchanged** — tool names,
-  arguments, response keys, error codes, push schemes, env vars and defaults
+- **F-07 is complete: of its 157 `calisthenics-code.no-else` findings, 79 are
+  flattened into guard clauses, early returns, `continue`, single-line
+  `let ... else` and one `match`, with no behaviour change**, under
+  [ADR 0015](doc/arch/adr/0015-calisthenics-program-governance.md). Slice 023
+  flattens the 37 in the rsync and SFTP adapters (`src/adapters/rsync/**`,
+  `src/adapters/sftp/**`); slice 024 flattens the other 42
+  (`src/infra/mcp/**` 18, `src/adapters/ssh/**` 13, `src/application/**` 5,
+  `src/embed/**` 2, `src/adapters/config/**` 2,
+  `src/adapters/subscription/**` and `src/adapters/auth/**` 1 each). The
+  remaining 78 stay as residuals, because removing the `else` would read worse
+  or move an edge: mostly symmetric value expressions, arms carrying an
+  `.await` or `?`, loop tails whose return would duplicate the tail value,
+  boolean chains, one test and one macro site. `no-else` falls from 157 to 78
+  across F-07 (slice 024: 120 to 78). **The MCP wire is unchanged** — tool
+  names, arguments, response keys, error codes, push schemes, env vars and defaults
   stay as they are.
 
 ## [7.2.0] — 2026-12-07

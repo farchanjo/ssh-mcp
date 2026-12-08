@@ -36,10 +36,9 @@ impl AuthStrategyPort for AgentAuth {
             .map_err(|err| AuthError::AgentUnavailable(err.to_string()))?;
 
         if identities.is_empty() {
-            Ok(AuthOutcome::Rejected)
-        } else {
-            Ok(AuthOutcome::Authenticated)
+            return Ok(AuthOutcome::Rejected);
         }
+        Ok(AuthOutcome::Authenticated)
     }
 }
 

@@ -283,13 +283,13 @@ fn drop_front(blocks: &mut Vec<Bytes>, skip: usize, excess: usize) -> usize {
     while remaining > 0 && consumed < blocks.len() {
         let offset = if consumed == 0 { skip } else { 0 };
         let available = blocks[consumed].len().saturating_sub(offset);
-        if available <= remaining {
-            remaining -= available;
-            consumed += 1;
-        } else {
+        if available > remaining {
             blocks[consumed] = blocks[consumed].slice(offset + remaining..);
             remaining = 0;
+            continue;
         }
+        remaining -= available;
+        consumed += 1;
     }
     blocks.drain(..consumed);
     remaining

@@ -566,10 +566,9 @@ fn capped_stderr_end(
         .min(stderr.len());
     let end = utf8_backoff_end(stderr, stderr_start, proposed);
     if delivered_stdout > 0 || end > stderr_start {
-        end
-    } else {
-        proposed
+        return end;
     }
+    proposed
 }
 
 async fn read_transfer<TR, Sub>(

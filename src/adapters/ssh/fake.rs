@@ -486,10 +486,9 @@ impl FakeSshClient {
             |_| ConnectOutcome::Ok { retry_attempts: 0 },
             |mut guard| {
                 if guard.is_empty() {
-                    ConnectOutcome::Ok { retry_attempts: 0 }
-                } else {
-                    guard.remove(0)
+                    return ConnectOutcome::Ok { retry_attempts: 0 };
                 }
+                guard.remove(0)
             },
         )
     }
@@ -499,10 +498,9 @@ impl FakeSshClient {
             |_| HealthOutcome::Ok,
             |mut guard| {
                 if guard.is_empty() {
-                    HealthOutcome::Ok
-                } else {
-                    guard.remove(0)
+                    return HealthOutcome::Ok;
                 }
+                guard.remove(0)
             },
         )
     }
@@ -512,10 +510,9 @@ impl FakeSshClient {
             |_| DisconnectOutcome::Ok,
             |mut guard| {
                 if guard.is_empty() {
-                    DisconnectOutcome::Ok
-                } else {
-                    guard.remove(0)
+                    return DisconnectOutcome::Ok;
                 }
+                guard.remove(0)
             },
         )
     }
@@ -525,10 +522,9 @@ impl FakeSshClient {
             |_| None,
             |mut guard| {
                 if guard.is_empty() {
-                    None
-                } else {
-                    Some(guard.remove(0))
+                    return None;
                 }
+                Some(guard.remove(0))
             },
         )
     }
@@ -538,10 +534,9 @@ impl FakeSshClient {
             |_| ExecuteAsyncOutcome::Ok,
             |mut guard| {
                 if guard.is_empty() {
-                    ExecuteAsyncOutcome::Ok
-                } else {
-                    guard.remove(0)
+                    return ExecuteAsyncOutcome::Ok;
                 }
+                guard.remove(0)
             },
         )
     }
@@ -553,12 +548,11 @@ impl FakeSshClient {
             },
             |mut guard| {
                 if guard.is_empty() {
-                    OpenShellOutcome::Ok {
+                    return OpenShellOutcome::Ok {
                         shell_id: self.mint_shell_id(session_id),
-                    }
-                } else {
-                    guard.remove(0)
+                    };
                 }
+                guard.remove(0)
             },
         )
     }
@@ -568,10 +562,9 @@ impl FakeSshClient {
             |_| WriteShellOutcome::Ok,
             |mut guard| {
                 if guard.is_empty() {
-                    WriteShellOutcome::Ok
-                } else {
-                    guard.remove(0)
+                    return WriteShellOutcome::Ok;
                 }
+                guard.remove(0)
             },
         )
     }
@@ -581,10 +574,9 @@ impl FakeSshClient {
             |_| CloseShellOutcome::Ok,
             |mut guard| {
                 if guard.is_empty() {
-                    CloseShellOutcome::Ok
-                } else {
-                    guard.remove(0)
+                    return CloseShellOutcome::Ok;
                 }
+                guard.remove(0)
             },
         )
     }

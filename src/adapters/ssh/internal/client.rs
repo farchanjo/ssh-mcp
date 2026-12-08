@@ -140,16 +140,14 @@ pub fn build_client_config(
 /// assert_eq!(port, 22); // Default port
 /// ```
 pub fn parse_address(address: &str) -> Result<(String, u16), String> {
-    // Try to parse as "host:port" format
-    if let Some((host, port_str)) = address.rsplit_once(':') {
-        let port = port_str
-            .parse::<u16>()
-            .map_err(|e| format!("Invalid port number: {e}"))?;
-        Ok((host.to_string(), port))
-    } else {
-        // No port specified, use default SSH port
-        Ok((address.to_string(), 22))
-    }
+    // Try to parse as "host:port" format; otherwise use the default SSH port.
+    let Some((host, port_str)) = address.rsplit_once(':') else {
+        return Ok((address.to_string(), 22));
+    };
+    let port = port_str
+        .parse::<u16>()
+        .map_err(|e| format!("Invalid port number: {e}"))?;
+    Ok((host.to_string(), port))
 }
 
 /// Connect to SSH with retry logic using exponential backoff with jitter.
@@ -395,11 +393,12 @@ fn build_auth_chain(password: Option<&str>, key_path: Option<&str>) -> AuthChain
         chain = chain.with_password(password);
     }
 
-    if let Some(key_path) = key_path {
-        chain = chain.with_key(key_path);
-    } else {
-        for path in discover_default_keys() {
-            chain = chain.with_key(path);
+    match key_path {
+        Some(key_path) => chain = chain.with_key(key_path),
+        None => {
+            for path in discover_default_keys() {
+                chain = chain.with_key(path);
+            }
         }
     }
 

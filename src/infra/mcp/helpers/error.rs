@@ -81,10 +81,9 @@ pub fn format_error_structured(
         .map(|d| {
             let (truncated, was_truncated) = truncate_head_utf8(d, DEFAULT_ERROR_DETAIL_MAX_BYTES);
             if was_truncated {
-                format!("{truncated} (truncated)")
-            } else {
-                truncated.to_string()
+                return format!("{truncated} (truncated)");
             }
+            truncated.to_string()
         })
         .map_or(Value::Null, Value::String);
     json!({
