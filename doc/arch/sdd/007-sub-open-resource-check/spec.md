@@ -211,7 +211,7 @@ The measurement patch is **not in the tree**; it lives on the session host at
 | `sub_replay_answers_ok_into_a_lane_queue_nothing_drains` | `src/composition/prod.rs` | not added — out-of-scope F3; its URI changes to `forward://replay-probe/events` |
 | `lifetime_accepts_only_the_snake_case_spelling`, `lag_policy_rejects_non_snake_case_and_unknown_values` | `src/infra/mcp/args/subscription.rs` | not added — out-of-scope F5 |
 | `subscribe_op_parses_every_documented_field`, `subscribe_lifetime_is_free_form_but_lag_policy_is_typed`, `subscribe_op_maps_to_resources_subscribe_not_sub_open` | `src/embed/parser.rs` | not added — out-of-scope F6 |
-| `oversized_regex_compiles_even_past_the_configured_cap`, `nested_group_bomb_compiles_under_the_timeout` | `src/adapters/subscription/filter.rs` | not added — out-of-scope F4 |
+| `oversized_regex_compiles_even_past_the_configured_cap`, `nested_group_bomb_compiles_under_the_timeout` | `src/adapters/subscription/subscriber_lane.rs` | not added — out-of-scope F4 |
 
 ## User Stories
 
@@ -244,7 +244,7 @@ repaired here.
   `session.md` and `doc/arch/functional/functional.md:241-246`.
 - **Filter length cap (F4).** `resolve_filter_regex_max`
   (`src/adapters/config/internal/mod.rs:904-912`) has no production caller;
-  `FilterPipeline::compile_regex` (`src/adapters/subscription/filter.rs:56-59`)
+  `FilterPipeline::compile_regex` (`src/adapters/subscription/subscriber_lane.rs:56-59`)
   checks only syntax. Recorded in `session.md` and
   `doc/arch/functional/functional.md` (F4 rows).
 - **Dead error codes and the `auto-close` spelling (F5).**
@@ -465,7 +465,7 @@ and what it pins or its failure message. At least:
 - `docs/API.md:1168` promising a `BYTES` line in the `sub_replay` answer while
   the renderer prints `FROM_CURSOR` (`src/infra/mcp/render/subscription.rs:331-339`);
 - `docs/CONFIGURATION.md:153` naming a `FILTER_INVALID` code while the compile
-  error is `INVALID_ARGUMENT` (`src/adapters/subscription/filter.rs:56-59`).
+  error is `INVALID_ARGUMENT` (`src/adapters/subscription/subscriber_lane.rs:56-59`).
 
 Existing entries are extended, not duplicated: the lifetime entry gains the
 `lease` variant and the `sub_list`-only reader; the replay entry gains the

@@ -154,7 +154,7 @@ proceed and is recorded for the owner's review, not as the owner's own choice.
   not repaired.
 - Bad: the rollback of a failed created subscribe removes the record even
   after a concurrent refresh, and `Closed` does not stop the producer
-  (`src/adapters/lifecycle/grace_timer.rs:148`,
+  (`src/adapters/lifecycle/refcount.rs:148`,
   `src/adapters/lifecycle/refcount.rs:564`), so the refresh caller told
   success can miss notifications; the registry stays consistent with what
   every later caller is told (`refcount.rs:371-380`, `:419-424`). AR-4 in the

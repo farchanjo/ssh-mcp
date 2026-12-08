@@ -68,9 +68,9 @@ package schemas
 // DDD role: ValueObject
 #FrozenOutputs: {
 	bytes_b64: {
-		producer:         "src/adapters/notifier/rmcp_adapter.rs:119"
+		producer:         "src/adapters/notifier/rmcp_peer.rs:119"
 		known_answer:     "aGVsbG8="
-		pinned_by:        "crate::adapters::notifier::rmcp_adapter::tests::inline_payload_params_shape_matches_adr0012; crate::adapters::notifier::rmcp_adapter::tests::inline_payload_params_known_answers"
+		pinned_by:        "crate::adapters::notifier::rmcp_peer::tests::inline_payload_params_shape_matches_adr0012; crate::adapters::notifier::rmcp_peer::tests::inline_payload_params_known_answers"
 		has_known_answer: true
 		test_kind:        "test"
 	}

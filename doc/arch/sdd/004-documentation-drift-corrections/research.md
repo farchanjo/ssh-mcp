@@ -81,7 +81,7 @@ not found: nope", data: None }` and the `-32603` counterpart.
 ## R-4 The filter cap (FR-004)
 
 `DomainError::InvalidArgument` is the compile failure
-(`src/adapters/subscription/filter.rs:56-59`); `classify_error` falls through to
+(`src/adapters/subscription/subscriber_lane.rs:56-59`); `classify_error` falls through to
 `INVALID_ARGUMENT` because the reason carries no tag
 (`src/infra/mcp/tool_router.rs:781-786`; `ARG_TAGS` at `:587-594`). No
 `FILTER_INVALID` string exists in `src`.

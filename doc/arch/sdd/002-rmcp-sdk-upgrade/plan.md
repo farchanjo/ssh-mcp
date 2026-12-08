@@ -347,8 +347,7 @@ Each statement names an SDK version or explains a workaround by one. "True on
 | `src/infra/mcp/resource_templates.rs` | FR-003, FR-007 |
 | `src/infra/mcp/tool_router.rs` | FR-003, FR-004, FR-006, FR-007, FR-011 |
 | `src/infra/mcp/server.rs` | FR-015 (comment) |
-| `src/adapters/notifier/rmcp_adapter.rs` | FR-003, FR-007 |
-| `src/adapters/notifier/rmcp_peer.rs` | FR-015 (comment) |
+| `src/adapters/notifier/rmcp_peer.rs` | FR-003, FR-007, FR-015 (comment) |
 | `src/adapters/subscription/legacy.rs` | FR-003, FR-007 |
 | `src/embed/dispatcher.rs` | FR-008 |
 | `src/embed/duplex_transport.rs` | FR-006, FR-008 |

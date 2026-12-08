@@ -22,7 +22,7 @@ when a rule is right (D-02).
 Measured on 2026-12-07 from `master` at `acc1d06` with
 `speckit validate --offline`: 6,237 findings. After features 011 and 012 the
 same census reads 6,272: `switch.type-code` and `module.special-general-mix`
-are zero, `module.shallow` is 60 (+2: `command.rs`, `command_async.rs`) and
+are zero, `module.shallow` is 55 (F-04 folded six, recorded fifteen) and
 `one-type-per-file` is 110 (+6: feature 012 split files); the rest of the
 delta is files that fell inside the validator scan horizon. Feature 013
 retired eight `module.pass-through` sites; feature 014 retired five more and
@@ -42,7 +42,7 @@ to accept that or to inline a contract.
 | `switch.type-code` | 0 | 0 | 0 | 0 |
 | `module.special-general-mix` | 0 | 0 | 0 | 0 |
 | `module.pass-through` | 13 | 13 | 0 | 9 |
-| `module.shallow` | 60 | 60 | 0 | 60 |
+| `module.shallow` | 55 | 55 | 0 | 55 |
 | `name.hard-to-describe` | 1,268 | 367 | 901 | 186 |
 | `calisthenics-code.one-type-per-file` | 110 | 110 | 0 | 110 |
 | `calisthenics-code.getter-setter` | 36 | 23 | 13 | 16 |
@@ -138,7 +138,7 @@ amendment of 2026-12-08.
 
 | ID | Rule | Scope | Wire | Port | Risk | Proof |
 | --- | --- | --- | --- | --- | --- | --- |
-| F-04 | `module.shallow` | 60 files | no | no | medium | fold or widen; count 60 -> 0 |
+| F-04 | `module.shallow` | 60 -> 55; 6 folds, 16 residuals, 39 group residuals | no | no | medium | closed; `special-general-mix` stays 0, `one-type-per-file` 110 -> 109 (two retired, one new at `notifier/rmcp_peer.rs:186`) for F-06 |
 | F-05 | `name.hard-to-describe` | 1,268 findings; split production then tests | no | no | medium | rename with references; count -> 0 |
 
 ### Phase C — remaining D-05 rules

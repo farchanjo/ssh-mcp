@@ -45,7 +45,7 @@ use crate::adapters::lifecycle::cascade::CascadeCoordinator;
 use crate::adapters::lifecycle::leak_risk::LeakWatcherProbe;
 use crate::adapters::lifecycle::leak_watcher::{LeakWatcher, LeakWatcherHandle, spawn_default};
 use crate::adapters::lifecycle::refcount::RefcountedLifecycleAdapter;
-use crate::adapters::notifier::rmcp_adapter::RmcpNotifier;
+use crate::adapters::notifier::rmcp_peer::RmcpNotifier;
 use crate::adapters::output_stream::russh_output::RusshOutputAdapter;
 use crate::adapters::repo::dashmap::command::DashMapCommandRepo;
 use crate::adapters::repo::dashmap::forward::DashMapForwardRepo;

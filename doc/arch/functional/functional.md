@@ -221,7 +221,7 @@ returned bytes (`src/application/read_resource.rs:505-544`).
 
 Resource lifecycle states are `Owned`, `Observed`, `Releasing` and `Closed`, driven by a CAS
 plus a per-session refcount cascade; the grace timer fires the `Releasing -> Closed` edge
-(`README.md:32`, `src/adapters/lifecycle/grace_timer.rs:1-26`, `:148-165`). Lanes carry a
+(`README.md:32`, `src/adapters/lifecycle/refcount.rs:1-26`, `:148-165`). Lanes carry a
 `SubId` with their own queue, lag policy, filter pipeline, replay buffer and stats
 (`README.md:32`, `docs/API.md:1078`).
 
@@ -279,7 +279,7 @@ Known limitations, all verified in the code on 2026-11-21:
   `ssh-mcp-tail` daemon (`README.md:120-129`).
 - `release_when_no_subs=true` moves the lifecycle state to `Closed` after the grace window and
   leaves the resource running. The close commits the state and the cascade decrement
-  (`src/adapters/lifecycle/grace_timer.rs:148-165`) without closing the shell, the command, or
+  (`src/adapters/lifecycle/refcount.rs:148-165`) without closing the shell, the command, or
   the transfer it released.
 
 ### F9 — NDJSON daemon
@@ -341,10 +341,10 @@ or weaker than the criterion is marked unproven or qualified.
 | F8 | a second unsubscribe raises no hard error; the test skips when the server reports `RESOURCE_NOT_FOUND` or `NOT_SUBSCRIBED` | `scripts/test_v47_subscriptions.py::test_s09_unsubscribe_is_idempotent` | proven with a skip path |
 | F8 | the keepalive fires on an idle lane with `SSH_NOTIFY_KEEPALIVE_S=2` | `scripts/test_v47_subscriptions.py::test_s15_keepalive_fires_after_idle` | proven |
 | F8 | the four resource-creating tools advertise `release_when_no_subs` and `grace_ms` in their input schema | `tests/v5_smoke.rs::t06_release_when_no_subs_grace` | proven (schema advertisement only; the same test asserts nothing about a release) |
-| F8 | the grace timer drives `Releasing` to `Closed` after the deadline, and does not fire before it | `src/adapters/lifecycle/grace_timer.rs::timer_fires_close_when_deadline_elapsed_before_run`, `::poll_cadence_does_not_fire_before_deadline` | proven (the state transition only; see the teardown row below) |
+| F8 | the grace timer drives `Releasing` to `Closed` after the deadline, and does not fire before it | `src/adapters/lifecycle/refcount.rs::timer_fires_close_when_deadline_elapsed_before_run`, `::poll_cadence_does_not_fire_before_deadline` | proven (the state transition only; see the teardown row below) |
 | F8 | a re-subscribe inside the grace window returns the resource to `Observed` | `tests/property.rs::prop_grace_timer_cancel_correct` | proven |
 | F8 | a grace fire racing a re-subscribe resolves to one outcome: `Closed`, or a typed `ResourceGone` | `tests/chaos.rs::chaos24_grace_vs_resubscribe_resolves_to_single_outcome` | proven |
-| F8 | the released resource itself is torn down when the grace window expires: the shell, command, or transfer is closed | none — the timer commits state and refcount and closes nothing (`src/adapters/lifecycle/grace_timer.rs:148-165`) | unproven |
+| F8 | the released resource itself is torn down when the grace window expires: the shell, command, or transfer is closed | none — the timer commits state and refcount and closes nothing (`src/adapters/lifecycle/refcount.rs:148-165`) | unproven |
 | F8 | a resource with `release_when_no_subs=false` and no subscriber raises a `Warn` alert, and one with it true does not | `tests/v5_smoke.rs::t09_sub_leak_risk_warn` | proven |
 | F8 | `sub_pause` and `sub_resume` report the toggled state through the lane admin | `src/application/subscription_admin/toggle.rs::pause_resume_round_trip` | proven |
 | F8 | a paused lane receives no delivery until resume | `src/adapters/subscription/lane_bridge.rs::paused_lane_receives_no_delivery_until_resume` | proven |

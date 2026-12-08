@@ -11,11 +11,11 @@
 //!
 //! ## Module map
 //!
-//! - [`refcount`] — per-resource state machine and the
+//! - [`refcount`] — per-resource state machine, the
 //!   [`RefcountedLifecycleAdapter`] that bundles the
-//!   `DashMap<ResourceKey, Arc<ResourceLifecycle>>` storage.
-//! - [`grace_timer`] — async grace timer task that fires
-//!   `Releasing -> Closed` once the deadline elapses.
+//!   `DashMap<ResourceKey, Arc<ResourceLifecycle>>` storage, and the
+//!   detached grace timer task that fires `Releasing -> Closed` once the
+//!   deadline elapses.
 //! - [`cascade`] — session-level refcount and the cascade hook fired
 //!   when a tracked resource transitions to
 //!   [`crate::domain::lifecycle::LifecycleState::Closed`].
@@ -25,7 +25,6 @@
 //! `Arc<dyn LifecyclePolicyPort>` into the use case container.
 
 pub mod cascade;
-pub mod grace_timer;
 pub mod leak_risk;
 pub mod leak_watcher;
 pub mod refcount;

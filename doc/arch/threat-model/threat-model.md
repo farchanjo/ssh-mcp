@@ -356,8 +356,8 @@ buffer.
   `:99`, `:187`, `:219`) and no renderer prints a password or key material.
 - Credentials are never logged: the auth adapters log the strategy's stable name
   (`src/ports/auth_strategy.rs:14`, used at
-  `src/adapters/ssh/internal/auth/chain.rs:140`, `:150`) and the per-identity
-  comment (`src/adapters/ssh/internal/auth/agent.rs:95`), never the secret.
+  `src/adapters/ssh/internal/auth/chain.rs:259`, `:269`) and the per-identity
+  comment (`src/adapters/ssh/internal/auth/chain.rs:149`), never the secret.
 - The stdio transport keeps logs off the protocol channel by writing them to
   stderr (`src/composition/prod.rs:824`).
 
@@ -671,8 +671,8 @@ per-resource buffers. Without a ceiling the growth reaches the host's memory.
   (`src/adapters/config/internal/mod.rs:115-144`).
 - Inline-push notifications are split under a 32 KiB per-notification ceiling,
   with a port-boundary guard that rejects an oversize payload
-  (`src/adapters/config/internal/mod.rs:1015-1019`,
-  `src/adapters/notifier/rmcp_adapter.rs:89-95`).
+  (`src/adapters/config/internal/mod.rs:1196-1206`,
+  `src/adapters/notifier/rmcp_peer.rs:235-241`).
 
 **Open risk:** Size is bounded; lifetime is not. Every buffer named above has a
 default and a hard ceiling, and out-of-range values are clamped rather than
@@ -701,9 +701,9 @@ refcount-driven release (`src/adapters/lifecycle/leak_watcher.rs:313-340`); what
 it publishes is `SUB_LEAK_RISK` (`src/infra/mcp/leak_warn_bridge.rs:158`). The
 second is a **lane left open**: a lane carries a lifetime descriptor —
 `manual`, `auto_close { grace_ms }` or `lease { ttl_secs }` — which is stored on
-the lane (`src/adapters/subscription/subscriber_lane.rs:156`, set from the
-request at `:246`) and only ever read back for rendering by `sub_list`
-(`:292-302`, and as the reported `grace_ms` at
+the lane (`src/adapters/subscription/subscriber_lane.rs:259`, set from the
+request at `:354`) and only ever read back for rendering by `sub_list`
+(`:401-413`, and as the reported `grace_ms` at
 `src/application/subscription_admin.rs:158`, `:186-190`). No timer closes an
 `auto_close` lane and no clock expires a `lease`, so the watcher and the lane
 lifetime do not address the same leak: a lane whose consumer is gone is not what
@@ -733,7 +733,7 @@ disables the kill phase by construction (`src/adapters/lifecycle/leak_watcher.rs
 (`src/adapters/lifecycle/leak_watcher.rs:284-290`), whose implementation sets
 the entry's state to `Closed`, stamps the close time, wakes the entry and
 decrements the session refcount through the cascade
-(`src/adapters/lifecycle/refcount.rs:564-584`). It closes no shell, cancels no
+(`src/adapters/lifecycle/refcount.rs:566-586`). It closes no shell, cancels no
 command and aborts no transfer, and it removes nothing from any map: the kill
 phase changes bookkeeping. The lane lifetime is descriptive in the same way —
 stored, reported, never enforced.

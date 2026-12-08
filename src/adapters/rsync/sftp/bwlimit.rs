@@ -15,7 +15,7 @@ use std::time::Duration;
 
 use tokio::time::{Instant, sleep};
 
-use crate::adapters::rsync::sftp::executor::CHUNK_BYTES;
+use crate::adapters::rsync::sftp::CHUNK_BYTES;
 
 /// Token-bucket rate limiter sized in bytes.
 #[derive(Debug)]

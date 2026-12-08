@@ -317,7 +317,7 @@ Combined with the standard `unwrap_used` / `panic` forbids, this guarantees no a
 
 ### Lifecycle adapter invariants (Phase 1)
 
-Per-resource state lives behind `Arc<ResourceLifecycle>` at `src/adapters/lifecycle/refcount.rs`. The grace timer task lives in `src/adapters/lifecycle/grace_timer.rs`.
+Per-resource state lives behind `Arc<ResourceLifecycle>` at `src/adapters/lifecycle/refcount.rs`. The grace timer task lives in `src/adapters/lifecycle/refcount.rs`.
 
 #### Per-resource fields
 

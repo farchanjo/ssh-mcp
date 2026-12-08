@@ -88,7 +88,7 @@ error lines in 8 files, of three kinds:
   `src/infra/mcp/prompts.rs`, `src/infra/mcp/resource_handlers.rs`,
   `src/infra/mcp/resource_templates.rs` and `src/infra/mcp/tool_router.rs`;
 - `E0639` on `ResourceUpdatedNotificationParam { uri }` built as a struct
-  literal at `src/adapters/notifier/rmcp_adapter.rs:69` and
+  literal at `src/adapters/notifier/rmcp_peer.rs:69` and
   `src/adapters/subscription/legacy.rs:606`;
 - `E0271` because `read_resource` (`src/infra/mcp/tool_router.rs:4233`) and
   `get_prompt` (`:4292`) must return the response enums of the 3.0 line.
@@ -205,10 +205,10 @@ bytes:
   (`:882`);
 - `resources/subscribe` and `resources/unsubscribe`, and the
   `notifications/resources/updated` they produce
-  (`src/adapters/notifier/rmcp_adapter.rs:69-75`,
+  (`src/adapters/notifier/rmcp_peer.rs:69-75`,
   `src/adapters/subscription/legacy.rs:606-609`);
 - the custom `notifications/ssh/output`
-  (`src/adapters/notifier/rmcp_adapter.rs:102-110`), gated by the capability
+  (`src/adapters/notifier/rmcp_peer.rs:102-110`), gated by the capability
   `experimental.ssh_inline_push`;
 - the prompts (`src/infra/mcp/tool_router.rs:4284-4299`) and the resource
   templates (`:4223-4231`, `src/infra/mcp/resource_templates.rs`).

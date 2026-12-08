@@ -101,7 +101,7 @@ never reached:
 6. `E0432 Meta` — `src/infra/mcp/idempotency.rs:635` (test module).
 7. `E0432 PromptMessageContent` — `src/infra/mcp/prompts.rs:385` (test module).
 8. `E0432 Content` — `src/infra/mcp/tool_router.rs:4889`, `:4955`, `:4995` (test module).
-9. `E0639` non-exhaustive struct literal — `src/adapters/notifier/rmcp_adapter.rs:69`.
+9. `E0639` non-exhaustive struct literal — `src/adapters/notifier/rmcp_peer.rs:69`.
 10. `E0639` — `src/adapters/subscription/legacy.rs:606`.
 11. `E0271` `read_resource` must return `ReadResourceResponse` — `src/infra/mcp/tool_router.rs:4237`.
 12. `E0271` `get_prompt` must return `GetPromptResponse` — `src/infra/mcp/tool_router.rs:4296`.
@@ -509,7 +509,7 @@ insertions, 135 deletions; excludes `target`, `Cargo.lock`, logs, captures,
 | `src/infra/mcp/prompts.rs:26`, `:214`, `:215`; tests `:385`, `:446-631` | `PromptMessageRole` → `Role`, `PromptMessageContent` → `ContentBlock`, tuple pattern | `ContentBlock` page |
 | `src/infra/mcp/resource_handlers.rs:19-20`, `:257`, `:621`, `:709-790` | `RawResource` → `Resource`; `Meta` → `MetaObject`; drop `AnnotateAble` | `Resource` page |
 | `src/infra/mcp/resource_templates.rs:27`, `:58-143` | `RawResourceTemplate` → `ResourceTemplate`; drop `AnnotateAble` | `ResourceTemplate` page |
-| `src/adapters/notifier/rmcp_adapter.rs:69` | `::new(uri)` | `ResourceUpdatedNotificationParam` non-exhaustive |
+| `src/adapters/notifier/rmcp_peer.rs:69` | `::new(uri)` | `ResourceUpdatedNotificationParam` non-exhaustive |
 | `src/adapters/subscription/legacy.rs:606` | `::new(uri)` | same |
 | `src/embed/duplex_transport.rs:17`, `:49`, `:112`, `:118`, `:133`, `:142`, `:176` | `ClientInfo` → `ClientConfig` | deprecation message; `model` page |
 | `EMBED_PROTOCOL_VERSION` (`src/embed/duplex_transport.rs:32`, after the change), `src/embed/duplex_transport.rs:142`, `src/embed/event_mux.rs:242` | `ProtocolVersion::default()` → `EMBED_PROTOCOL_VERSION` (`V_2025_11_25`) | section 14 |

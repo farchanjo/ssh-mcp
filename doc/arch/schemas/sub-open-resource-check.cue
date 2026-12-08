@@ -151,7 +151,7 @@ package schemas
 			{defect: "daemon unsubscribe sends the sub_id as a URI", cites: ["src/embed/dispatcher.rs:625-627", "src/infra/mcp/resource_handlers.rs:840-843", "src/application/unsubscribe_resource.rs:78-79"], source: "no test"},
 			{defect: "DAEMON.md promises a sub_id in the subscribe ack", cites: ["docs/DAEMON.md:131", "src/embed/dispatcher.rs:587-595"], source: "no test"},
 			{defect: "API.md promises a BYTES line in the sub_replay answer", cites: ["docs/API.md:1168", "src/infra/mcp/render/subscription.rs:331-339"], source: "no test"},
-			{defect: "CONFIGURATION.md names a FILTER_INVALID code", cites: ["docs/CONFIGURATION.md:153", "src/adapters/subscription/filter.rs:56-59"], source: "no test"},
+			{defect: "CONFIGURATION.md names a FILTER_INVALID code", cites: ["docs/CONFIGURATION.md:153", "src/adapters/subscription/subscriber_lane.rs:56-59"], source: "no test"},
 			{defect: "a typo in forward, serial or rsync opens a dead lane", cites: ["src/adapters/repo/dashmap/forward.rs:57", "src/adapters/repo/dashmap/rsync.rs:28", "src/adapters/serial/state.rs:325"], source: "no test; out of scope by Q-9"},
 		]
 		item_6: {

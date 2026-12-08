@@ -42,7 +42,7 @@ lock reports no vulnerability.
 
 The published surface is frozen (P-04 and P-05,
 `doc/arch/memory/constitution.md:101-108`). The three wire outputs are the
-base64 text of `bytes_b64` (`src/adapters/notifier/rmcp_adapter.rs:119`), the
+base64 text of `bytes_b64` (`src/adapters/notifier/rmcp_peer.rs:265`), the
 sha256 of the resume prefix (`src/adapters/sftp/internal/sftp.rs:192`) and the
 MD5 trailer of the rsync wire transport
 (`src/adapters/rsync/wire/hash.rs:312`).
@@ -85,7 +85,7 @@ unchanged. `sha2` and `md-5` move together because only the pair removes
 
 The three wire outputs keep their exact bytes. The base64 `hello` vector is
 already a known answer through the producer
-(`src/adapters/notifier/rmcp_adapter.rs:306`); the sha256 and MD5 paths compare
+(`src/adapters/notifier/rmcp_peer.rs:490`); the sha256 and MD5 paths compare
 the crate against itself or have no digest test at all and gain known-answer
 vectors through their producers.
 

@@ -11,7 +11,7 @@
 const MANIFEST: &str = include_str!("../Cargo.toml");
 const LOCK: &str = include_str!("../Cargo.lock");
 const PROD: &str = include_str!("../src/composition/prod.rs");
-const NOTIFIER: &str = include_str!("../src/adapters/notifier/rmcp_adapter.rs");
+const NOTIFIER: &str = include_str!("../src/adapters/notifier/rmcp_peer.rs");
 const CHANGELOG: &str = include_str!("../CHANGELOG.md");
 const MIGRATION: &str = include_str!("../docs/MIGRATION.md");
 const SESSION: &str = include_str!("../session.md");

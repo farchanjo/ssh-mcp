@@ -48,7 +48,7 @@ concurrent refresh has replaced; the refresh client's success is not
 re-validated. Consistency, not quiescence, is the reason: every later
 subscribe of a refused resource fails the same way while the retained
 `Closed` entry lives (`refcount.rs:371-380`, `:419-424`). `Closed` does not
-stop the producer (`grace_timer.rs:148`, `refcount.rs:564`), so the refresh
+stop the producer (`refcount.rs` (moved by feature 016), `refcount.rs:564`), so the refresh
 caller can miss notifications; that is AR-4.
 
 Alternatives: leave the entry on error (fails FR-004); re-read the entry after

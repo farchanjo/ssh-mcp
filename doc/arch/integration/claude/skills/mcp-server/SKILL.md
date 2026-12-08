@@ -64,7 +64,7 @@ first; subscribe/unsubscribe resolve the peer through `PeerTable`.
 RFC 6570 form-style `{?cursor}`; `rsync://` is not a template
 (`src/infra/mcp/resource_templates.rs`). Schemes: shell://, command://,
 transfer://, session://, forward://, serial://, rsync://. `RmcpNotifier` sends
-`notifications/resources/updated` (`src/adapters/notifier/rmcp_adapter.rs`).
+`notifications/resources/updated` (`src/adapters/notifier/rmcp_peer.rs`).
 
 ADR 0012 inline push adds `notifications/ssh/output`
 `{sub_id, uri, seq, cursor_after, bytes_b64, len, truncated}` (base64 RFC 4648

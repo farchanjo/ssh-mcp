@@ -194,7 +194,7 @@ Corrected sentences, in the two table cells:
 `docs/API.md:1106` and `:1153` name `FILTER_INVALID`, and so does
 `doc/arch/threat-model/threat-model.md:755`. The identifier exists nowhere in
 `src`: a failed compile is `DomainError::InvalidArgument`
-(`src/adapters/subscription/filter.rs:56-59`), reached from the open path
+(`src/adapters/subscription/subscriber_lane.rs:56-59`), reached from the open path
 (`src/adapters/subscription/subscriber_lane.rs:798-800`) and the filter path,
 and `classify_error` falls through to `INVALID_ARGUMENT`
 (`src/infra/mcp/tool_router.rs:781-786`; `FILTER_INVALID` is not in the tag
@@ -236,7 +236,7 @@ The codes `sub_open` can return, traced from `run_sub_subscribe`
 
 | Code | Emitter |
 | --- | --- |
-| `INVALID_ARGUMENT` | bad URI (`src/application/subscription_admin.rs:137`); failed regex (`src/adapters/subscription/filter.rs:58`); idempotency key too long or mismatched (`src/infra/mcp/tool_router.rs:495-510`, `:573-580`) |
+| `INVALID_ARGUMENT` | bad URI (`src/application/subscription_admin.rs:137`); failed regex (`src/adapters/subscription/subscriber_lane.rs:58`); idempotency key too long or mismatched (`src/infra/mcp/tool_router.rs:495-510`, `:573-580`) |
 | `RESOURCE_GONE` | closed resource (`src/adapters/lifecycle/refcount.rs:420`, `:484`) |
 | `MAX_SUBS_PER_URI_EXCEEDED` | per-URI lane cap (`src/adapters/subscription/subscriber_lane.rs:531`) |
 | `MAX_SUBS_TOTAL_EXCEEDED` | global lane cap (`src/adapters/subscription/subscriber_lane.rs:470`) |

@@ -8,7 +8,7 @@
 //!   Regex preserves correctness.
 
 use proptest::prelude::*;
-use ssh_mcp::adapters::subscription::filter::FilterPipeline;
+use ssh_mcp::adapters::subscription::subscriber_lane::FilterPipeline;
 use ssh_mcp::adapters::subscription::subscriber_lane::LaneMsg;
 use ssh_mcp::domain::subscription::FilterRule;
 

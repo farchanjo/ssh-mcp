@@ -79,7 +79,7 @@ package schemas
 	code:    string & !=""
 	emitter: string & !=""
 }] & [
-	{code: "INVALID_ARGUMENT", emitter: "src/application/subscription_admin.rs:137; src/adapters/subscription/filter.rs:58; src/infra/mcp/tool_router.rs:495-510"},
+	{code: "INVALID_ARGUMENT", emitter: "src/application/subscription_admin.rs:137; src/adapters/subscription/subscriber_lane.rs:58; src/infra/mcp/tool_router.rs:495-510"},
 	{code: "RESOURCE_GONE", emitter: "src/adapters/lifecycle/refcount.rs:420"},
 	{code: "MAX_SUBS_PER_URI_EXCEEDED", emitter: "src/adapters/subscription/subscriber_lane.rs:531"},
 	{code: "MAX_SUBS_TOTAL_EXCEEDED", emitter: "src/adapters/subscription/subscriber_lane.rs:470"},

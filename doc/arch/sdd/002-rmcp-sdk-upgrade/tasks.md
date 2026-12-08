@@ -34,7 +34,7 @@ of `plan.md`.
     `src/infra/mcp/resource_templates.rs`,
     `src/infra/mcp/tool_router.rs` (imports, the `get_info` return type and
     the `Content` uses in its test module),
-    `src/adapters/notifier/rmcp_adapter.rs`,
+    `src/adapters/notifier/rmcp_peer.rs`,
     `src/adapters/subscription/legacy.rs`,
     `src/embed/duplex_transport.rs`, `src/embed/event_mux.rs` (aliases only).
   - **Requirements:** FR-003, FR-008.

@@ -12,7 +12,7 @@ task that builds: `doc/arch/quality/verification-baseline.md` § Build Rules.
 
 - [x] **T001 Pin the three wire outputs with known-answer tests, before any
   crate moves.**
-  - **Files:** `src/adapters/notifier/rmcp_adapter.rs` (test module),
+  - **Files:** `src/adapters/notifier/rmcp_peer.rs` (test module),
     `src/adapters/sftp/internal/sftp.rs` (test module),
     `src/adapters/rsync/wire/hash.rs` (test module).
   - **Requirements:** FR-005.
@@ -109,8 +109,8 @@ task that builds: `doc/arch/quality/verification-baseline.md` § Build Rules.
     | FR-002 base64 moves | `@planned`, manifest and lock only |
     | FR-003 sha2 and md-5 move | `@planned`, manifest, lock and one formatting line |
     | FR-004 lock diff confined | `@planned`, package-list diff |
-    | FR-005 bytes_b64 standard base64 and hello vector | bound to `crate::adapters::notifier::rmcp_adapter::tests::inline_payload_params_shape_matches_adr0012` |
-    | FR-005 bytes_b64 empty and all-byte-values vectors | bound to `crate::adapters::notifier::rmcp_adapter::tests::inline_payload_params_known_answers` |
+    | FR-005 bytes_b64 standard base64 and hello vector | bound to `crate::adapters::notifier::rmcp_peer::tests::inline_payload_params_shape_matches_adr0012` |
+    | FR-005 bytes_b64 empty and all-byte-values vectors | bound to `crate::adapters::notifier::rmcp_peer::tests::inline_payload_params_known_answers` |
     | FR-005 resume-prefix sha256 vector | `@planned`, the proof is `#[tokio::test]` |
     | FR-005 rsync MD5 vectors | bound to `crate::adapters::rsync::wire::hash::tests::file_hasher_known_answers` |
     | FR-006 trace events | bound to `tests/v7_protocol_http.rs::trace_layer_emits_six_debug_lines_for_two_responses_and_none_under_info` |

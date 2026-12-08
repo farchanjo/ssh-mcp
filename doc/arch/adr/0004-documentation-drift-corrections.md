@@ -42,7 +42,7 @@ was accepted:
    a `sub_open` error (`docs/API.md:1106`). The lane emits
    `MAX_SUBS_PER_URI_EXCEEDED` and `MAX_SUBS_TOTAL_EXCEEDED`
    (`src/infra/mcp/tool_router.rs:883-892`) and a failed regex compile is
-   `INVALID_ARGUMENT` (`src/adapters/subscription/filter.rs:56-59`).
+   `INVALID_ARGUMENT` (`src/adapters/subscription/subscriber_lane.rs:56-59`).
    `INLINE_PUSH_BAD_PARAMS` is a channel-mux event code
    (`src/embed/event_mux.rs:326`).
 

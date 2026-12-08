@@ -71,7 +71,7 @@ A host opened a lane with `sub_open` or `resources/subscribe`, the call returned
 
    Known limitation: a grace fire does not tear the resource down. It commits the `Releasing`
    to `Closed` state and the cascade decrement and closes nothing else
-   (`src/adapters/lifecycle/grace_timer.rs:148-165`), so the shell or command of the released
+   (`src/adapters/lifecycle/refcount.rs:729-779`), so the shell or command of the released
    resource is still running on the remote host and still holds its adapter record after the
    window. Close it explicitly before recreating it:
    `ssh_shell_close shell_id=<SHELL_ID>` (`docs/API.md:683-701`) or

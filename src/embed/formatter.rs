@@ -95,7 +95,7 @@ pub enum Event {
     },
     /// ADR 0012 Phase 7 — relay of `notifications/ssh/output` from
     /// the in-process server. The byte payload is base64-encoded by
-    /// the server-side notifier (`adapters::notifier::rmcp_adapter`)
+    /// the server-side notifier (`adapters::notifier::rmcp_peer`)
     /// and passed through the daemon's client handler verbatim; the
     /// formatter never decodes nor re-encodes the bytes.
     #[serde(rename = "inline_push")]

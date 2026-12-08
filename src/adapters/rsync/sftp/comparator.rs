@@ -456,7 +456,7 @@ mod tests {
         // run them through the executor. Before the deepest-first sort
         // this failed with `files_failed > 0` and a stray "sub" dir left
         // behind because the walker lists parents before children.
-        use crate::adapters::rsync::sftp::executor::SftpExecutor;
+        use crate::adapters::rsync::sftp::SftpExecutor;
         use crate::adapters::rsync::sftp::fake::FakeRsyncSftpFs;
         use crate::adapters::rsync::sftp::walker::{SftpWalker, build_globset};
         use crate::domain::ids::SessionId;

@@ -36,7 +36,7 @@ dispatched statically because AFIT is not dyn-safe
 passphrase only (`load_secret_key(path, None)`) and uses
 `best_supported_rsa_hash` (`src/adapters/ssh/internal/auth/key.rs`). The agent
 uses `SSH_AUTH_SOCK` (Unix) or `\\.\pipe\openssh-ssh-agent` (Windows)
-(`src/adapters/ssh/internal/auth/agent.rs`).
+(`src/adapters/ssh/internal/auth/chain.rs`).
 
 Two auth trees exist: `src/adapters/auth/*` is the port-level routing chain with
 no handshake (`AuthChainAdapter::default_chain` wired in

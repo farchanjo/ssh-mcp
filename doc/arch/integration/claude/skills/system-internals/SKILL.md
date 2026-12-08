@@ -37,7 +37,7 @@ CAS edges in `src/adapters/lifecycle/refcount.rs`: `promote_to_observed`
 Owned|Releasing -> Observed, Closed -> `ResourceGone`; the last `on_unsubscribe`
 arms Releasing only if the policy allows; `force_close` swaps to Closed; TOCTOU
 compensation follows the CAS. The grace timer polls every 250 ms and CASes
-Releasing -> Closed (`grace_timer.rs`).
+Releasing -> Closed (`refcount.rs`).
 
 GOTCHA: the grace timer and `force_close` change only the lifecycle state; the
 shell, command or transfer keeps running. Cascade `CascadeCoordinator`
@@ -222,7 +222,7 @@ emitted.
 | Debouncer and flush | `src/adapters/subscription/memory_registry.rs` |
 | Lane bridge and inline push | `src/adapters/subscription/lane_bridge.rs` |
 | Lifecycle CAS | `src/adapters/lifecycle/refcount.rs` |
-| Grace timer | `src/adapters/lifecycle/grace_timer.rs` |
+| Grace timer | `src/adapters/lifecycle/refcount.rs` |
 | Cascade | `src/adapters/lifecycle/cascade.rs` |
 | Leak watcher | `src/adapters/lifecycle/leak_watcher.rs` |
 | Resource end sink | `src/composition/resource_end.rs` |

@@ -292,7 +292,7 @@ src/
 
 | v3 path | v4 path |
 |---------|---------|
-| `src/mcp/auth/{traits,password,key,agent,chain}.rs` (uses `#[async_trait]`) | port: `src/ports/auth_strategy.rs` ; adapters: `src/adapters/auth/{password,key,agent,chain}.rs` ; runtime chain (post v4.1): `src/adapters/ssh/internal/auth/{traits,password,key,agent,chain}.rs` (native AFIT + enum dispatcher; `async-trait` direct dep dropped) |
+| `src/mcp/auth/{traits,password,key,agent,chain}.rs` (uses `#[async_trait]`) | port: `src/ports/auth_strategy.rs` ; adapters: `src/adapters/auth/{password,key,chain}.rs` ; runtime chain (post v4.1): `src/adapters/ssh/internal/auth/{traits,password,key,chain}.rs` (native AFIT + enum dispatcher; `async-trait` direct dep dropped) |
 
 #### Subscription registry
 
@@ -304,7 +304,7 @@ src/
 
 | v3 path | v4 path |
 |---------|---------|
-| `rmcp::Peer<RoleServer>` plumbed by hand into every tool | port: `src/ports/notifier.rs` (`NotifierPort` async + `PeerHandle` sync) ; adapters: `src/adapters/notifier/{rmcp_adapter,rmcp_peer}.rs` ; `PeerTable` re-exposed under `src/infra/mcp/peer_handle.rs` |
+| `rmcp::Peer<RoleServer>` plumbed by hand into every tool | port: `src/ports/notifier.rs` (`NotifierPort` async + `PeerHandle` sync) ; adapters: `src/adapters/notifier/rmcp_peer.rs` ; `PeerTable` re-exposed under `src/infra/mcp/peer_handle.rs` |
 
 ### What changed for contributors
 
@@ -441,7 +441,7 @@ H17.6 P1+P2+P3+P4 (commits `bf646f9`, `00009e3`, `72f1ccd`) shipped in v4.1.0. T
 | `src/mcp/shell.rs` | `src/adapters/ssh/internal/shell.rs` |
 | `src/mcp/types.rs` (SSH-side) | `src/adapters/ssh/internal/types.rs` |
 | `src/mcp/error.rs` | `src/adapters/ssh/internal/error.rs` |
-| `src/mcp/auth/{traits,password,key,agent,chain}.rs` (`#[async_trait]`) | `src/adapters/ssh/internal/auth/{traits,password,key,agent,chain}.rs` (native AFIT + enum dispatcher; `async-trait` direct dep dropped) |
+| `src/mcp/auth/{traits,password,key,agent,chain}.rs` (`#[async_trait]`) | `src/adapters/ssh/internal/auth/{traits,password,key,chain}.rs` (native AFIT + enum dispatcher; `async-trait` direct dep dropped) |
 | `src/mcp/sftp.rs` | `src/adapters/sftp/internal/sftp.rs` |
 | `src/mcp/transfer.rs` | `src/adapters/sftp/internal/transfer.rs` |
 | `src/mcp/types.rs` (SFTP-side) | `src/adapters/sftp/internal/types.rs` |

@@ -21,7 +21,7 @@
 //!   [`crate::adapters::notifier::rmcp_peer::PeerTable`] and either returns
 //!   the existing [`PeerId`] or mints a fresh one and registers the live
 //!   rmcp peer.
-//! - The matching [`crate::adapters::notifier::rmcp_adapter::RmcpNotifier`]
+//! - The matching [`crate::adapters::notifier::rmcp_peer::RmcpNotifier`]
 //!   reads from the same table via
 //!   [`crate::adapters::notifier::rmcp_peer::PeerTable::lookup_peer`] when
 //!   fanning out `notifications/resources/updated`.

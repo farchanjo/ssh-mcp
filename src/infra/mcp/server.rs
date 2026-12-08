@@ -14,7 +14,7 @@
 //!   incoming `rmcp::Peer<RoleServer>` into a
 //!   [`crate::infra::mcp::peer_handle::RmcpPeerHandle`] before handing
 //!   it to the use cases; the table owned here gives the
-//!   [`crate::adapters::notifier::rmcp_adapter::RmcpNotifier`] a stable
+//!   [`crate::adapters::notifier::rmcp_peer::RmcpNotifier`] a stable
 //!   way to resolve the peer back to its rmcp handle.
 //!
 //! ## Why no `tool_router` field
@@ -51,7 +51,7 @@ where
     /// concurrent JSON-RPC requests is cheap.
     pub(super) use_cases: Arc<UC>,
     /// Shared peer-id -> rmcp peer table (shared with the
-    /// [`crate::adapters::notifier::rmcp_adapter::RmcpNotifier`]). Wrapping
+    /// [`crate::adapters::notifier::rmcp_peer::RmcpNotifier`]). Wrapping
     /// `rmcp::Peer<RoleServer>` into
     /// [`crate::infra::mcp::peer_handle::RmcpPeerHandle`] mutates this
     /// table, so `subscribe` and `read_resource` share the handle.

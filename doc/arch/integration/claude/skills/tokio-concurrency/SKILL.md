@@ -60,7 +60,7 @@ lock-free state"), ADRs 0003 (lifecycle), 0004 (mux fairness), 0006
 - Debouncer: biased `select!` over flush-now, waker, force-flush, keepalive;
   64 KiB byte threshold forces a flush.
 - Grace timer: sleeps at most 250 ms per loop against a `Notify`
-  (`src/adapters/lifecycle/grace_timer.rs`).
+  (`src/adapters/lifecycle/refcount.rs`, `POLL_CADENCE`).
 - Wrap whole operations in `tokio::time::timeout` (connect, 2 min rsync session).
 
 ## Shared state
@@ -110,7 +110,7 @@ lock-free state"), ADRs 0003 (lifecycle), 0004 (mux fairness), 0006
 | Cancellable owned-writer task | `src/adapters/ssh/russh_adapter.rs` (shell writer) |
 | Background loop with `Weak`, spawn-once, cancel | `src/adapters/subscription/channel_mux.rs` |
 | CAS state machine | `src/adapters/lifecycle/refcount.rs` |
-| Deadline timer on `Notify` and the clock port | `src/adapters/lifecycle/grace_timer.rs` |
+| Deadline timer on `Notify` and the clock port | `src/adapters/lifecycle/refcount.rs` |
 | Refcount cascade | `src/adapters/lifecycle/cascade.rs` |
 | Debouncer | `src/adapters/subscription/memory_registry.rs` |
 | Lag-policy dispatch | `src/adapters/subscription/subscriber_lane.rs` |

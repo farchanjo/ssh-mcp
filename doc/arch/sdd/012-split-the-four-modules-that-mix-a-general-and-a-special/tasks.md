@@ -38,7 +38,7 @@ next task starts.
 - [x] **T002 Split the rmcp handle from the peer table.**
   - **Files:** `src/adapters/notifier/rmcp_peer_handle.rs` (new),
     `src/adapters/notifier/rmcp_peer.rs`,
-    `src/adapters/notifier/mod.rs`, `src/adapters/notifier/rmcp_adapter.rs`.
+    `src/adapters/notifier/mod.rs`, `src/adapters/notifier/rmcp_peer.rs`.
   - **Requirements:** FR-002, I-1, I-2.
   - **Agent:** implement-lead.
   - **Do:** move `PeerKey`, `peer_key_from_context` and `RmcpPeerHandle` to

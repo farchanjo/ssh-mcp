@@ -39,7 +39,7 @@ assertion (`:509`) is unchanged.
 Each goes through the producer:
 
 - `inline_payload_params_known_answers` in
-  `src/adapters/notifier/rmcp_adapter.rs::tests`: empty, `hello` and
+  `src/adapters/notifier/rmcp_peer.rs::tests`: empty, `hello` and
   `0x00..=0xff` through `inline_payload_params`.
 - `sha256_local_prefix_hashes_only_the_prefix` in
   `src/adapters/sftp/internal/sftp.rs::tests::verify_helpers`: a six-byte file
@@ -93,7 +93,7 @@ re-anchoring list under `session.md:83-86`. The two historical entries
 - **Q-2, defaults.** Keep. `simd-unsafe` is already active through `rmcp`; the
   sha2 feature set is unchanged; disabling would remove features for no gain.
   `research.md` §3.
-- **Q-3, test location.** Base64 in `rmcp_adapter.rs::tests` (sync), MD5 in
+- **Q-3, test location.** Base64 in `rmcp_peer.rs::tests` (sync), MD5 in
   `hash.rs::tests` (sync), sha256 in `sftp.rs::tests::verify_helpers`
   (`#[tokio::test]`). `research.md` §5.
 
@@ -111,7 +111,7 @@ one `base64`, one `sha2`, one `md-5`, one `digest`.
 | --- | --- |
 | `Cargo.toml:89`, `:110`, `:129`, `:131` | FR-001, FR-002, FR-003 |
 | `Cargo.lock` | FR-004 |
-| `src/adapters/notifier/rmcp_adapter.rs` (test module) | FR-005 |
+| `src/adapters/notifier/rmcp_peer.rs` (test module) | FR-005 |
 | `src/adapters/sftp/internal/sftp.rs` (test module) | FR-005 |
 | `src/adapters/rsync/wire/hash.rs` (test module) | FR-005 |
 | `tests/v7_protocol_http.rs` | FR-006 |
@@ -125,7 +125,7 @@ No other file changes.
 
 | File:line (after change) | Kind | Requirement |
 | --- | --- | --- |
-| `src/adapters/notifier/rmcp_adapter.rs:310` | new sync test | FR-005 |
+| `src/adapters/notifier/rmcp_peer.rs:310` | new sync test | FR-005 |
 | `src/adapters/sftp/internal/sftp.rs:1553` | new tokio test | FR-005 |
 | `src/adapters/rsync/wire/hash.rs:604` | new sync test | FR-005 |
 | `tests/v7_protocol_http.rs:26`, `:65`, `:71`, `:318`-`:360` | new helpers | FR-006 |

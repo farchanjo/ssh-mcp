@@ -818,7 +818,7 @@ async fn broadcast_resource_updated(uri: &str, bytes_added: usize) {
 ///
 /// `peer_table` is the v4 [`PeerTable`] shared between the rmcp resource
 /// handlers and the
-/// [`crate::adapters::notifier::rmcp_adapter::RmcpNotifier`]. When
+/// [`crate::adapters::notifier::rmcp_peer::RmcpNotifier`]. When
 /// supplied the GC pass also prunes its closed peers so the v4 side
 /// table stays in sync with the legacy [`SUBSCRIPTION_REGISTRY`] ahead
 /// of the runtime migration.

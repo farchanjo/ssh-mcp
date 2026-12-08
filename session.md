@@ -183,7 +183,7 @@ Each also recorded in `doc/arch/functional/functional.md` or
   opens no lane.
 - `src/adapters/subscription/lane_bridge.rs:402`: a full inline dispatch channel
   drops fragments with a debug log only.
-- `src/adapters/lifecycle/grace_timer.rs:148`: the grace timer closes the
+- `src/adapters/lifecycle/refcount.rs:762`: the grace timer closes the
   lifecycle state and not the resource.
 - `src/adapters/lifecycle/refcount.rs:564`: `force_close`, used by the leak
   watcher's kill phase, changes state only.
@@ -445,7 +445,7 @@ Each also recorded in `doc/arch/functional/functional.md` or
   No test yet.
 - `docs/CONFIGURATION.md:153` says the filter cap returns `FILTER_INVALID`,
   while the only compile error is `DomainError::InvalidArgument`
-  (`src/adapters/subscription/filter.rs:56-59`) rendered as
+  (`src/adapters/subscription/subscriber_lane.rs:138-141`) rendered as
   `INVALID_ARGUMENT`. No test yet.
 - A typo in a permissive `sub_open` kind still opens a dead lane. Forward and
   rsync ids live in `DashMapForwardRepo`

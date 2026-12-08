@@ -41,7 +41,7 @@ on `Option<&Self>`, not on the byte. No `as` cast is used, so no
 Serde stays `#[serde(rename_all = "snake_case")]`; the string form does not
 change. The refcount adapter (`src/adapters/lifecycle/refcount.rs:151`,
 `:195`, `:238-252`, `:735`) and the grace timer
-(`src/adapters/lifecycle/grace_timer.rs:131-132`, `:252`, `:282`, `:432`,
+(`src/adapters/lifecycle/refcount.rs:131-132`, `:252`, `:282`, `:432`,
 `:455`, `:498`) keep their calls unchanged.
 
 Tests: `state_encodes_to_distinct_u8_tags`,

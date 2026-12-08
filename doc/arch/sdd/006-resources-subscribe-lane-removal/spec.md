@@ -340,7 +340,7 @@ later `resources/subscribe` of it is refused the same way while the retained
 `Closed` entry lives (`src/adapters/lifecycle/refcount.rs:371-380`,
 `:419-424`), so removing the record keeps the registry in step with what every
 later caller is told. The lifecycle `Closed` state does not tear the resource
-down (`src/adapters/lifecycle/grace_timer.rs:148`;
+down (`src/adapters/lifecycle/refcount.rs:148`;
 `src/adapters/lifecycle/refcount.rs:564`), so a still-running producer can
 emit and the refresh caller that was told success can miss those
 notifications (AR-4).
@@ -575,7 +575,7 @@ Then  every round succeeds (FR-011).
 - **AR-4 A refresh told success can miss notifications for a resource the
   lifecycle has just refused.** The rollback of the failed created call removes
   the shared record, and `Closed` does not stop the producer
-  (`src/adapters/lifecycle/grace_timer.rs:148`,
+  (`src/adapters/lifecycle/refcount.rs:148`,
   `src/adapters/lifecycle/refcount.rs:564`); every later subscribe is refused
   `ResourceGone` until the entry is swept (`refcount.rs:371-380`). Accepted:
   the registry matches what later callers are told, and the alternative
@@ -676,7 +676,7 @@ synthesised") and no metric, NDJSON event or trace span. `sub_list` and
   rule is justified by consistency: every later subscribe of the refused
   resource fails the same way while the retained `Closed` entry lives
   (`src/adapters/lifecycle/refcount.rs:371-380`, `:419-424`). `Closed` does
-  not stop the producer (`src/adapters/lifecycle/grace_timer.rs:148`,
+  not stop the producer (`src/adapters/lifecycle/refcount.rs:148`,
   `refcount.rs:564`), so B can miss notifications; that is AR-4. FR-004
   states the rule.
 - **Q-9 Embedded daemon — no change.** `findReferences` on

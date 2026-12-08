@@ -75,7 +75,7 @@ the text search found its two uses, listed here.
 
 | Crate | Production call sites | Test call sites |
 | --- | --- | --- |
-| `base64` | `src/adapters/notifier/rmcp_adapter.rs:16`, `:17` (imports), `:119` (`STANDARD.encode`), `:125` (`bytes_b64` field) | `tests/property_inline_push.rs:42`, `:43`, `:380`; `tests/v5_daemon_smoke.rs:262`, `:263`, `:305` |
+| `base64` | `src/adapters/notifier/rmcp_peer.rs:16`, `:17` (imports), `:119` (`STANDARD.encode`), `:125` (`bytes_b64` field) | `tests/property_inline_push.rs:42`, `:43`, `:380`; `tests/v5_daemon_smoke.rs:262`, `:263`, `:305` |
 | `sha2` | `src/adapters/sftp/internal/sftp.rs:29`, `:192`, `:202` | `tests/v7_rsync_e2e_vm.rs:248`, `:249`; `tests/v7_rsync_wire_e2e_vm.rs:497`, `:498`, `:500` |
 | `md-5` (as `md5`) | `src/adapters/rsync/wire/hash.rs:50`, `:260`, `:272`, `:298`, `:312` | `src/adapters/rsync/wire/hash.rs:469`, `:470`, `:597`, `:598`; `src/adapters/rsync/wire/tokens.rs:377`, `:378`; `src/adapters/rsync/wire/match_.rs:1029`, `:1030`; `tests/property_rsync.rs:368`, `:375`, `:376` |
 | `tower-http` | `src/composition/prod.rs:27` (import), `:792` (`TraceLayer::new_for_http()`) | none |
@@ -179,7 +179,7 @@ features 001 and 002), the only `tower-http` change is line 89.
 
 `Cargo.toml:110` changes `version = "0.22"` to `version = "0.23"`. The used
 surface is the `Engine` trait and `engine::general_purpose::STANDARD`
-(`src/adapters/notifier/rmcp_adapter.rs:16-17`), whose signatures the probe
+(`src/adapters/notifier/rmcp_peer.rs:16-17`), whose signatures the probe
 found unchanged. `base64 0.23.1` declares `rust-version: 1.71.0`
 (`cargo info base64@0.23`), inside the pin. The default feature set gains
 `simd-unsafe`; no manifest feature change is required by the used surface.
@@ -228,7 +228,7 @@ each, the table says what exists today and what is missing.
 
 | Output | Producer | What the named test proves today | Missing |
 | --- | --- | --- | --- |
-| standard base64 text of `bytes_b64` | `inline_payload_params` (`src/adapters/notifier/rmcp_adapter.rs:119`) | `crate::adapters::notifier::rmcp_adapter::tests::inline_payload_params_shape_matches_adr0012` (`:283`) builds an `InlinePayload` for `hello` through the producer and asserts `bytes_b64 == "aGVsbG8="` (`:306`): a known answer, through the producer. `tests/property_inline_push.rs::prop_inline_push_event_bytes_b64_is_passthrough` (`:361`) and `tests/v5_daemon_smoke.rs:305` decode the shipped text with the crate and compare the bytes: round-trip, not a constant. | the empty input and all 256 byte values as constants |
+| standard base64 text of `bytes_b64` | `inline_payload_params` (`src/adapters/notifier/rmcp_peer.rs:119`) | `crate::adapters::notifier::rmcp_peer::tests::inline_payload_params_shape_matches_adr0012` (`:283`) builds an `InlinePayload` for `hello` through the producer and asserts `bytes_b64 == "aGVsbG8="` (`:306`): a known answer, through the producer. `tests/property_inline_push.rs::prop_inline_push_event_bytes_b64_is_passthrough` (`:361`) and `tests/v5_daemon_smoke.rs:305` decode the shipped text with the crate and compare the bytes: round-trip, not a constant. | the empty input and all 256 byte values as constants |
 | sha256 of the resume prefix, 64 lowercase hex | `sha256_local_prefix` (`src/adapters/sftp/internal/sftp.rs:185`) | no test calls `sha256_local_prefix` (`LSP findReferences`: 2 references, the definition `:185` and the call `:363`). The five named tests do not compute a SHA-256: `parse_sha256_round_trip` (`:1493`) and `parse_sha256_handles_sha256sum_prefix` (`:1502`) parse hex text; `upload_verify_command_uses_sha256sum_full_file` (`:1526`) and `download_verify_command_uses_dd_pipe_sha256sum` (`:1533`) build command strings; `hex_encode_matches_lowercase_format` (`:1540`) encodes a fixed array. | a known-answer SHA-256 through `sha256_local_prefix` |
 | 16-byte MD5 trailer at protocol 30 and above | `FileHasher::for_protocol` (`src/adapters/rsync/wire/hash.rs:270`) | `file_hasher_for_protocol_31_uses_md5_no_seed` (`:461`), `file_hasher_for_protocol_30_uses_md5` (`:590`) and `file_hasher_md5_plain_ignores_seed` (`:495`) hash through the producer and compare with `Md5::new()` (`:469-473`): the trailer is MD5 of the bytes, but both sides are the same crate. | a known-answer MD5 through `FileHasher::for_protocol` |
 
@@ -394,7 +394,7 @@ Then  only the ten removals and two additions of FR-004 appear, and
 
 Given the feature specification mandates "the three wire outputs keep their exact bytes"
 When  the implementation satisfies: the existing pins stay green and known-answer vectors are added
-Then  the observable contract holds: proved by crate::adapters::notifier::rmcp_adapter::tests::inline_payload_params_shape_matches_adr0012
+Then  the observable contract holds: proved by crate::adapters::notifier::rmcp_peer::tests::inline_payload_params_shape_matches_adr0012
 And   the observable contract holds: proved by crate::adapters::sftp::internal::sftp::tests::verify_helpers::parse_sha256_round_trip
 And   the observable contract holds: proved by crate::adapters::sftp::internal::sftp::tests::verify_helpers::upload_verify_command_uses_sha256sum_full_file
 And   the observable contract holds: proved by crate::adapters::sftp::internal::sftp::tests::verify_helpers::download_verify_command_uses_dd_pipe_sha256sum
@@ -514,7 +514,7 @@ and invisible under the default `info` filter. Conventions stay those of
   buy nothing.
 - **Q-3 answered: through the producers, in the existing modules.** The
   `bytes_b64` vector is a synchronous `#[test]` in
-  `crate::adapters::notifier::rmcp_adapter::tests`; the MD5 vector is a
+  `crate::adapters::notifier::rmcp_peer::tests`; the MD5 vector is a
   synchronous `#[test]` in `crate::adapters::rsync::wire::hash::tests`; the
   sha256 vector has a sync `#[test]` wrapper in
   `crate::adapters::sftp::internal::sftp::tests::verify_helpers` because
