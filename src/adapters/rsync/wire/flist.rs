@@ -57,9 +57,11 @@
 //! anywhere on the path; the openrsync `LOG3` global state has no
 //! Rust counterpart — diagnostics travel through `tracing` instead.
 
-use crate::adapters::rsync::types::PreserveFlags;
+use crate::adapters::rsync::preserve_flags::PreserveFlags;
 use crate::adapters::rsync::wire::MplexReader;
 use crate::adapters::rsync::wire::MplexWriter;
+use crate::adapters::rsync::wire::flist_recv_opts::FlistRecvOpts;
+use crate::adapters::rsync::wire::flist_send_opts::FlistSendOpts;
 use crate::adapters::rsync::wire::session::WireSession;
 use crate::adapters::rsync::wire::session::{
     VARINT_FLIST_MIN_PROTOCOL, XMIT_EXTENDED_FLAGS_MIN_PROTOCOL,
@@ -795,19 +797,6 @@ where
     Ok(flags)
 }
 
-/// Per-recv options. Mirrors the subset of `sess->opts` the
-/// `flist_recv` path consults.
-#[derive(Debug, Clone, Copy, Default)]
-pub struct FlistRecvOpts {
-    /// Set when the peer is sending uid bytes per entry (rsync `-o`).
-    pub preserve_uids: bool,
-    /// Set when the peer is sending gid bytes per entry (rsync `-g`).
-    pub preserve_gids: bool,
-    /// Set when the peer is sending symlink-target bytes for `S_ISLNK`
-    /// entries (rsync `-l`).
-    pub preserve_links: bool,
-}
-
 /// Decode one [`Flist`] entry once the flag byte / short has been
 /// pulled.
 ///
@@ -1202,19 +1191,6 @@ const fn u32_from_i32(v: i32) -> u32 {
 // =====================================================================
 // send_flist — port of flist.c::flist_send (lines 264..428).
 // =====================================================================
-
-/// Per-send options. Mirrors the subset of `sess->opts` the
-/// `flist_send` path consults.
-#[derive(Debug, Clone, Copy, Default)]
-pub struct FlistSendOpts {
-    /// Set when the peer wants per-entry uid bytes (rsync `-o`).
-    pub preserve_uids: bool,
-    /// Set when the peer wants per-entry gid bytes (rsync `-g`).
-    pub preserve_gids: bool,
-    /// Set when the peer wants symlink-target bytes for `S_ISLNK`
-    /// entries (rsync `-l`).
-    pub preserve_links: bool,
-}
 
 /// Serialise a file list onto the wire.
 ///
@@ -1901,7 +1877,6 @@ mod tests {
     use crate::adapters::rsync::wire::flist::FLIST_TIME_SAME;
     use crate::adapters::rsync::wire::flist::FLIST_TOP_LEVEL;
     use crate::adapters::rsync::wire::flist::FLIST_UID_SAME;
-    use crate::adapters::rsync::wire::flist::FlistRecvOpts;
     use crate::adapters::rsync::wire::flist::PathBuf;
     use crate::adapters::rsync::wire::flist::PreserveFlags;
     use crate::adapters::rsync::wire::flist::gen_flist_local;
@@ -1910,6 +1885,7 @@ mod tests {
     use crate::adapters::rsync::wire::flist::path_has_backtrack;
     use crate::adapters::rsync::wire::flist::posix_path_bytes;
     use crate::adapters::rsync::wire::flist::recv_flist;
+    use crate::adapters::rsync::wire::flist_recv_opts::FlistRecvOpts;
     use crate::adapters::rsync::wire::gen_flist_filtered;
     use crate::adapters::rsync::wire::is_reg;
     use crate::adapters::rsync::wire::send_flist;

@@ -81,31 +81,6 @@ const fn default_read_timeout() -> u64 {
     100
 }
 
-/// `serial_close` arguments.
-#[derive(Debug, Clone, Deserialize, Serialize, JsonSchema)]
-#[serde(deny_unknown_fields)]
-pub struct SerialCloseArgs {
-    /// `SERIAL_ID` returned by `serial_open`.
-    pub serial_id: String,
-}
-
-/// `serial_write` arguments. The payload accepts plain UTF-8
-/// text (`text` field) OR base64-encoded raw bytes (`bytes_base64`)
-/// for binary protocols. Exactly one must be supplied.
-#[derive(Debug, Clone, Deserialize, Serialize, JsonSchema)]
-#[serde(deny_unknown_fields)]
-pub struct SerialWriteArgs {
-    /// `SERIAL_ID` returned by `serial_open`.
-    pub serial_id: String,
-    /// UTF-8 text payload. Newlines are NOT auto-appended; pass `"foo\n"`
-    /// or use `serial_press` for `enter` / `cr` / `lf`.
-    #[serde(default)]
-    pub text: Option<String>,
-    /// Base64-encoded raw bytes (binary protocols, packed frames).
-    #[serde(default)]
-    pub bytes_base64: Option<String>,
-}
-
 /// `serial_press` arguments. Mirrors the shell `send_key`
 /// surface for serial-friendly named keystrokes.
 #[derive(Debug, Clone, Deserialize, Serialize, JsonSchema)]
@@ -126,21 +101,3 @@ pub struct SerialPressArgs {
 const fn default_repeat() -> u32 {
     1
 }
-
-/// `serial_scan` takes no arguments.
-#[derive(Debug, Clone, Default, Deserialize, Serialize, JsonSchema)]
-#[serde(deny_unknown_fields)]
-#[allow(
-    clippy::empty_structs_with_brackets,
-    reason = "schemars derives type:null for unit structs (`pub struct X;`); MCP spec mandates inputSchema.type==object"
-)]
-pub struct SerialListPortsArgs {}
-
-/// `serial_active` takes no arguments.
-#[derive(Debug, Clone, Default, Deserialize, Serialize, JsonSchema)]
-#[serde(deny_unknown_fields)]
-#[allow(
-    clippy::empty_structs_with_brackets,
-    reason = "schemars derives type:null for unit structs (`pub struct X;`); MCP spec mandates inputSchema.type==object"
-)]
-pub struct SerialListOpenArgs {}

@@ -22,19 +22,28 @@ changed.
   `record_bytes_with_tail` -> `record_tail_bytes`, `render_tool_error_smart` ->
   `render_error_smart`, `gen_flist_local_with_opts` -> `gen_flist_preserve`).
   The 10 MCP prompt names and the `run_one_shot` orchestrators keep their names.
-- **135 second top-level types moved out of their files into one module per
-  type** across `src/domain` (37), `src/ports` (22) and `src/application` (76),
-  under [ADR 0014](doc/arch/adr/0014-module-and-type-moves.md): a type is named
-  by its own file and imported by its full `crate::` path
+- **225 second top-level types moved out of their files into one module per
+  type** across `src/domain` (37), `src/ports` (22), `src/application` (76),
+  `src/adapters` (31), `src/infra` (48) and `src/embed` (11), under
+  [ADR 0014](doc/arch/adr/0014-module-and-type-moves.md): a type is named by
+  its own file and imported by its full `crate::` path
   (`crate::domain::address::Address`,
   `crate::ports::resource_kind::ResourceKind`,
-  `crate::application::connect_request::ConnectRequest`), and no `pub use` shim
+  `crate::application::connect_request::ConnectRequest`,
+  `crate::infra::mcp::ssh_exec_result::SshExecResult`), and no `pub use` shim
   hides the move. **The MCP wire is unchanged** — tool names, arguments,
   response keys, error codes, push schemes, env vars and defaults stay as they
   are; only the public library paths of the moved types changed. Four private
-  helpers (`IdentityMatches`, `CleanupCounts`, `RemoteCapabilities`,
-  `PatternHit`) stay in their file, because moving one would widen it from
-  private to `pub(crate)`.
+  helpers of the first slice (`IdentityMatches`, `CleanupCounts`,
+  `RemoteCapabilities`, `PatternHit`) stay in their file, as do the private
+  helpers and fields whose move would widen them from private to `pub(crate)`
+  in the second, each listed in the feature 021 plan under
+  [ADR 0015](doc/arch/adr/0015-calisthenics-program-governance.md). Seven
+  result DTOs (`CommandEntry`, `SshCommandsResult`,
+  `SshDisconnectManyEntry`, `SshDisconnectManyResult`,
+  `SshExecuteBatchEntry`, `SshExecBatchResult`, `SshConnectResult`) stay
+  together in `src/infra/mcp/results.rs`, because a short doc link between
+  them would need a doc-only import under a new lint exception.
 
 ## [7.2.0] — 2026-12-07
 

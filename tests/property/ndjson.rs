@@ -7,7 +7,8 @@
 
 use proptest::prelude::*;
 use ssh_mcp::domain::ids::SessionId;
-use ssh_mcp::embed::formatter::{Event, encode_line};
+use ssh_mcp::embed::formatter::Event;
+use ssh_mcp::embed::formatter::encode_line;
 
 proptest! {
     #![proptest_config(ProptestConfig::with_cases(48))]

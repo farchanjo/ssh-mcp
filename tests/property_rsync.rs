@@ -57,9 +57,11 @@ use std::path::PathBuf;
 
 use proptest::collection::vec as prop_vec;
 use proptest::prelude::*;
-use ssh_mcp::adapters::rsync::wire::flist::{
-    Flist, FlistRecvOpts, FlistSendOpts, recv_flist, send_flist,
-};
+use ssh_mcp::adapters::rsync::wire::flist::Flist;
+use ssh_mcp::adapters::rsync::wire::flist::recv_flist;
+use ssh_mcp::adapters::rsync::wire::flist::send_flist;
+use ssh_mcp::adapters::rsync::wire::flist_recv_opts::FlistRecvOpts;
+use ssh_mcp::adapters::rsync::wire::flist_send_opts::FlistSendOpts;
 use ssh_mcp::adapters::rsync::wire::hash::{
     FileHasher, combine_s1_s2, hash_fast, hash_roll, hash_split,
 };

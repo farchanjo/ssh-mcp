@@ -6,7 +6,8 @@
 //! forwards to the hexagonal registry installed by this same composition
 //! root.
 
-use crate::adapters::subscription::legacy::{ResourceKind as LegacyKind, SUBSCRIPTION_REGISTRY};
+use crate::adapters::subscription::legacy::ResourceKind as LegacyKind;
+use crate::adapters::subscription::legacy::SUBSCRIPTION_REGISTRY;
 use crate::ports::resource_end::ResourceEndSink;
 use crate::ports::resource_kind::ResourceKind;
 

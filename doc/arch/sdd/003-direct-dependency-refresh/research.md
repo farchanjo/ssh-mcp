@@ -193,7 +193,7 @@ Added: `md-5 0.11.0`, `tower-http 0.7.1`. Every other entry kept its version.
 | --- | --- |
 | `Cargo.toml:89`, `:110`, `:129`, `:131` | four version requirements |
 | `Cargo.lock` | the resolution of §9 |
-| `src/adapters/notifier/rmcp_peer.rs:310` | `inline_payload_params_known_answers` |
+| `src/adapters/notifier/rmcp_notifier.rs:310` | `inline_payload_params_known_answers` |
 | `src/adapters/rsync/wire/hash.rs:604` | `file_hasher_known_answers` |
 | `src/adapters/sftp/internal/sftp.rs:1553` | `sha256_local_prefix_hashes_only_the_prefix` |
 | `tests/v7_protocol_http.rs:26`, `:65`, `:71`, `:318`-`:360` | `launch`, `start_logged`, `request`, `strip_ansi`, `trace_lines`, `wait_for_lines` |
@@ -212,7 +212,7 @@ paths `Cargo.toml`, `Cargo.lock`, `src/`, `tests/`, in `a/<path>` and
 ```
  Cargo.toml                            |    8 +
  Cargo.lock                            |  180 ++++++++++-----------------------
- src/adapters/notifier/rmcp_peer.rs |   31 ++++++
+ src/adapters/notifier/rmcp_notifier.rs |   31 ++++++
  src/adapters/rsync/wire/hash.rs       |   16 +++
  src/adapters/sftp/internal/sftp.rs    |   24 ++++
  tests/v7_protocol_http.rs             |  171 ++++++++++++++++++++++++++++---

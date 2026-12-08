@@ -3,7 +3,7 @@
 //!
 //! The adapter itself lives under
 //! [`crate::adapters::notifier::rmcp_peer_handle`] (it is paired with the
-//! [`crate::adapters::notifier::rmcp_peer::RmcpNotifier`] and shares
+//! [`crate::adapters::notifier::rmcp_notifier::RmcpNotifier`] and shares
 //! the per-process
 //! [`crate::adapters::notifier::rmcp_peer::PeerTable`]). This module
 //! surfaces the same symbols under the `infra::mcp` namespace so the H16
@@ -16,7 +16,7 @@
 //!    construction.
 //! 2. Registers the live [`rmcp::Peer<rmcp::RoleServer>`] in the
 //!    composition-root [`PeerTable`] so the
-//!    [`crate::adapters::notifier::rmcp_peer::RmcpNotifier`] can fan
+//!    [`crate::adapters::notifier::rmcp_notifier::RmcpNotifier`] can fan
 //!    out `notifications/resources/updated` deliveries.
 //! 3. Removes itself from the table on `Drop` so a closed transport
 //!    naturally turns into a not-found in the notifier.

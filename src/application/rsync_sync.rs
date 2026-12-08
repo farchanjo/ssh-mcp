@@ -13,8 +13,9 @@
 //! background task) drives `recv_event` and folds events into the
 //! [`crate::domain::rsync::RsyncSession`] aggregate's atomic counters.
 
-use crate::adapters::rsync::sftp::probe::{SftpFeatures, probe as probe_sftp_features};
-use crate::adapters::rsync::types::PreserveFlags;
+use crate::adapters::rsync::preserve_flags::PreserveFlags;
+use crate::adapters::rsync::sftp::probe::SftpFeatures;
+use crate::adapters::rsync::sftp::probe::probe as probe_sftp_features;
 use crate::adapters::rsync::types::RsyncProgressEvent;
 use crate::application::rsync_started_outcome::RsyncStartedOutcome;
 use crate::application::rsync_stats_snapshot::RsyncStatsSnapshot;

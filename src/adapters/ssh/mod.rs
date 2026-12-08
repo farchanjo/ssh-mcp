@@ -18,8 +18,10 @@
 //! implementation for a non-russh backend) land as additional submodules
 //! without touching this layout.
 
+pub mod command_record;
 pub mod internal;
 pub mod russh_adapter;
 
 #[cfg(any(test, feature = "test-fixtures"))]
 pub mod fake;
+pub mod shell_record;

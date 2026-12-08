@@ -261,7 +261,8 @@ impl RsyncTransportPort for FakeRsyncTransport {
 #[cfg(test)]
 mod tests {
     use super::FakeRsyncTransport;
-    use crate::adapters::rsync::types::{RsyncProgressEvent, RsyncTransportKind};
+    use crate::adapters::rsync::rsync_transport_kind::RsyncTransportKind;
+    use crate::adapters::rsync::types::RsyncProgressEvent;
     use crate::domain::error::DomainError;
     use crate::domain::ids::SessionId;
     use crate::domain::rsync_ids::RsyncId;

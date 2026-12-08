@@ -50,6 +50,8 @@
 //! fine; we only need collision-resistance within a 5-minute TTL window.
 
 use crate::infra::mcp::helpers::structured::ok_text_structured;
+use crate::infra::mcp::idempotency_outcome::IdempotencyOutcome;
+use crate::infra::mcp::key_outcome::KeyOutcome;
 use dashmap::DashMap;
 use dashmap::mapref::entry::Entry;
 use rmcp::RoleServer;
@@ -135,19 +137,6 @@ impl PendingSlot {
             claimed_at: Instant::now(),
         }
     }
-}
-
-/// Outcome of an [`IdempotencyCache::get_with_fingerprint`] lookup.
-#[derive(Debug, Clone)]
-pub enum IdempotencyOutcome {
-    /// No live entry — the use case must run.
-    Miss,
-    /// Live entry whose fingerprint matches — replay the cached body.
-    Hit(CachedResponse),
-    /// Live entry whose fingerprint differs — surface
-    /// `IDEMPOTENCY_KEY_MISMATCH` and skip the use case so a stale
-    /// response is never replayed for a different argument shape.
-    Mismatch,
 }
 
 /// Lock-free idempotency cache.
@@ -490,18 +479,6 @@ fn slot_is_live(slot: &CacheSlot, ttl: Duration) -> bool {
     }
 }
 
-/// Outcome of inspecting the `_meta` envelope for an idempotency key.
-#[derive(Debug, Clone)]
-pub enum KeyOutcome {
-    /// The caller did not supply a key; idempotency is OFF for this call.
-    Absent,
-    /// The caller supplied a valid key (1..=`IDEMPOTENCY_KEY_MAX_BYTES`).
-    Present(String),
-    /// The caller supplied an oversized key; emit
-    /// `IDEMPOTENCY_KEY_TOO_LONG` and skip the use case.
-    TooLong,
-}
-
 /// Read `_meta.idempotency_key` from the request context.
 ///
 /// Returns [`KeyOutcome::Present`] for a non-empty string ≤
@@ -629,10 +606,12 @@ mod tests {
     use super::ClaimOutcome;
     use super::{
         CachedResponse, DEFAULT_IDEMPOTENCY_MAX_ENTRIES, DEFAULT_IDEMPOTENCY_TTL_SECS,
-        IDEMPOTENCY_KEY_MAX_BYTES, IdempotencyCache, KeyOutcome, extract_from_meta, replay,
+        IDEMPOTENCY_KEY_MAX_BYTES, IdempotencyCache, extract_from_meta, replay,
     };
-    use super::{IdempotencyOutcome, canonicalise, fingerprint_args};
+    use super::{canonicalise, fingerprint_args};
     use crate::infra::mcp::idempotency::Instant;
+    use crate::infra::mcp::idempotency_outcome::IdempotencyOutcome;
+    use crate::infra::mcp::key_outcome::KeyOutcome;
     use rmcp::model::MetaObject;
     use serde::Serialize;
     use serde_json::Value;

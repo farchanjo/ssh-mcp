@@ -46,9 +46,11 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
 
+use ssh_mcp::adapters::rsync::preserve_flags::PreserveFlags;
+use ssh_mcp::adapters::rsync::rsync_transport_kind::RsyncTransportKind;
 use ssh_mcp::adapters::rsync::sftp::comparator::Direction;
 use ssh_mcp::adapters::rsync::sftp::{PatternList, SftpRsyncOpts, SftpRsyncTransport};
-use ssh_mcp::adapters::rsync::types::{PreserveFlags, RsyncProgressEvent, RsyncTransportKind};
+use ssh_mcp::adapters::rsync::types::RsyncProgressEvent;
 use ssh_mcp::adapters::sftp::rsync_fs_impl::RusshRsyncSftpFs;
 use ssh_mcp::adapters::sftp::russh_sftp_adapter::SshHandleRegistry;
 use ssh_mcp::adapters::ssh::russh_adapter::RusshAdapter;

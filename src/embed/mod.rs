@@ -23,9 +23,20 @@
 //! Wire reference: `docs/DAEMON.md`.
 
 pub mod cli;
+pub mod cli_parse_error;
+pub mod daemon_args;
+pub mod dispatch_error;
 pub mod dispatcher;
 pub mod duplex_transport;
 pub mod event_mux;
+pub mod format_error;
 pub mod formatter;
+pub mod grace_timeout;
+pub mod ndjson_writer;
+pub mod parse_error;
+pub mod parse_outcome;
 pub mod parser;
+pub mod run_args;
+pub mod shell_args;
 pub mod signals;
+pub mod subcmd;

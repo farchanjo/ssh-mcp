@@ -11,11 +11,12 @@
     reason = "intentional re-export of v3 leaf value objects so domain code can refer to them without crossing the adapter boundary"
 )]
 pub use crate::adapters::ssh::internal::async_command::OutputBuffer;
-pub use crate::adapters::ssh::internal::shell::RingBuffer;
+pub use crate::adapters::ssh::internal::ring_buffer::RingBuffer;
 
 #[cfg(test)]
 mod tests {
-    use super::{OutputBuffer, RingBuffer};
+    use super::OutputBuffer;
+    use crate::adapters::ssh::internal::ring_buffer::RingBuffer;
     use bytes::Bytes;
 
     #[test]

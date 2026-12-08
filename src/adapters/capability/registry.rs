@@ -34,10 +34,11 @@
 //!   between the byte-payload inline push and the legacy
 //!   `notifications/resources/updated` fan-out.
 
+use crate::adapters::capability::peer_capabilities::PeerCapabilities;
 use crate::domain::peer_id::PeerId;
 use dashmap::DashMap;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::Ordering;
 
 /// Experimental client capability flag tracked per peer.
 ///
@@ -52,18 +53,6 @@ pub enum CapabilityFlag {
     /// on the `notifications/resources/updated` message instead of
     /// the "URI changed, call resources/read" indirection.
     InlinePush,
-}
-
-/// Atomic capability bit-bag. One `AtomicBool` per supported flag.
-///
-/// `#[repr(C)]` keeps the field layout stable so a future
-/// `repr(transparent)` newtype wrapper or FFI export does not have
-/// to re-derive offsets.
-#[repr(C)]
-#[derive(Debug, Default)]
-pub struct PeerCapabilities {
-    /// Mirror of [`CapabilityFlag::InlinePush`].
-    pub inline_push: AtomicBool,
 }
 
 /// Lock-free per-peer capability registry.

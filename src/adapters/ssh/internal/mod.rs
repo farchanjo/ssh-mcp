@@ -15,13 +15,21 @@
 //! `crate::adapters::ssh::internal::<module>::*`.
 
 pub(crate) mod async_command;
+pub mod async_command_info;
+pub mod async_command_status;
 pub(crate) mod auth;
 pub(crate) mod chunked;
 pub(crate) mod client;
 pub(crate) mod command;
 pub(crate) mod command_async;
 pub(crate) mod error;
+pub(crate) mod ring_buffer;
+pub(crate) mod running_command;
+pub(crate) mod running_shell;
 pub mod session;
 pub(crate) mod shell;
+pub mod shell_info;
+pub mod shell_status;
 pub mod status_sink;
 pub mod types;
+pub(crate) mod write_request;

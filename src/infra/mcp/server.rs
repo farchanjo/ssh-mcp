@@ -14,7 +14,7 @@
 //!   incoming `rmcp::Peer<RoleServer>` into a
 //!   [`crate::infra::mcp::peer_handle::RmcpPeerHandle`] before handing
 //!   it to the use cases; the table owned here gives the
-//!   [`crate::adapters::notifier::rmcp_peer::RmcpNotifier`] a stable
+//!   [`crate::adapters::notifier::rmcp_notifier::RmcpNotifier`] a stable
 //!   way to resolve the peer back to its rmcp handle.
 //!
 //! ## Why no `tool_router` field
@@ -34,7 +34,8 @@ use crate::adapters::lifecycle::leak_risk::LeakWatcherProbe;
 use crate::adapters::lifecycle::leak_watcher::LeakWatcher;
 use crate::infra::mcp::idempotency::IdempotencyCache;
 use crate::infra::mcp::peer_handle::PeerTable;
-use crate::infra::mcp::tool_router::{IdLister, noop_id_lister};
+use crate::infra::mcp::tool_router::IdLister;
+use crate::infra::mcp::tool_router::noop_id_lister;
 use std::fmt;
 use std::sync::Arc;
 
@@ -49,7 +50,7 @@ where
     /// concurrent JSON-RPC requests is cheap.
     pub(super) use_cases: Arc<UC>,
     /// Shared peer-id -> rmcp peer table (shared with the
-    /// [`crate::adapters::notifier::rmcp_peer::RmcpNotifier`]). Wrapping
+    /// [`crate::adapters::notifier::rmcp_notifier::RmcpNotifier`]). Wrapping
     /// `rmcp::Peer<RoleServer>` into
     /// [`crate::infra::mcp::peer_handle::RmcpPeerHandle`] mutates this
     /// table, so `subscribe` and `read_resource` share the handle.

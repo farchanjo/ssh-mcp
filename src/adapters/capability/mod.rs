@@ -8,4 +8,5 @@
 //! from [`registry`] (e.g.
 //! `crate::adapters::capability::registry::CapabilityRegistry`).
 
+pub mod peer_capabilities;
 pub mod registry;

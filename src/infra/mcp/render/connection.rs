@@ -5,8 +5,9 @@
 //! `render_disconnect_agent` — but takes the v4 use case Outcomes as
 //! input.
 
+use crate::adapters::lifecycle::leak_risk::LeakRiskAlert;
 use crate::adapters::lifecycle::leak_risk::alert_canonical_uri;
-use crate::adapters::lifecycle::leak_risk::{LeakRiskAlert, LeakRiskSeverity};
+use crate::adapters::lifecycle::leak_risk_severity::LeakRiskSeverity;
 use crate::application::connect_outcome::ConnectOutcome;
 use crate::application::disconnect_agent_outcome::DisconnectAgentOutcome;
 use crate::application::disconnect_outcome::DisconnectOutcome;
@@ -848,7 +849,7 @@ mod tests {
         list_sessions_render,
     };
     use super::{list_sessions_structured, sessions_warned_json, sessions_warned_render};
-    use crate::adapters::lifecycle::leak_risk::LeakRiskSeverity;
+    use crate::adapters::lifecycle::leak_risk_severity::LeakRiskSeverity;
     use crate::application::disconnect_agent_outcome::DisconnectAgentOutcome;
     use crate::application::disconnect_outcome::DisconnectOutcome;
     use crate::application::list_sessions_outcome::ListSessionsOutcome;

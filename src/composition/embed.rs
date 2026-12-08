@@ -21,8 +21,9 @@ use crate::adapters::config::internal::{
 use crate::adapters::id_generator::uuid::UuidIds;
 use crate::composition::prod::build_use_cases;
 use crate::domain::ids::SessionId;
-use crate::embed::cli::{DaemonArgs, RunArgs, ShellArgs};
-use crate::embed::dispatcher::{DispatchOutcome, dispatch_one};
+use crate::embed::daemon_args::DaemonArgs;
+use crate::embed::dispatcher::DispatchOutcome;
+use crate::embed::dispatcher::dispatch_one;
 use crate::embed::duplex_transport::{
     EMBED_DUPLEX_BUFFER, EmbedHandle, assemble_handle, build_client_side, duplex_pair,
     spawn_server_side,
@@ -30,9 +31,15 @@ use crate::embed::duplex_transport::{
 use crate::embed::event_mux::{
     EmbedClient, EventTx, spawn_daemon_stats, spawn_drain, spawn_heartbeat,
 };
-use crate::embed::formatter::{Event, NdjsonWriter};
-use crate::embed::parser::{NdjsonReader, Op, ParseOutcome};
-use crate::embed::signals::{spawn_signal_listener, wait_for_drain};
+use crate::embed::formatter::Event;
+use crate::embed::ndjson_writer::NdjsonWriter;
+use crate::embed::parse_outcome::ParseOutcome;
+use crate::embed::parser::NdjsonReader;
+use crate::embed::parser::Op;
+use crate::embed::run_args::RunArgs;
+use crate::embed::shell_args::ShellArgs;
+use crate::embed::signals::spawn_signal_listener;
+use crate::embed::signals::wait_for_drain;
 use crate::infra::mcp::server::McpSshServer;
 use crate::ports::id_generator::IdGeneratorPort;
 use std::error::Error;

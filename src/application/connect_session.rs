@@ -426,7 +426,7 @@ mod tests {
     use super::rank_by_agent;
     use crate::adapters::clock::fake::FakeClock;
     use crate::adapters::config::memory::MapConfig;
-    use crate::adapters::connect_flight::ConnectFlightAdapter;
+    use crate::adapters::connect_flight::connect_flight_adapter::ConnectFlightAdapter;
     use crate::adapters::id_generator::deterministic::SequentialIds;
     use crate::adapters::repo::dashmap::session::DashMapSessionRepo;
     use crate::adapters::ssh::fake::{FakeSshCall, FakeSshClient};

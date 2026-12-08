@@ -13,8 +13,10 @@ use std::time::Duration;
 
 use ssh_mcp::adapters::clock::system::SystemClock;
 use ssh_mcp::adapters::lifecycle::cascade::CascadeCoordinator;
-use ssh_mcp::adapters::lifecycle::leak_risk::{LeakRiskSeverity, LeakWatcherProbe};
-use ssh_mcp::adapters::lifecycle::leak_watcher::{LeakWatcher, LeakWatcherConfig};
+use ssh_mcp::adapters::lifecycle::leak_risk::LeakWatcherProbe;
+use ssh_mcp::adapters::lifecycle::leak_risk_severity::LeakRiskSeverity;
+use ssh_mcp::adapters::lifecycle::leak_watcher::LeakWatcher;
+use ssh_mcp::adapters::lifecycle::leak_watcher::LeakWatcherConfig;
 use ssh_mcp::adapters::lifecycle::refcount::RefcountedLifecycleAdapter;
 use ssh_mcp::domain::ids::SessionId;
 use ssh_mcp::domain::lifecycle_policy::LifecyclePolicy;

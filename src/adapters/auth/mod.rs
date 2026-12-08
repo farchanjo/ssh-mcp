@@ -1,8 +1,7 @@
 //! [`crate::ports::auth_strategy::AuthStrategyPort`] adapters.
 //!
 //! Each authentication method lives in its own submodule and implements the
-//! port via static dispatch (`trait_variant` AFIT), except [`chain::AgentAuth`]
-//! which the chain alone consumes and therefore owns. The
+//! port via static dispatch (`trait_variant` AFIT). The
 //! [`chain::AuthChainAdapter`] composes an ordered chain that asks each
 //! strategy in turn, returning on the first
 //! [`crate::domain::auth::AuthOutcome::Authenticated`] response, propagating
@@ -23,6 +22,7 @@
 //! This split lets use cases compose authentication policies (e.g. add an
 //! OAuth strategy later) without coupling them to a specific transport.
 
+pub mod agent_auth;
 pub mod chain;
 pub mod key;
 pub mod password;

@@ -8,7 +8,6 @@
 //! and pick reasonable values.
 
 // ---- defaults ---------------------------------------------------------
-
 use crate::domain::lag_policy::LagPolicy;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -105,39 +104,6 @@ pub struct SubOpenArgs {
     pub inline_push: bool,
 }
 
-/// Arguments for the `sub_close` MCP tool.
-#[derive(Debug, Deserialize, Serialize, JsonSchema)]
-pub struct SubCloseArgs {
-    /// `SUB_ID` returned from `sub_open`.
-    pub sub_id: String,
-}
-
-/// Arguments for the `sub_pause` MCP tool.
-#[derive(Debug, Deserialize, Serialize, JsonSchema)]
-pub struct SubPauseArgs {
-    /// `SUB_ID` returned from `sub_open` — the lane to pause.
-    pub sub_id: String,
-}
-
-/// Arguments for the `sub_resume` MCP tool.
-#[derive(Debug, Deserialize, Serialize, JsonSchema)]
-pub struct SubResumeArgs {
-    /// `SUB_ID` returned from `sub_open` — the lane to resume.
-    pub sub_id: String,
-}
-
-/// Arguments for the `sub_filter` MCP tool.
-#[derive(Debug, Deserialize, Serialize, JsonSchema)]
-pub struct SubFilterArgs {
-    /// `SUB_ID` returned from `sub_open` — the lane whose filter is
-    /// being updated.
-    pub sub_id: String,
-
-    /// New regex filter. Empty string clears the filter (forward all
-    /// events).
-    pub regex: String,
-}
-
 /// Arguments for the `sub_replay` MCP tool.
 #[derive(Debug, Deserialize, Serialize, JsonSchema)]
 pub struct SubReplayArgs {
@@ -150,46 +116,16 @@ pub struct SubReplayArgs {
     pub from_cursor: Option<u64>,
 }
 
-/// Arguments for the `sub_list` MCP tool.
-#[derive(Debug, Deserialize, Serialize, JsonSchema)]
-pub struct SubListArgs {
-    /// Optional URI prefix filter. Returns only subs whose canonical
-    /// URI starts with this prefix.
-    pub uri_prefix: Option<String>,
-
-    /// Optional peer-id filter. Currently a placeholder — lanes are
-    /// not peer-keyed today; reserved for future peer-aware filtering.
-    pub peer_id: Option<String>,
-}
-
-/// Arguments for the `sub_stats` MCP tool.
-#[derive(Debug, Deserialize, Serialize, JsonSchema)]
-pub struct SubStatsArgs {
-    /// `SUB_ID` returned from `sub_open` — the lane to inspect.
-    pub sub_id: String,
-}
-
-/// Arguments for the `sub_stats_all` MCP tool. Currently empty —
-/// the tool returns aggregate counters across every lane in scope.
-///
-/// Carries a `_reserved` field with `#[serde(default, skip)]` so the
-/// struct stays non-empty (avoids `clippy::empty_structs_with_brackets`)
-/// while remaining wire-compatible with `{}`.
-#[derive(Debug, Default, Deserialize, Serialize, JsonSchema)]
-pub struct SubStatsAllArgs {
-    /// Reserved field — not deserialised, never serialised. Future
-    /// revisions may layer optional knobs (e.g. `top_n`) here.
-    #[serde(default, skip)]
-    #[allow(dead_code, reason = "reserved field for forward-compat")]
-    _reserved: (),
-}
-
 #[cfg(test)]
 mod tests {
-    use super::{
-        LifetimeKind, SubCloseArgs, SubFilterArgs, SubListArgs, SubOpenArgs, SubPauseArgs,
-        SubReplayArgs, SubResumeArgs, SubStatsAllArgs, SubStatsArgs,
-    };
+    use super::{LifetimeKind, SubOpenArgs, SubReplayArgs};
+    use crate::infra::mcp::args::sub_close_args::SubCloseArgs;
+    use crate::infra::mcp::args::sub_filter_args::SubFilterArgs;
+    use crate::infra::mcp::args::sub_list_args::SubListArgs;
+    use crate::infra::mcp::args::sub_pause_args::SubPauseArgs;
+    use crate::infra::mcp::args::sub_resume_args::SubResumeArgs;
+    use crate::infra::mcp::args::sub_stats_all_args::SubStatsAllArgs;
+    use crate::infra::mcp::args::sub_stats_args::SubStatsArgs;
     use schemars::schema_for;
     use serde_json::Value;
     use serde_json::json;

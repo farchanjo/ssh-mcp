@@ -11,7 +11,10 @@
 const MANIFEST: &str = include_str!("../Cargo.toml");
 const LOCK: &str = include_str!("../Cargo.lock");
 const PROD: &str = include_str!("../src/composition/prod.rs");
-const NOTIFIER: &str = include_str!("../src/adapters/notifier/rmcp_peer.rs");
+const NOTIFIER: &str = concat!(
+    include_str!("../src/adapters/notifier/rmcp_peer.rs"),
+    include_str!("../src/adapters/notifier/rmcp_notifier.rs")
+);
 const CHANGELOG: &str = include_str!("../CHANGELOG.md");
 const MIGRATION: &str = include_str!("../docs/MIGRATION.md");
 const SESSION: &str = include_str!("../session.md");
@@ -87,8 +90,12 @@ fn sha2_and_md5_move_together_and_the_digest_0_10_chain_is_gone() {
     assert_eq!(LOCK.matches("name = \"md-5\"\n").count(), 1);
     assert_eq!(LOCK.matches("name = \"digest\"\n").count(), 1);
     assert!(locked_version("digest").starts_with("0.11."));
-    let line_501 = WIRE_E2E.lines().nth(500).expect("line 501");
-    assert_eq!(line_501, "    let want_hex: String = hasher");
+    assert!(
+        WIRE_E2E
+            .lines()
+            .any(|line| line == "    let want_hex: String = hasher"),
+        "the sha2 chain must keep its `let want_hex` line"
+    );
 }
 
 #[test]

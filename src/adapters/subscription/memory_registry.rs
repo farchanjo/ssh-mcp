@@ -35,6 +35,7 @@ use crate::adapters::config::internal::{
     subs_total_cap, subs_uri_cap,
 };
 use crate::adapters::subscription::flush_state::FlushState;
+use crate::adapters::subscription::memory_peer_progress::PeerProgress;
 use crate::domain::error::DomainError;
 use crate::domain::peer_id::PeerId;
 use crate::domain::subscription::SubId;
@@ -64,17 +65,6 @@ use tokio::task::JoinHandle;
 use tokio::time::{self, Instant, Interval, MissedTickBehavior, interval};
 use tracing::debug;
 use uuid::Uuid;
-
-/// Per-`(peer, uri)` cursor state shared with `resources/read`.
-#[derive(Debug, Default)]
-pub struct PeerProgress {
-    /// Byte offset already consumed by the peer (head-pagination cursor).
-    pub byte_cursor: AtomicU64,
-    /// Highest sequence number the peer has observed. `0` means "no events
-    /// seen yet" — sequences allocated by [`MemoryRegistry::next_seq`]
-    /// always start at `1`.
-    pub last_seq_seen: AtomicU64,
-}
 
 /// Internal subscriber record stored per URI.
 #[derive(Clone)]
@@ -3315,12 +3305,10 @@ mod tests {
 
     /// Resource-end operation: idempotence, races, map cleanup and release.
     mod resource_end {
-        use super::RecordingNotifier;
         use super::*;
         use crate::adapters::id_generator::uuid::UuidIds;
         use crate::adapters::subscription::lane_bridge::LaneFanoutBridge;
         use crate::adapters::subscription::lane_bridge::install_lane_lifetime;
-        use crate::adapters::subscription::memory_registry::MemoryRegistry;
         use crate::adapters::subscription::memory_registry::tests::StubPeer;
         use crate::ports::subscriber_lane::SubscriberLanePort;
 
@@ -3331,8 +3319,6 @@ mod tests {
         use crate::domain::subscription_lifetime::SubscriptionLifetime;
         use crate::ports::lane_policy::LanePolicy;
         use crate::ports::notifier::PeerHandle;
-        use std::sync::Arc;
-        use std::time::Duration;
 
         fn lanes() -> Arc<SubscriberLaneAdapter<UuidIds>> {
             SubscriberLaneAdapter::new(Arc::new(UuidIds), 16, 16, 64)

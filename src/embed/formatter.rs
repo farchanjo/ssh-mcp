@@ -9,15 +9,13 @@
 //! errors, broken stdout) are surfaced through [`FormatError`] and the
 //! caller decides whether to abort the daemon (typically only on a
 //! fatal `BrokenPipe`).
-
 use crate::domain::command_id::CommandId;
 use crate::domain::ids::SessionId;
 use crate::domain::shell_id::ShellId;
 use crate::domain::subscription::SubId;
 use crate::domain::transfer_id::TransferId;
+use crate::embed::format_error::FormatError;
 use serde::Serialize;
-use thiserror::Error;
-use tokio::io::{AsyncWrite, AsyncWriteExt as _};
 
 /// Stable v5.0 NDJSON protocol marker carried by `heartbeat` and
 /// `daemon_stats` events.
@@ -226,17 +224,6 @@ const fn is_false(b: &bool) -> bool {
     !*b
 }
 
-/// Errors produced by the formatter.
-#[derive(Debug, Error)]
-pub enum FormatError {
-    /// `serde_json` failed to encode the event.
-    #[error("event serialisation failed: {0}")]
-    Encode(String),
-    /// Underlying I/O failure (typically `BrokenPipe` on stdout).
-    #[error("stdout write failed: {0}")]
-    Io(String),
-}
-
 /// Serialise a single event to its NDJSON line representation
 /// (without trailing newline). Useful for tests and bridges.
 ///
@@ -247,58 +234,6 @@ pub enum FormatError {
 /// panic).
 pub fn encode_line(event: &Event) -> Result<String, FormatError> {
     serde_json::to_string(event).map_err(|err| FormatError::Encode(err.to_string()))
-}
-
-/// Line-buffered NDJSON writer. Flushes after every event so consumers
-/// see updates with sub-millisecond latency.
-#[derive(Debug)]
-pub struct NdjsonWriter<W> {
-    inner: W,
-}
-
-impl<W> NdjsonWriter<W>
-where
-    W: AsyncWrite + Unpin,
-{
-    /// Wrap an async writer (typically `tokio::io::stdout()`).
-    #[must_use]
-    pub const fn new(inner: W) -> Self {
-        Self { inner }
-    }
-
-    /// Encode and write one event followed by `\n`. Flushes the
-    /// underlying writer so the line is immediately visible.
-    ///
-    /// # Errors
-    /// Surfaces [`FormatError::Encode`] when `serde_json` rejects the
-    /// event and [`FormatError::Io`] on broken stdout.
-    pub async fn write(&mut self, event: &Event) -> Result<(), FormatError> {
-        let line = encode_line(event)?;
-        self.inner
-            .write_all(line.as_bytes())
-            .await
-            .map_err(|err| FormatError::Io(err.to_string()))?;
-        self.inner
-            .write_all(b"\n")
-            .await
-            .map_err(|err| FormatError::Io(err.to_string()))?;
-        self.inner
-            .flush()
-            .await
-            .map_err(|err| FormatError::Io(err.to_string()))?;
-        Ok(())
-    }
-
-    /// Drain any buffered bytes (useful before shutdown).
-    ///
-    /// # Errors
-    /// Surfaces [`FormatError::Io`] on broken stdout.
-    pub async fn shutdown(&mut self) -> Result<(), FormatError> {
-        self.inner
-            .flush()
-            .await
-            .map_err(|err| FormatError::Io(err.to_string()))
-    }
 }
 
 #[cfg(test)]
@@ -568,37 +503,5 @@ mod tests {
         let line = encode_line(&event).unwrap();
         assert!(line.contains("\"ev\":\"daemon_stats\""));
         assert!(line.contains("\"active_sessions\":3"));
-    }
-
-    #[tokio::test]
-    async fn writer_appends_newline_and_flushes() {
-        let buf: Vec<u8> = Vec::new();
-        let mut w = NdjsonWriter::new(buf);
-        w.write(&ack_session("s1", "c1")).await.unwrap();
-        let bytes = w.inner;
-        let s = std::str::from_utf8(&bytes).unwrap();
-        assert!(s.ends_with('\n'));
-        assert!(s.contains("\"sid\":\"s1\""));
-    }
-
-    #[tokio::test]
-    async fn writer_concatenates_multiple_events() {
-        let buf: Vec<u8> = Vec::new();
-        let mut w = NdjsonWriter::new(buf);
-        w.write(&ack_session("s1", "c1")).await.unwrap();
-        w.write(&ack_session("s2", "c2")).await.unwrap();
-        let s = std::str::from_utf8(&w.inner).unwrap();
-        let lines: Vec<&str> = s.trim_end_matches('\n').split('\n').collect();
-        assert_eq!(lines.len(), 2);
-    }
-
-    #[tokio::test]
-    async fn writer_shutdown_is_idempotent() {
-        let buf: Vec<u8> = Vec::new();
-        let mut w = NdjsonWriter::new(buf);
-        w.write(&ack_session("s1", "c1")).await.unwrap();
-        w.shutdown().await.unwrap();
-        // No second write needed; just confirm the call returns.
-        w.shutdown().await.unwrap();
     }
 }

@@ -15,19 +15,23 @@
 //!    cache dedups identical mutating tool calls; this test only
 //!    exercises the dispatcher path so we just confirm the second op
 //!    produces a complete response).
-
 #![allow(
     clippy::unwrap_used,
     reason = "integration tests use unwrap for brevity"
 )]
 
+use ssh_mcp::embed::ndjson_writer::NdjsonWriter;
+
 use std::io::Cursor;
 use std::time::Duration;
 
 use ssh_mcp::composition::embed::wire_embed_transport;
-use ssh_mcp::embed::dispatcher::{DispatchOutcome, dispatch_one};
+use ssh_mcp::embed::dispatcher::DispatchOutcome;
+use ssh_mcp::embed::dispatcher::dispatch_one;
 use ssh_mcp::embed::formatter::Event;
-use ssh_mcp::embed::parser::{NdjsonReader, Op, ParseOutcome};
+use ssh_mcp::embed::parse_outcome::ParseOutcome;
+use ssh_mcp::embed::parser::NdjsonReader;
+use ssh_mcp::embed::parser::Op;
 use tokio::io::BufReader;
 use tokio::sync::mpsc;
 
@@ -203,7 +207,7 @@ async fn t06_daemon_relays_inline_push_through_outbound_mux() {
     use ssh_mcp::embed::duplex_transport::{
         EMBED_CLIENT_EXPERIMENTAL_INLINE_PUSH, embed_client_info,
     };
-    use ssh_mcp::embed::formatter::NdjsonWriter;
+    use ssh_mcp::embed::ndjson_writer::NdjsonWriter;
 
     // 1. The daemon's embedded client must advertise
     //    experimental.ssh_inline_push so the server-side recorder
@@ -261,7 +265,6 @@ async fn t06_daemon_relays_inline_push_through_outbound_mux() {
 async fn t07_daemon_round_trip_inline_push_byte_delivery() {
     use base64::Engine as _;
     use base64::engine::general_purpose::STANDARD as B64;
-    use ssh_mcp::embed::formatter::NdjsonWriter;
     let producer_bytes: Vec<u8> = (0..256).map(|i| i as u8).collect();
     let encoded = B64.encode(&producer_bytes);
     let len = u64::try_from(producer_bytes.len()).unwrap();

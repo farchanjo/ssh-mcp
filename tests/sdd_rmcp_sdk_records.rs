@@ -12,7 +12,10 @@ const MANIFEST: &str = include_str!("../Cargo.toml");
 const LOCK: &str = include_str!("../Cargo.lock");
 const TOOLCHAIN: &str = include_str!("../rust-toolchain.toml");
 const TOOL_ROUTER: &str = include_str!("../src/infra/mcp/tool_router.rs");
-const NOTIFIER: &str = include_str!("../src/adapters/notifier/rmcp_peer.rs");
+const NOTIFIER: &str = concat!(
+    include_str!("../src/adapters/notifier/rmcp_peer.rs"),
+    include_str!("../src/adapters/notifier/rmcp_notifier.rs")
+);
 const STRUCTURED: &str = include_str!("../src/infra/mcp/helpers/structured.rs");
 const CHANGELOG: &str = include_str!("../CHANGELOG.md");
 const MIGRATION: &str = include_str!("../docs/MIGRATION.md");

@@ -136,22 +136,22 @@ All three spawn the peer-GC task on `SSH_MCP_PEER_GC_INTERVAL_S` (default 30 s).
 
 | File | Role |
 |------|------|
-| `mod.rs` | Re-export tree. **MUST NOT** import `tokio`, `russh`, `rmcp`, `axum`, or `dashmap`. |
-| `auth.rs` | `AuthError` variant for credential rejection. |
-| `command.rs` | `CommandEntity`, `CommandRequest`, `CommandStatus`. |
+| `mod.rs` | Module declarations. **MUST NOT** import `tokio`, `russh`, `rmcp`, `axum`, or `dashmap`. |
+| `auth.rs` | `AuthOutcome`; `AuthError` in `auth_error.rs`. |
+| `command.rs` | `CommandEntity`; `CommandRequest` in `command_request.rs`, `CommandStatus` in `command_status.rs`. |
 | `error.rs` | `DomainError` (top-level) — variants per failure class plus v5 additions (`ResourceGone`, `LifecycleStateConflict`, `SessionRefcountUnderflow`, `SubNotFound`, `SubMaxPerUriExceeded`, `SubMaxTotalExceeded`, `LaneBufferFull`, `LagBackpressure`, …). |
-| `events.rs` | Live event enums shipped by the runtime ports — `OutputChunk`, `ProgressEvent`, `HealthEvent`, `ForwardEvent`. Every variant carries `seq: u64` allocated by the subscription registry. |
+| `events.rs` | `OutputStream`; the live event enums shipped by the runtime ports are `OutputChunk` (`output_chunk.rs`), `ProgressEvent` (`progress_event.rs`), `HealthEvent` (`health_event.rs`) and `ForwardEvent` (`forward_event.rs`). Every variant carries `seq: u64` allocated by the subscription registry. |
 | `forward.rs` | `ForwardEntity`. |
-| `identity.rs` | `Address`, `Credentials`. |
-| `ids.rs` | Newtype ids — `SessionId`, `CommandId`, `ShellId`, `TransferId`, `ForwardId`, `AgentId`, `PeerId`. |
-| `keys.rs` | `ShellKey`, `KeyModifiers`, semantic keystroke encoder. |
-| `lifecycle.rs` (v5) | `LifecycleState` enum (`Owned | Observed | Releasing | Closed`), `LifecyclePolicy`, `LifecycleSnapshot`, `SessionPolicy`, `DEFAULT_GRACE_MS`. Pure data; the atomic state machine lives in the adapter. |
-| `policy.rs` | `CommandStatusFilter`, `MaxItemsPolicy`, etc. |
+| `identity.rs` | `ConnectIdentity`; `Address` in `address.rs`, `Credentials` in `credentials.rs`. |
+| `ids.rs` | `SessionId`; one file per other newtype id (`agent_id.rs`, `command_id.rs`, `forward_id.rs`, `peer_id.rs`, `serial_id.rs`, `shell_id.rs`, `transfer_id.rs`). |
+| `keys.rs` | `ShellKey` and the semantic keystroke encoder; `KeyModifiers` in `key_modifiers.rs`. |
+| `lifecycle.rs` (v5) | `LifecycleState` enum (`Owned | Observed | Releasing | Closed`) and `DEFAULT_GRACE_MS`; `LifecyclePolicy` in `lifecycle_policy.rs`, `LifecycleSnapshot` in `lifecycle_snapshot.rs`. Pure data; the atomic state machine lives in the adapter. |
+| `policy.rs` | `ReusePolicy`; `CommandStatusFilter` in `command_status_filter.rs`. |
 | `ringbuffer.rs` | `RingBuffer` value type. |
 | `session.rs` | `SessionEntity`. |
-| `shell.rs` | `ShellEntity`, `ShellTerminal`. |
-| `subscription.rs` (v5) | `SubId` (UUIDv7 wrapper), `LagPolicy` enum (`BlockSlow | DropOldest | DropNewest | Snapshot`), `LogLevel`, `FilterRule`, `SubscriptionLifetime`, `SubscriberStats` (8 atomics). |
-| `transfer.rs` | `TransferEntity`, `TransferStatus`, `TransferDirection`. |
+| `shell.rs` | `ShellEntity`; `ShellTerminal` in `shell_terminal.rs`. |
+| `subscription.rs` (v5) | `SubId` (UUIDv7 wrapper); `LagPolicy` enum (`BlockSlow | DropOldest | DropNewest | Snapshot`) in `lag_policy.rs`, `LogLevel` in `log_level.rs`, `FilterRule` in `filter_rule.rs`, `SubscriptionLifetime` in `subscription_lifetime.rs`, `SubscriberStats` (8 atomics) in `subscriber_stats.rs`. |
+| `transfer.rs` | `TransferEntity`; `TransferStatus` in `transfer_status.rs`, `TransferDirection` in `transfer_direction.rs`. |
 
 ### `src/ports/` — trait skeletons
 
@@ -166,10 +166,10 @@ All three spawn the peer-GC task on `SSH_MCP_PEER_GC_INTERVAL_S` (default 30 s).
 | `forward_repo.rs` | `ForwardRepository` (feature-gated). |
 | `notifier.rs` | `NotifierPort` + `PeerHandle`. |
 | `output_stream.rs` | `OutputStreamPort` — `snapshot_command`, `snapshot_shell`. |
-| `subscriber_registry.rs` | `SubscriberRegistryPort` (sync) + `SubscriberRegistryAsync`. |
+| `subscriber_registry.rs` | `SubscriberRegistryPort` (sync); the async source is `local_subscriber_registry_async.rs` (`SubscriberRegistryAsync`). |
 | `lifecycle_policy.rs` (v5) | `LifecyclePolicyPort` (sync slice — `track_resource`, `on_subscribe`, `on_unsubscribe`, `force_close`, `snapshot`) + `LifecyclePolicyAsync` (`arm_grace_timer`, `cancel_grace_timer`). |
 | `channel_mux.rs` (v5) | `ChannelMuxPort` — `active_lane_count`, `aggregate_stats`. Drives the round-robin drainer. |
-| `subscriber_lane.rs` (v5) | `SubscriberLanePort` (sync — `stats_snapshot`, `current_cursor`, `advance_cursor`, `list_subs`) + `SubscriberLaneAsync` (`open_lane`, `close_lane`, `pause_lane`, `resume_lane`, `set_filter`, `replay_from_cursor`) + `LaneAdmin` (dyn-safe shim for cold-path lane open/close). |
+| `subscriber_lane.rs` (v5) | `SubscriberLanePort` (sync — `stats_snapshot`, `current_cursor`, `advance_cursor`, `list_subs`); the async source is `local_subscriber_lane_async.rs` (`SubscriberLaneAsync`: `open_lane`, `close_lane`, `pause_lane`, `resume_lane`, `set_filter`, `replay_from_cursor`) and `LaneAdmin` (dyn-safe shim for cold-path lane open/close) is in `lane_admin.rs`. |
 | `auth_strategy.rs` | `AuthStrategyPort`. |
 | `clock.rs` | `ClockPort`. |
 | `config.rs` | `ConfigPort` (~33 typed accessors in v5). |
@@ -177,7 +177,7 @@ All three spawn the peer-GC task on `SSH_MCP_PEER_GC_INTERVAL_S` (default 30 s).
 
 ### `src/application/` — use cases
 
-25 files (excl. `mod.rs`), one per business operation or admin slice. Each is a `*UseCase<Ports...>` struct with a single `pub async fn execute(&self, req: Request) -> Result<Outcome, DomainError>` entry point. Phase 1 wired the lifecycle layer into `open_shell`, `execute_command`, `upload_file`, `download_file` (commit `525b795`); Phase 2 wired the subscriber lane into `subscribe_resource` and `unsubscribe_resource` (commit `30fbdd9`). Phase 3 added the consolidated `subscription_admin` slice that powers all 9 net-new MCP tools (`sub_open`, `sub_close`, `sub_pause`, `sub_resume`, `sub_filter`, `sub_replay`, `sub_list`, `sub_stats`, `sub_stats_all`). The serial transport (ADR 0009) is wired through `infra::mcp` directly against the in-process `SerialPortRegistry` adapter. v7.0 adds `rsync_sync.rs` (`RsyncSyncUseCase`) which drives `ssh_rsync` / `ssh_rsync_cancel` / `ssh_rsync_stats` over both `WireRsyncTransport` and `SftpRsyncTransport` ([Phase 5 below](#phase-5--rsync-hybrid-transport-v70-final)).
+One module per business operation or admin slice. Each is a `*UseCase<Ports...>` struct with a single `pub async fn execute(&self, req: Request) -> Result<Outcome, DomainError>` entry point; a moved request or outcome type gets its own module beside its use case. Phase 1 wired the lifecycle layer into `open_shell`, `execute_command`, `upload_file`, `download_file` (commit `525b795`); Phase 2 wired the subscriber lane into `subscribe_resource` and `unsubscribe_resource` (commit `30fbdd9`). Phase 3 added the consolidated `subscription_admin` slice that powers all 9 net-new MCP tools (`sub_open`, `sub_close`, `sub_pause`, `sub_resume`, `sub_filter`, `sub_replay`, `sub_list`, `sub_stats`, `sub_stats_all`). The serial transport (ADR 0009) is wired through `infra::mcp` directly against the in-process `SerialPortRegistry` adapter. v7.0 adds `rsync_sync.rs` (`RsyncSyncUseCase`) which drives `ssh_rsync` / `ssh_rsync_cancel` / `ssh_rsync_stats` over both `WireRsyncTransport` and `SftpRsyncTransport` ([Phase 5 below](#phase-5--rsync-hybrid-transport-v70-final)).
 
 | Domain | Use cases |
 |--------|-----------|
@@ -196,7 +196,7 @@ All three spawn the peer-GC task on `SSH_MCP_PEER_GC_INTERVAL_S` (default 30 s).
 | `RusshAdapter` | `SshClientPort` | `ssh/russh_adapter.rs` |
 | `RusshSftpAdapter` | `SftpClientPort` | `sftp/russh_sftp_adapter.rs` |
 | `DashMap*Repo` | `*Repository` (5) | `repo/dashmap/{session,command,shell,transfer,forward}.rs` |
-| `RmcpNotifier` + `RmcpPeerHandle` + `PeerTable` | `NotifierPort` + `PeerHandle` | `notifier/{rmcp_peer,rmcp_peer_handle}.rs` |
+| `RmcpNotifier` + `RmcpPeerHandle` + `PeerTable` | `NotifierPort` + `PeerHandle` | `notifier/{rmcp_notifier,rmcp_peer,rmcp_peer_handle}.rs` |
 | `MemoryRegistry<N>` | `SubscriberRegistryPort` + `SubscriberRegistryAsync` | `subscription/memory_registry.rs` |
 | `RefcountedLifecycleAdapter` (v5) | `LifecyclePolicyPort` + async slice | `lifecycle/{mod,refcount,cascade}.rs` |
 | `LeakWatcher` (stdio) | internal — `LeakWatcherProbe` | `lifecycle/{leak_watcher,leak_risk}.rs` |
@@ -205,7 +205,7 @@ All three spawn the peer-GC task on `SSH_MCP_PEER_GC_INTERVAL_S` (default 30 s).
 | `FilterPipeline` (v5) | internal to lane | `subscription/subscriber_lane.rs` |
 | `Replay` helper (v5) | internal to lane | `subscription/replay.rs` |
 | `RusshOutputAdapter` | `OutputStreamPort` | `output_stream/russh_output.rs` |
-| `AuthChainAdapter` | `AuthStrategyPort` | `auth/{password,key,chain}.rs` |
+| `AuthChainAdapter` | `AuthStrategyPort` | `auth/{agent_auth,password,key,chain}.rs` |
 | `SystemClock` (+ `FakeClock` under `#[cfg(any(test, feature = "test-fixtures"))]`) | `ClockPort` | `clock/{system,fake}.rs` |
 | `EnvConfig` (+ `MemoryConfig`) | `ConfigPort` | `config/{env,memory}.rs` |
 | `UuidIds` (+ `DeterministicIds`) | `IdGeneratorPort` | `id_generator/{uuid,deterministic}.rs` |
@@ -216,7 +216,7 @@ All three spawn the peer-GC task on `SSH_MCP_PEER_GC_INTERVAL_S` (default 30 s).
 |------|------|
 | `server.rs` | `McpSshServer<UC>` — generic over the `UseCases<…>` container. |
 | `tool_router.rs` | `#[tool_router]` impl populating the 24 `ssh_*` + 9 `sub_*` + 6 `serial_*` = 39 `#[tool]` entry points (38 without `port_forward`). The `ssh_*` family adds `ssh_rsync` / `ssh_rsync_cancel` / `ssh_rsync_stats` in v7.0. |
-| `results.rs` | Typed Rust output structs for every tool's `structured_content` payload. |
+| `results.rs` | `SessionEntry` plus the schema-bound result DTOs that stay together (`CommandEntry`, `SshCommandsResult`, `SshDisconnectManyEntry`, `SshDisconnectManyResult`, `SshExecuteBatchEntry`, `SshExecBatchResult`, `SshConnectResult`); every other typed output struct for a tool's `structured_content` payload is its own module beside it (`ssh_*_result.rs`, `serial_*_result.rs`, …). |
 | `prompts.rs` | `prompts/list` + `prompts/get` catalog — 10 workflows in v5 (5 carry-overs + 5 push-first). See [LLM_GUIDE.md → Prompts catalogue](./LLM_GUIDE.md#prompts-catalogue). |
 | `idempotency.rs` | DashMap-backed LRU cache — dedup mutating tool calls by `_meta.idempotency_key`. |
 | `progress.rs` | `notifications/progress` emitter — best-effort, mid-flight on long async waits. |
@@ -225,7 +225,7 @@ All three spawn the peer-GC task on `SSH_MCP_PEER_GC_INTERVAL_S` (default 30 s).
 | `resource_templates.rs` | `resources/templates/list` static catalogue (4 / 5 RFC 6570 URI shapes). |
 | `resource_handlers.rs` | Adapters between rmcp `resources/{list,read,subscribe,unsubscribe}` payloads and the matching `*_resource` use cases. |
 | `peer_handle.rs` | Type aliases (`PeerTable`, `RmcpPeerHandle`). |
-| `args/` | One module per tool domain (`connection`, `execute`, `shell`, `sftp`, `forward`; v5 adds `subscription`). |
+| `args/` | One module per tool domain (`connection`, `execute`, `shell`, `sftp`, `forward`; v5 adds `subscription`); inside a domain, one file per argument struct. |
 | `render/` | One module per tool domain rendering the use case outcome into the markdown body. |
 | `helpers/` | Shared primitives — `error::format_error`, `nonce::generate_nonce`, `output::render_output_block`, plus UTF-8 safe truncation. |
 
@@ -246,9 +246,9 @@ Each runtime adapter owns its private internals under `internal/` (the v4.1 deep
 
 | File | Owner adapter | Role |
 |------|---------------|------|
-| `src/adapters/ssh/internal/{client,command,command_async,session,async_command,shell,types,error}.rs` | SSH | russh wiring — `connect_with_retry`, sync `execute_ssh_command` and async exec/collect/PTY/timeout paths, `open_pty_shell`, `RunningCommand`, `RunningShell` + `RingBuffer`, retry classification. |
-| `src/adapters/ssh/internal/auth/{traits,password,key,chain}.rs` | SSH | Internal auth chain (PasswordAuth -> KeyAuth -> AgentAuth) statically dispatched through an enum (no `async-trait`). |
-| `src/adapters/sftp/internal/{sftp,transfer,types}.rs` | SFTP | Streaming SFTP session helpers; `RunningTransfer` lock-free state. |
+| `src/adapters/ssh/internal/{client,command,command_async,session,async_command,shell,types,error}.rs` | SSH | russh wiring — `connect_with_retry`, sync `execute_ssh_command` and async exec/collect/PTY/timeout paths, `open_pty_shell`, retry classification. `RunningCommand`, `RunningShell`, `RingBuffer`, `AsyncCommandInfo`, `AsyncCommandStatus`, `ShellInfo`, `ShellStatus` and `WriteRequest` are one module each beside these files. |
+| `src/adapters/ssh/internal/auth/{traits,agent_auth,password,key,chain}.rs` | SSH | Internal auth chain (PasswordAuth -> KeyAuth -> AgentAuth) statically dispatched through an enum (no `async-trait`). |
+| `src/adapters/sftp/internal/{sftp,transfer,types,resume_plan}.rs` | SFTP | Streaming SFTP session helpers; `TransferShared` lock-free state in `sftp.rs`, `ResumePlan` in `resume_plan.rs`. |
 | `src/adapters/config/internal/mod.rs` | Config | Env-var resolvers (40 tunables in v5/v6). |
 | `src/adapters/subscription/legacy.rs` | Subscription (transitional) | `SubscriptionRegistry` global + `spawn_peer_gc`. Coexists with `MemoryRegistry<N>` until the SSH/SFTP runtime adapters are wired through the port surface end-to-end. |
 

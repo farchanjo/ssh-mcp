@@ -24,7 +24,7 @@ impl fmt::Display for ShellStatus {
 
 #[cfg(test)]
 mod tests {
-    use super::ShellStatus;
+    use crate::adapters::ssh::internal::shell_status::ShellStatus;
 
     #[test]
     fn shell_status_display_matches_serde() {

@@ -11,8 +11,10 @@
 //! [`crate::composition::UseCases`] container — they never reach into the
 //! v3 storage globals.
 
+use crate::adapters::lifecycle::leak_risk::LeakRiskAlert;
+use crate::adapters::lifecycle::leak_risk::LeakWatcherProbe;
 use crate::adapters::lifecycle::leak_risk::alert_canonical_uri;
-use crate::adapters::lifecycle::leak_risk::{LeakRiskAlert, LeakRiskSeverity, LeakWatcherProbe};
+use crate::adapters::lifecycle::leak_risk_severity::LeakRiskSeverity;
 use crate::adapters::serial::state::SERIAL_REGISTRY;
 use crate::adapters::serial::state::SerialPortState;
 use crate::adapters::serial::state::advance_peer_cursor;
@@ -884,7 +886,7 @@ mod tests {
     use super::attach_leak_warnings;
     use super::try_serial_read;
     use super::{map_resource_error, render_outcome};
-    use crate::adapters::lifecycle::leak_risk::LeakRiskSeverity;
+    use crate::adapters::lifecycle::leak_risk_severity::LeakRiskSeverity;
     use crate::adapters::serial::state::SerialConfig;
     use crate::adapters::serial::state::append_history_for_test;
     use crate::adapters::serial::state::build_port_state;

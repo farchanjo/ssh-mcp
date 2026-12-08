@@ -44,23 +44,28 @@
 //!   binary boots with no sessions, identical to the v3 server.
 
 use crate::adapters::sftp::russh_sftp_adapter::SshHandleRegistry;
-use crate::adapters::ssh::internal::async_command::RunningCommand;
+use crate::adapters::ssh::command_record::CommandRecord;
+use crate::adapters::ssh::internal::async_command_info::AsyncCommandInfo;
+use crate::adapters::ssh::internal::async_command_status::AsyncCommandStatus;
 use crate::adapters::ssh::internal::client::connect_with_retry;
 use crate::adapters::ssh::internal::command::execute_ssh_command;
 use crate::adapters::ssh::internal::command_async::{
     exec_command_async, exec_pty_async, open_pty_shell,
 };
+use crate::adapters::ssh::internal::ring_buffer::RingBuffer;
+use crate::adapters::ssh::internal::running_command::RunningCommand;
+use crate::adapters::ssh::internal::running_shell::RunningShell;
 use crate::adapters::ssh::internal::session::SshClientHandler;
-use crate::adapters::ssh::internal::shell::RingBuffer;
-use crate::adapters::ssh::internal::shell::{ChannelWriter, RunningShell, WriteRequest, now_ms};
+use crate::adapters::ssh::internal::shell::ChannelWriter;
+use crate::adapters::ssh::internal::shell::now_ms;
 use crate::adapters::ssh::internal::status_sink::{
     NoopCommandRegistrationSink, NoopCommandStatusSink, NoopShellRegistrationSink,
     NoopShellStatusSink, SharedCommandRegistrationSink, SharedCommandStatusSink,
     SharedShellRegistrationSink, SharedShellStatusSink,
 };
-use crate::adapters::ssh::internal::types::{
-    AsyncCommandInfo, AsyncCommandStatus, SshCommandResponse,
-};
+use crate::adapters::ssh::internal::types::SshCommandResponse;
+use crate::adapters::ssh::internal::write_request::WriteRequest;
+use crate::adapters::ssh::shell_record::ShellRecord;
 use crate::adapters::subscription::legacy::ResourceKind;
 use crate::adapters::subscription::legacy::SUBSCRIPTION_REGISTRY;
 use crate::domain::address::Address;
@@ -182,70 +187,6 @@ impl fmt::Debug for SessionRecord {
             .field("retry_attempts", &self.retry_attempts)
             .field("compression_enabled", &self.compression_enabled)
             .field("handle", &"<russh::client::Handle>")
-            .finish()
-    }
-}
-
-/// Adapter-internal record bound to one async command id.
-pub(crate) struct CommandRecord {
-    /// Owning session — used to scope cancellation by tooling that
-    /// might want to walk every command for a given session.
-    #[allow(
-        dead_code,
-        reason = "session linkage will drive bulk-cancellation when the use cases land in H10-H15"
-    )]
-    pub(crate) session_id: SessionId,
-    /// v3 lock-free command state. Holding the `Arc` here keeps the
-    /// background reader task alive for the duration of the command.
-    /// Exposed `pub(crate)` so the sibling
-    /// [`crate::adapters::output_stream::russh_output::RusshOutputAdapter`]
-    /// can snapshot `output_history` without going through the trait
-    /// boundary.
-    pub(crate) running: Arc<RunningCommand>,
-}
-
-impl fmt::Debug for CommandRecord {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_struct("CommandRecord")
-            .field("session_id", &self.session_id)
-            .field("running", &"<RunningCommand>")
-            .finish()
-    }
-}
-
-/// Adapter-internal record bound to one open PTY shell id.
-pub(crate) struct ShellRecord {
-    /// Owning session — used to scope bulk-close logic when a
-    /// `disconnect` tears the parent session down.
-    #[allow(
-        dead_code,
-        reason = "session linkage will drive bulk-close when the H13 shell-IO use cases land"
-    )]
-    pub(crate) session_id: SessionId,
-    /// Sink for input frames consumed by the dedicated writer task.
-    /// `write_shell` clones this and forwards `WriteRequest::Data`;
-    /// `close_shell` forwards `WriteRequest::Close`.
-    pub(crate) input_tx: mpsc::Sender<WriteRequest>,
-    /// Cancellation handle for the writer task. Firing it terminates
-    /// the loop so `close_shell` can guarantee teardown even if the
-    /// `WriteRequest::Close` frame never reaches the writer (e.g. the
-    /// mpsc queue was already torn down by an inactivity sweep).
-    pub(crate) cancel_token: CancellationToken,
-    /// Lock-free per-shell state. The reader task publishes incoming
-    /// PTY bytes into [`RunningShell::history`] (`ArcSwap`) so the
-    /// sibling
-    /// [`crate::adapters::output_stream::russh_output::RusshOutputAdapter`]
-    /// can snapshot stdout without holding any guard.
-    pub(crate) running: Arc<RunningShell>,
-}
-
-impl fmt::Debug for ShellRecord {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_struct("ShellRecord")
-            .field("session_id", &self.session_id)
-            .field("input_tx", &"<mpsc::Sender<WriteRequest>>")
-            .field("cancel_token", &self.cancel_token.is_cancelled())
-            .field("running", &"<RunningShell>")
             .finish()
     }
 }
@@ -2219,9 +2160,9 @@ mod tests {
         use crate::adapters::ssh::russh_adapter::ForwardRecord;
         use crate::adapters::ssh::russh_adapter::RunningShell;
         use crate::adapters::ssh::russh_adapter::ShellReaderHandles;
-        use crate::adapters::ssh::russh_adapter::ShellRecord;
         use crate::adapters::ssh::russh_adapter::WriteRequest;
         use crate::adapters::ssh::russh_adapter::finish_shell_reader;
+        use crate::adapters::ssh::shell_record::ShellRecord;
         use crate::adapters::subscription::GLOBAL_FORWARDER_TEST_LOCK;
         use crate::adapters::subscription::lane_bridge::LaneFanoutBridge;
         use crate::adapters::subscription::lane_bridge::install_lane_lifetime;

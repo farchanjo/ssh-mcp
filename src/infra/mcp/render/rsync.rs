@@ -17,6 +17,7 @@
 
 use crate::domain::rsync_stats::RsyncStats;
 use crate::infra::mcp::helpers::output::{format_bytes_human, sanitize_value};
+use crate::infra::mcp::render::started_render::StartedRender;
 use serde_json::{Value, json};
 
 /// Transport tier label used on the `TRANSPORT:` line + the structured
@@ -39,29 +40,6 @@ impl RsyncTransportLabel {
             Self::Sftp => "sftp",
         }
     }
-}
-
-/// Inputs for the `SSH_RSYNC: STARTED` render.
-#[derive(Debug, Clone)]
-pub struct StartedRender<'a> {
-    /// Minted rsync session id.
-    pub rsync_id: &'a str,
-    /// Owning SSH session id.
-    pub session_id: &'a str,
-    /// Source path (local or remote).
-    pub src: &'a str,
-    /// Destination path (local or remote).
-    pub dst: &'a str,
-    /// Transport tier the planner picked.
-    pub transport: RsyncTransportLabel,
-    /// File count the planner expects to handle (`0` when unknown).
-    pub files_planned: u64,
-    /// Byte count the planner expects to handle (`0` when unknown).
-    pub bytes_planned: u64,
-    /// Whether the request asked for `--dry-run`.
-    pub dry_run: bool,
-    /// Whether the request asked for `--delete`.
-    pub delete: bool,
 }
 
 /// Render the `SSH_RSYNC: STARTED` markdown block. Mirrors
@@ -198,10 +176,11 @@ pub fn cancel_structured(rsync_id: &str) -> Value {
 #[cfg(test)]
 mod tests {
     use super::{
-        RsyncTransportLabel, StartedRender, cancel_render, cancel_structured, started_render,
-        started_structured, stats_render, stats_structured,
+        RsyncTransportLabel, cancel_render, cancel_structured, started_render, started_structured,
+        stats_render, stats_structured,
     };
     use crate::infra::mcp::render::rsync::RsyncStats;
+    use crate::infra::mcp::render::started_render::StartedRender;
 
     fn fixture<'a>() -> StartedRender<'a> {
         StartedRender {

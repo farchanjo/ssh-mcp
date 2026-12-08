@@ -18,6 +18,7 @@ pub mod rsync;
 pub mod serial;
 pub mod sftp;
 pub mod shell;
+pub mod started_render;
 pub mod subscription;
 
 /// Appends a `\nNEXT: <hint>` line to the wire response body.

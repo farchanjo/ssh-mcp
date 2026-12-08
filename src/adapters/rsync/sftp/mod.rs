@@ -9,7 +9,7 @@
 //!
 //! ## Pipeline (v7.0.0-alpha.3 first SFTP slice)
 //!
-//! 1. [`walker::SftpWalker`] enumerates the source + destination trees
+//! 1. [`sftp_walker::SftpWalker`] enumerates the source + destination trees
 //!    via [`crate::ports::rsync_sftp_fs::RsyncSftpFsPort::readdir`].
 //! 2. [`comparator::compare_trees`] derives an ordered
 //!    [`comparator::SyncAction`] list (mkdir / transfer / setstat /
@@ -29,14 +29,19 @@
 //! `RsyncProtocolError` "being implemented" stub so the public MCP
 //! surface stays honest until the russh-sftp adapter is wired.
 
+use crate::adapters::rsync::preserve_flags::PreserveFlags;
+use crate::adapters::rsync::rsync_transport_kind::RsyncTransportKind;
 use crate::adapters::rsync::sftp::bwlimit::TokenBucket;
+use crate::adapters::rsync::sftp::comparator::Direction;
 use crate::adapters::rsync::sftp::comparator::SyncAction;
-use crate::adapters::rsync::sftp::comparator::{CompareOpts, Direction, compare_trees};
-use crate::adapters::rsync::sftp::walker::{RsyncEntry, SftpWalker};
-use crate::adapters::rsync::types::SkipReason;
-use crate::adapters::rsync::types::{
-    FileKind, PreserveFlags, RsyncProgressEvent, RsyncTransportKind,
-};
+use crate::adapters::rsync::sftp::comparator::compare_trees;
+use crate::adapters::rsync::sftp::compare_opts::CompareOpts;
+use crate::adapters::rsync::sftp::executor_stats::ExecutorStats;
+use crate::adapters::rsync::sftp::sftp_walker::SftpWalker;
+use crate::adapters::rsync::sftp::walker::RsyncEntry;
+use crate::adapters::rsync::skip_reason::SkipReason;
+use crate::adapters::rsync::types::FileKind;
+use crate::adapters::rsync::types::RsyncProgressEvent;
 use crate::domain::error::DomainError;
 use crate::domain::ids::SessionId;
 use crate::domain::rsync_ids::RsyncId;
@@ -58,12 +63,16 @@ use tokio::sync::mpsc::{Receiver, Sender};
 use tokio::task::JoinHandle;
 use tokio_util::sync::CancellationToken;
 
+pub mod compare_opts;
+pub mod executor_stats;
 #[cfg(any(test, feature = "test-fixtures"))]
 pub mod fake;
 
 pub mod bwlimit;
 pub mod comparator;
 pub mod probe;
+pub mod probe_outcome;
+pub mod sftp_walker;
 pub mod walker;
 
 const STUB_DETAIL: &str = "SFTP transport is being implemented; install rsync >= 3.2.0 on the remote and pass transport=Wire, or wait for the next slice";
@@ -738,22 +747,6 @@ impl ChunkLoopState {
 /// Bytes between mid-file `FileProgress` beacons.
 pub const PROGRESS_BYTES_THRESHOLD: u64 = 64 * 1024;
 
-/// Aggregate counters surfaced once the executor finishes draining the
-/// action list.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
-pub struct ExecutorStats {
-    /// Files transferred end-to-end.
-    pub files_done: u64,
-    /// Files skipped without crossing the wire.
-    pub files_skipped: u64,
-    /// Files that failed mid-sync.
-    pub files_failed: u64,
-    /// Files / dirs deleted on the destination.
-    pub files_deleted: u64,
-    /// Bytes that crossed the wire.
-    pub bytes_transferred: u64,
-}
-
 /// Drive an action list to completion.
 #[derive(Debug)]
 pub struct SftpExecutor<F> {
@@ -1265,12 +1258,12 @@ mod tests {
         DEFAULT_LANE_CAPACITY, NoopFs, PatternList, STUB_DETAIL, SftpRsyncOpts, SftpRsyncTransport,
     };
     use super::{SftpExecutor, SyncAction};
+    use crate::adapters::rsync::preserve_flags::PreserveFlags;
+    use crate::adapters::rsync::rsync_transport_kind::RsyncTransportKind;
     use crate::adapters::rsync::sftp::Direction;
     use crate::adapters::rsync::sftp::fake::FakeRsyncSftpFs;
-    use crate::adapters::rsync::types::PreserveFlags;
+    use crate::adapters::rsync::skip_reason::SkipReason;
     use crate::adapters::rsync::types::RsyncProgressEvent;
-    use crate::adapters::rsync::types::RsyncTransportKind;
-    use crate::adapters::rsync::types::SkipReason;
     use crate::domain::error::DomainError;
     use crate::domain::ids::SessionId;
     use crate::domain::rsync_ids::RsyncId;

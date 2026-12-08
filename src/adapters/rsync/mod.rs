@@ -23,7 +23,10 @@
 
 #[cfg(any(test, feature = "test-fixtures"))]
 pub mod fake;
+pub mod preserve_flags;
+pub mod rsync_transport_kind;
 pub mod sftp;
+pub mod skip_reason;
 pub mod types;
 pub mod wire;
 

@@ -526,7 +526,6 @@ mod tests {
         use crate::domain::keys::tests::alt;
         use crate::domain::keys::tests::alt_ctrl;
         use crate::domain::keys::tests::ctrl;
-        use crate::domain::keys::tests::no_mods;
         use crate::domain::keys::tests::shift;
         use crate::domain::keys::tests::shift_alt;
         use crate::domain::keys::tests::shift_alt_ctrl;
@@ -580,13 +579,6 @@ mod tests {
 
     mod arrow_modifiers {
         use super::*;
-        use crate::domain::keys::ShellKey;
-        use crate::domain::keys::tests::alt;
-        use crate::domain::keys::tests::ctrl;
-        use crate::domain::keys::tests::encoded;
-        use crate::domain::keys::tests::shift;
-        use crate::domain::keys::tests::shift_alt_ctrl;
-        use crate::domain::keys::tests::shift_ctrl;
 
         #[test]
         fn arrow_up_with_shift() {
@@ -624,14 +616,7 @@ mod tests {
     }
 
     mod nav_modifiers {
-        use crate::domain::keys::ShellKey;
-        use crate::domain::keys::tests::alt_ctrl;
-        use crate::domain::keys::tests::ctrl;
-        use crate::domain::keys::tests::encoded;
-        use crate::domain::keys::tests::shift;
-        use crate::domain::keys::tests::shift_alt;
-        use crate::domain::keys::tests::shift_alt_ctrl;
-        use crate::domain::keys::tests::shift_ctrl;
+        use super::*;
 
         #[test]
         fn home_with_shift() {
@@ -670,13 +655,7 @@ mod tests {
     }
 
     mod function_modifiers {
-        use crate::domain::keys::ShellKey;
-        use crate::domain::keys::tests::alt;
-        use crate::domain::keys::tests::ctrl;
-        use crate::domain::keys::tests::encoded;
-        use crate::domain::keys::tests::shift;
-        use crate::domain::keys::tests::shift_alt_ctrl;
-        use crate::domain::keys::tests::shift_ctrl;
+        use super::*;
 
         #[test]
         fn f1_with_shift_uses_csi() {
@@ -706,10 +685,6 @@ mod tests {
 
     mod tab_modifiers {
         use super::*;
-        use crate::domain::keys::ShellKey;
-        use crate::domain::keys::tests::alt;
-        use crate::domain::keys::tests::ctrl;
-        use crate::domain::keys::tests::shift_alt;
 
         #[test]
         fn tab_with_shift_is_back_tab() {
@@ -739,11 +714,6 @@ mod tests {
 
     mod modifier_rejection {
         use super::*;
-        use crate::domain::keys::ShellKey;
-        use crate::domain::keys::tests::alt;
-        use crate::domain::keys::tests::ctrl;
-        use crate::domain::keys::tests::shift;
-        use crate::domain::keys::tests::shift_alt_ctrl;
 
         #[test]
         fn ctrl_a_rejects_any_modifier() {
@@ -817,7 +787,7 @@ mod tests {
     }
 
     mod serde_round_trip {
-        use crate::domain::keys::ShellKey;
+        use super::*;
 
         #[test]
         fn snake_case_deserialize_ctrl_c() {
@@ -867,7 +837,7 @@ mod tests {
     }
 
     mod label_helper {
-        use crate::domain::keys::ShellKey;
+        use super::*;
 
         #[test]
         fn ctrl_labels() {

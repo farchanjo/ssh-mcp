@@ -1269,6 +1269,7 @@ pub(crate) static ENV_TEST_MUTEX: LazyLock<Mutex<()>> = LazyLock::new(|| Mutex::
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::adapters::config::internal::ENV_TEST_MUTEX;
 
     /// Helper to set an environment variable safely within tests.
     /// SAFETY: Must be called while holding ENV_TEST_MUTEX to prevent data races.
@@ -1554,10 +1555,7 @@ mod tests {
             use super::*;
             use crate::adapters::config::internal::COMMAND_TIMEOUT_ENV_VAR;
             use crate::adapters::config::internal::DEFAULT_COMMAND_TIMEOUT;
-            use crate::adapters::config::internal::ENV_TEST_MUTEX;
             use crate::adapters::config::internal::resolve_command_timeout;
-            use crate::adapters::config::internal::tests::env_set;
-            use crate::adapters::config::internal::tests::remove_env;
 
             #[test]
             fn test_uses_param_when_provided() {
@@ -1623,12 +1621,12 @@ mod tests {
         }
 
         mod max_retries {
+            use super::ENV_TEST_MUTEX;
+            use super::env_set;
+            use super::remove_env;
             use crate::adapters::config::internal::DEFAULT_MAX_RETRIES;
-            use crate::adapters::config::internal::ENV_TEST_MUTEX;
             use crate::adapters::config::internal::MAX_RETRIES_ENV_VAR;
             use crate::adapters::config::internal::resolve_max_retries;
-            use crate::adapters::config::internal::tests::env_set;
-            use crate::adapters::config::internal::tests::remove_env;
 
             #[test]
             fn test_uses_param_when_provided() {
@@ -1702,11 +1700,8 @@ mod tests {
         mod retry_delay {
             use super::*;
             use crate::adapters::config::internal::DEFAULT_RETRY_DELAY;
-            use crate::adapters::config::internal::ENV_TEST_MUTEX;
             use crate::adapters::config::internal::RETRY_DELAY_MS_ENV_VAR;
             use crate::adapters::config::internal::resolve_retry_delay;
-            use crate::adapters::config::internal::tests::env_set;
-            use crate::adapters::config::internal::tests::remove_env;
 
             #[test]
             fn test_uses_param_when_provided() {
@@ -1774,11 +1769,8 @@ mod tests {
         mod inactivity_timeout {
             use super::*;
             use crate::adapters::config::internal::DEFAULT_INACTIVITY_TIMEOUT;
-            use crate::adapters::config::internal::ENV_TEST_MUTEX;
             use crate::adapters::config::internal::INACTIVITY_TIMEOUT_ENV_VAR;
             use crate::adapters::config::internal::inactivity_timeout;
-            use crate::adapters::config::internal::tests::env_set;
-            use crate::adapters::config::internal::tests::remove_env;
 
             #[test]
             fn test_uses_default_when_no_env() {
@@ -1828,11 +1820,11 @@ mod tests {
         }
 
         mod compression {
+            use super::ENV_TEST_MUTEX;
+            use super::env_set;
+            use super::remove_env;
             use crate::adapters::config::internal::COMPRESSION_ENV_VAR;
-            use crate::adapters::config::internal::ENV_TEST_MUTEX;
             use crate::adapters::config::internal::resolve_compression;
-            use crate::adapters::config::internal::tests::env_set;
-            use crate::adapters::config::internal::tests::remove_env;
 
             #[test]
             fn test_uses_param_true_when_provided() {
@@ -2050,11 +2042,8 @@ mod tests {
         mod shell_inactivity_ttl {
             use super::*;
             use crate::adapters::config::internal::DEFAULT_SHELL_INACTIVITY_TTL;
-            use crate::adapters::config::internal::ENV_TEST_MUTEX;
             use crate::adapters::config::internal::SHELL_INACTIVITY_TTL_ENV_VAR;
             use crate::adapters::config::internal::shell_inactivity_ttl;
-            use crate::adapters::config::internal::tests::env_set;
-            use crate::adapters::config::internal::tests::remove_env;
 
             #[test]
             fn test_uses_param_when_provided() {
@@ -2111,12 +2100,12 @@ mod tests {
         }
 
         mod shell_buffer_cap {
+            use super::ENV_TEST_MUTEX;
+            use super::env_set;
+            use super::remove_env;
             use crate::adapters::config::internal::DEFAULT_SHELL_MAX_BUFFER_SIZE;
-            use crate::adapters::config::internal::ENV_TEST_MUTEX;
             use crate::adapters::config::internal::SHELL_MAX_BUFFER_SIZE_ENV_VAR;
             use crate::adapters::config::internal::shell_buffer_cap;
-            use crate::adapters::config::internal::tests::env_set;
-            use crate::adapters::config::internal::tests::remove_env;
 
             #[test]
             fn test_uses_param_when_provided() {
@@ -2179,14 +2168,14 @@ mod tests {
         }
 
         mod command_broadcast_cap {
+            use super::ENV_TEST_MUTEX;
+            use super::env_set;
+            use super::remove_env;
             use crate::adapters::config::internal::COMMAND_BROADCAST_CAP_ENV_VAR;
             use crate::adapters::config::internal::COMMAND_BROADCAST_CAP_MAX;
             use crate::adapters::config::internal::COMMAND_BROADCAST_CAP_MIN;
             use crate::adapters::config::internal::DEFAULT_COMMAND_BROADCAST_CAP;
-            use crate::adapters::config::internal::ENV_TEST_MUTEX;
             use crate::adapters::config::internal::command_broadcast_cap;
-            use crate::adapters::config::internal::tests::env_set;
-            use crate::adapters::config::internal::tests::remove_env;
 
             #[test]
             fn test_default_when_env_unset() {
@@ -2252,14 +2241,14 @@ mod tests {
         }
 
         mod shell_broadcast_cap {
+            use super::ENV_TEST_MUTEX;
+            use super::env_set;
+            use super::remove_env;
             use crate::adapters::config::internal::DEFAULT_SHELL_BROADCAST_CAP;
-            use crate::adapters::config::internal::ENV_TEST_MUTEX;
             use crate::adapters::config::internal::SHELL_BROADCAST_CAP_ENV_VAR;
             use crate::adapters::config::internal::SHELL_BROADCAST_CAP_MAX;
             use crate::adapters::config::internal::SHELL_BROADCAST_CAP_MIN;
             use crate::adapters::config::internal::shell_broadcast_cap;
-            use crate::adapters::config::internal::tests::env_set;
-            use crate::adapters::config::internal::tests::remove_env;
 
             #[test]
             fn test_default_when_env_unset() {
@@ -2325,13 +2314,13 @@ mod tests {
         }
 
         mod transfer_broadcast_cap {
+            use super::ENV_TEST_MUTEX;
+            use super::env_set;
+            use super::remove_env;
             use crate::adapters::config::internal::DEFAULT_TRANSFER_BROADCAST_CAP;
-            use crate::adapters::config::internal::ENV_TEST_MUTEX;
             use crate::adapters::config::internal::TRANSFER_BROADCAST_CAP_ENV_VAR;
             use crate::adapters::config::internal::TRANSFER_BROADCAST_CAP_MAX;
             use crate::adapters::config::internal::TRANSFER_BROADCAST_CAP_MIN;
-            use crate::adapters::config::internal::tests::env_set;
-            use crate::adapters::config::internal::tests::remove_env;
             use crate::adapters::config::internal::transfer_broadcast_cap;
 
             #[test]
@@ -2398,14 +2387,14 @@ mod tests {
         }
 
         mod session_broadcast_cap {
+            use super::ENV_TEST_MUTEX;
+            use super::env_set;
+            use super::remove_env;
             use crate::adapters::config::internal::DEFAULT_SESSION_BROADCAST_CAP;
-            use crate::adapters::config::internal::ENV_TEST_MUTEX;
             use crate::adapters::config::internal::SESSION_BROADCAST_CAP_ENV_VAR;
             use crate::adapters::config::internal::SESSION_BROADCAST_CAP_MAX;
             use crate::adapters::config::internal::SESSION_BROADCAST_CAP_MIN;
             use crate::adapters::config::internal::session_broadcast_cap;
-            use crate::adapters::config::internal::tests::env_set;
-            use crate::adapters::config::internal::tests::remove_env;
 
             #[test]
             fn test_default_when_env_unset() {
@@ -2472,14 +2461,14 @@ mod tests {
 
         #[cfg(feature = "port_forward")]
         mod forward_broadcast_cap {
+            use super::ENV_TEST_MUTEX;
+            use super::env_set;
+            use super::remove_env;
             use crate::adapters::config::internal::DEFAULT_FORWARD_BROADCAST_CAP;
-            use crate::adapters::config::internal::ENV_TEST_MUTEX;
             use crate::adapters::config::internal::FORWARD_BROADCAST_CAP_ENV_VAR;
             use crate::adapters::config::internal::FORWARD_BROADCAST_CAP_MAX;
             use crate::adapters::config::internal::FORWARD_BROADCAST_CAP_MIN;
             use crate::adapters::config::internal::forward_broadcast_cap;
-            use crate::adapters::config::internal::tests::env_set;
-            use crate::adapters::config::internal::tests::remove_env;
 
             #[test]
             fn test_default_when_env_unset() {
@@ -2545,14 +2534,14 @@ mod tests {
         }
 
         mod notify_debounce_ms {
+            use super::ENV_TEST_MUTEX;
+            use super::env_set;
+            use super::remove_env;
             use crate::adapters::config::internal::DEFAULT_NOTIFY_DEBOUNCE_MS;
-            use crate::adapters::config::internal::ENV_TEST_MUTEX;
             use crate::adapters::config::internal::NOTIFY_DEBOUNCE_MS_ENV_VAR;
             use crate::adapters::config::internal::NOTIFY_DEBOUNCE_MS_MAX;
             use crate::adapters::config::internal::NOTIFY_DEBOUNCE_MS_MIN;
             use crate::adapters::config::internal::notify_debounce_ms;
-            use crate::adapters::config::internal::tests::env_set;
-            use crate::adapters::config::internal::tests::remove_env;
 
             #[test]
             fn test_default_when_env_unset() {
@@ -2609,14 +2598,14 @@ mod tests {
         }
 
         mod force_flush_ms {
+            use super::ENV_TEST_MUTEX;
+            use super::env_set;
+            use super::remove_env;
             use crate::adapters::config::internal::DEFAULT_NOTIFY_FORCE_FLUSH_MS;
-            use crate::adapters::config::internal::ENV_TEST_MUTEX;
             use crate::adapters::config::internal::NOTIFY_FORCE_FLUSH_MS_ENV_VAR;
             use crate::adapters::config::internal::NOTIFY_FORCE_FLUSH_MS_MAX;
             use crate::adapters::config::internal::NOTIFY_FORCE_FLUSH_MS_MIN;
             use crate::adapters::config::internal::force_flush_ms;
-            use crate::adapters::config::internal::tests::env_set;
-            use crate::adapters::config::internal::tests::remove_env;
 
             #[test]
             fn test_default_when_env_unset() {
@@ -2651,14 +2640,14 @@ mod tests {
         }
 
         mod notify_keepalive_secs {
+            use super::ENV_TEST_MUTEX;
+            use super::env_set;
+            use super::remove_env;
             use crate::adapters::config::internal::DEFAULT_NOTIFY_KEEPALIVE_S;
-            use crate::adapters::config::internal::ENV_TEST_MUTEX;
             use crate::adapters::config::internal::NOTIFY_KEEPALIVE_S_ENV_VAR;
             use crate::adapters::config::internal::NOTIFY_KEEPALIVE_S_MAX;
             use crate::adapters::config::internal::NOTIFY_KEEPALIVE_S_MIN;
             use crate::adapters::config::internal::notify_keepalive_secs;
-            use crate::adapters::config::internal::tests::env_set;
-            use crate::adapters::config::internal::tests::remove_env;
 
             #[test]
             fn test_default_when_env_unset() {
@@ -2693,13 +2682,13 @@ mod tests {
         }
 
         mod notify_flush_now_min_ms {
+            use super::ENV_TEST_MUTEX;
+            use super::env_set;
+            use super::remove_env;
             use crate::adapters::config::internal::DEFAULT_NOTIFY_FLUSH_NOW_MIN_MS;
-            use crate::adapters::config::internal::ENV_TEST_MUTEX;
             use crate::adapters::config::internal::NOTIFY_FLUSH_NOW_MIN_MS_ENV_VAR;
             use crate::adapters::config::internal::NOTIFY_FLUSH_NOW_MIN_MS_MAX;
             use crate::adapters::config::internal::flush_now_ms;
-            use crate::adapters::config::internal::tests::env_set;
-            use crate::adapters::config::internal::tests::remove_env;
 
             #[test]
             fn defaults_when_env_unset() {
@@ -2762,14 +2751,14 @@ mod tests {
         }
 
         mod resource_read_max_bytes {
+            use super::ENV_TEST_MUTEX;
+            use super::env_set;
+            use super::remove_env;
             use crate::adapters::config::internal::DEFAULT_RESOURCE_READ_MAX_BYTES;
-            use crate::adapters::config::internal::ENV_TEST_MUTEX;
             use crate::adapters::config::internal::RESOURCE_READ_MAX_BYTES_ENV_VAR;
             use crate::adapters::config::internal::RESOURCE_READ_MAX_BYTES_MAX;
             use crate::adapters::config::internal::RESOURCE_READ_MAX_BYTES_MIN;
             use crate::adapters::config::internal::resource_read_cap;
-            use crate::adapters::config::internal::tests::env_set;
-            use crate::adapters::config::internal::tests::remove_env;
 
             #[test]
             fn defaults_when_env_unset() {
@@ -2856,13 +2845,13 @@ mod tests {
         }
 
         mod inline_push_coalesce_ms {
+            use super::ENV_TEST_MUTEX;
+            use super::env_set;
+            use super::remove_env;
             use crate::adapters::config::internal::DEFAULT_INLINE_PUSH_COALESCE_MS;
-            use crate::adapters::config::internal::ENV_TEST_MUTEX;
             use crate::adapters::config::internal::INLINE_PUSH_COALESCE_MS_ENV_VAR;
             use crate::adapters::config::internal::INLINE_PUSH_COALESCE_MS_MAX;
             use crate::adapters::config::internal::inline_coalesce_ms;
-            use crate::adapters::config::internal::tests::env_set;
-            use crate::adapters::config::internal::tests::remove_env;
 
             #[test]
             fn defaults_when_env_unset() {
@@ -2925,14 +2914,14 @@ mod tests {
         }
 
         mod notify_flush_bytes {
+            use super::ENV_TEST_MUTEX;
+            use super::env_set;
+            use super::remove_env;
             use crate::adapters::config::internal::DEFAULT_NOTIFY_FLUSH_BYTES;
-            use crate::adapters::config::internal::ENV_TEST_MUTEX;
             use crate::adapters::config::internal::NOTIFY_FLUSH_BYTES_ENV_VAR;
             use crate::adapters::config::internal::NOTIFY_FLUSH_BYTES_MAX;
             use crate::adapters::config::internal::NOTIFY_FLUSH_BYTES_MIN;
             use crate::adapters::config::internal::notify_flush_bytes;
-            use crate::adapters::config::internal::tests::env_set;
-            use crate::adapters::config::internal::tests::remove_env;
 
             #[test]
             fn default_when_env_unset() {
@@ -3030,14 +3019,14 @@ mod tests {
         }
 
         mod peer_gc_secs {
+            use super::ENV_TEST_MUTEX;
+            use super::env_set;
+            use super::remove_env;
             use crate::adapters::config::internal::DEFAULT_PEER_GC_INTERVAL_S;
-            use crate::adapters::config::internal::ENV_TEST_MUTEX;
             use crate::adapters::config::internal::PEER_GC_INTERVAL_S_ENV_VAR;
             use crate::adapters::config::internal::PEER_GC_INTERVAL_S_MAX;
             use crate::adapters::config::internal::PEER_GC_INTERVAL_S_MIN;
             use crate::adapters::config::internal::peer_gc_secs;
-            use crate::adapters::config::internal::tests::env_set;
-            use crate::adapters::config::internal::tests::remove_env;
 
             #[test]
             fn test_default_when_env_unset() {
@@ -3094,12 +3083,12 @@ mod tests {
         }
 
         mod inline_push_daemon_relay {
-            use crate::adapters::config::internal::ENV_TEST_MUTEX;
+            use super::ENV_TEST_MUTEX;
+            use super::env_set;
+            use super::remove_env;
             use crate::adapters::config::internal::INLINE_PUSH_DAEMON_RELAY_ENV_VAR;
             use crate::adapters::config::internal::inline_daemon_relay;
             use crate::adapters::config::internal::inline_relay_truthy;
-            use crate::adapters::config::internal::tests::env_set;
-            use crate::adapters::config::internal::tests::remove_env;
 
             #[test]
             fn defaults_to_false_when_unset() {
@@ -3148,14 +3137,14 @@ mod tests {
         }
 
         mod inline_push_max_bytes_per_notify {
+            use super::ENV_TEST_MUTEX;
+            use super::env_set;
+            use super::remove_env;
             use crate::adapters::config::internal::DEFAULT_INLINE_PUSH_MAX_BYTES_PER_NOTIFY;
-            use crate::adapters::config::internal::ENV_TEST_MUTEX;
             use crate::adapters::config::internal::INLINE_PUSH_MAX_BYTES_PER_NOTIFY_ENV_VAR;
             use crate::adapters::config::internal::INLINE_PUSH_MAX_BYTES_PER_NOTIFY_MAX;
             use crate::adapters::config::internal::INLINE_PUSH_MAX_BYTES_PER_NOTIFY_MIN;
             use crate::adapters::config::internal::inline_notify_cap;
-            use crate::adapters::config::internal::tests::env_set;
-            use crate::adapters::config::internal::tests::remove_env;
 
             #[test]
             fn defaults_to_32k_when_unset() {

@@ -47,7 +47,8 @@
 //! - The progress `mpsc::Sender` is the only cross-task hook; receive
 //!   side is the lane consumer in `super::WireRsyncTransport`.
 
-use crate::adapters::rsync::types::{RsyncProgressEvent, SkipReason};
+use crate::adapters::rsync::skip_reason::SkipReason;
+use crate::adapters::rsync::types::RsyncProgressEvent;
 use crate::adapters::rsync::wire::Flist;
 use crate::adapters::rsync::wire::MplexReader;
 use crate::adapters::rsync::wire::blocks::read_blockset;

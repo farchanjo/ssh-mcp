@@ -16,6 +16,7 @@ use crate::domain::ids::SessionId;
 use crate::domain::shell_id::ShellId;
 use crate::domain::subscription::SubId;
 use crate::domain::transfer_id::TransferId;
+use crate::embed::dispatch_error::DispatchError;
 use crate::embed::event_mux::EventTx;
 use crate::embed::formatter::Event;
 use crate::embed::parser::Op;
@@ -682,20 +683,6 @@ async fn forward(tx: &EventTx, event: Event) -> Result<(), DispatchError> {
     tx.send(event)
         .await
         .map_err(|_send| DispatchError::TxClosed)
-}
-
-/// Errors surfaced by the dispatcher.
-///
-/// The variants are intentionally narrow: only fatal problems
-/// (closed mpsc) bubble up. Per-op failures (auth errors, invalid
-/// args) become `Event::Err` rather than `DispatchError`.
-#[derive(Debug, thiserror::Error)]
-pub enum DispatchError {
-    /// The outbound mpsc receiver has been dropped (typically because
-    /// the formatter exited). The daemon main loop should treat this
-    /// as a fatal stop signal.
-    #[error("event mpsc receiver closed")]
-    TxClosed,
 }
 
 #[cfg(test)]

@@ -45,13 +45,18 @@
 //! - The progress `mpsc::Sender` is the only cross-task hook; the
 //!   receive side is the lane consumer in `super::WireRsyncTransport`.
 
-use crate::adapters::rsync::types::{RsyncProgressEvent, RsyncTransportKind};
+use crate::adapters::rsync::rsync_transport_kind::RsyncTransportKind;
+use crate::adapters::rsync::types::RsyncProgressEvent;
 use crate::adapters::rsync::wire::MplexReader;
 use crate::adapters::rsync::wire::MplexWriter;
 use crate::adapters::rsync::wire::Path;
 use crate::adapters::rsync::wire::WireSession;
 use crate::adapters::rsync::wire::flist::Flist;
-use crate::adapters::rsync::wire::flist::{FlistRecvOpts, is_dir, is_lnk, is_reg, recv_flist};
+use crate::adapters::rsync::wire::flist::is_dir;
+use crate::adapters::rsync::wire::flist::is_lnk;
+use crate::adapters::rsync::wire::flist::is_reg;
+use crate::adapters::rsync::wire::flist::recv_flist;
+use crate::adapters::rsync::wire::flist_recv_opts::FlistRecvOpts;
 use crate::adapters::rsync::wire::hash::FileHasher;
 use crate::adapters::rsync::wire::ndx::{NDX_DONE, NdxState, read_ndx, write_ndx};
 use crate::domain::error::DomainError;
@@ -110,7 +115,7 @@ const ITEM_MISSING_DATA: u16 = 1 << 9;
 ///
 /// Threaded through [`drive_receiver_opts`] so the receiver can
 /// stamp mode / mtime / link semantics on the destination tree without
-/// pulling [`crate::adapters::rsync::types::PreserveFlags`] (which lives
+/// pulling [`crate::adapters::rsync::preserve_flags::PreserveFlags`] (which lives
 /// in the value-object module and carries fields the receiver does not
 /// need yet — owner / group / hardlinks / devices). Keeping a
 /// purpose-built struct here means the receiver path stays focused on

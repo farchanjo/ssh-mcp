@@ -6,7 +6,8 @@
 //! OS write half. Subscribers attach to `serial://<id>/output` via the
 //! shared subscription pipeline and never contend with the reader.
 
-use crate::adapters::ssh::internal::shell::RingBuffer;
+use crate::adapters::serial::serial_write_error::SerialWriteError;
+use crate::adapters::ssh::internal::ring_buffer::RingBuffer;
 use crate::adapters::subscription::legacy::ResourceKind;
 use crate::adapters::subscription::legacy::SUBSCRIPTION_REGISTRY;
 use crate::domain::peer_id::PeerId;
@@ -216,19 +217,6 @@ pub enum SerialOpenError {
         #[source]
         source: tokio_serial::Error,
     },
-}
-
-/// Failure modes for [`write_port`].
-#[derive(Debug, Error)]
-pub enum SerialWriteError {
-    /// No open port matches the given `SerialId`.
-    #[error("serial port not found: {0}")]
-    NotFound(SerialId),
-    /// Write queue is full — the consumer is slower than the producer.
-    /// Equivalent to TCP backpressure on a stalled writer; callers
-    /// should retry after a short local sleep or pause production.
-    #[error("write queue full for {0}")]
-    Backpressure(SerialId),
 }
 
 // ---------------------------------------------------------------------------
@@ -821,6 +809,7 @@ impl FromStr for SerialFlowControl {
     reason = "tests use unwrap for brevity per AGENTS.md test policy"
 )]
 mod tests {
+    use super::advance_peer_cursor;
     use super::*;
     use std::str::FromStr;
 
@@ -965,9 +954,9 @@ mod tests {
 
     /// Terminal serial paths emit one final event and then close.
     mod terminal {
+        use super::advance_peer_cursor;
         use crate::adapters::serial::state::SERIAL_REGISTRY;
         use crate::adapters::serial::state::SerialConfig;
-        use crate::adapters::serial::state::advance_peer_cursor;
         use crate::adapters::serial::state::build_port_state;
         use crate::adapters::serial::state::clear_peer_cursors;
         use crate::adapters::serial::state::close_port;

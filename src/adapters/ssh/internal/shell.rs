@@ -21,18 +21,9 @@
 //! - Interactive sessions (SOL/IPMI/OOB console access)
 //! - Commands requiring PTY allocation (sudo, top, htop)
 //! - Persistent shell sessions for multi-step workflows
-
-use crate::adapters::config::internal::shell_broadcast_cap;
-use crate::adapters::ssh::internal::chunked::ChunkedBytes;
-use arc_swap::ArcSwap;
-use bytes::Bytes;
 use russh::ChannelWriteHalf;
 use russh::client;
-use std::sync::Arc;
-use std::sync::atomic::AtomicU64;
 use std::time::{SystemTime, UNIX_EPOCH};
-use tokio::sync::{Notify, broadcast};
-use tokio_util::sync::CancellationToken;
 
 /// Write handle for sending input to a shell channel.
 ///
@@ -63,115 +54,6 @@ impl ChannelWriter {
             .close()
             .await
             .map_err(|e| format!("Failed to close shell channel: {e}"))
-    }
-}
-
-/// Lightweight rolling buffer holding the most recent N bytes (head-truncated).
-///
-/// Cloning is cheap: the frozen chunks are behind one `Arc` and the active
-/// tail is reference-counted. Readers obtain a consistent view via
-/// `RunningShell::history.load_full()` without locking.
-#[derive(Debug, Clone, Default)]
-pub struct RingBuffer {
-    /// Current contents of the rolling buffer.
-    pub data: ChunkedBytes,
-}
-
-impl RingBuffer {
-    /// Current buffer length in bytes.
-    #[must_use]
-    pub const fn len(&self) -> usize {
-        self.data.len()
-    }
-
-    /// Whether the buffer holds no bytes.
-    #[must_use]
-    pub const fn is_empty(&self) -> bool {
-        self.data.is_empty()
-    }
-
-    /// Flatten the buffer into a single `Bytes`.
-    #[must_use]
-    pub fn to_bytes(&self) -> Bytes {
-        self.data.to_bytes()
-    }
-
-    /// Copy the bytes at `start..`, at most `max` (`0` returns the tail).
-    #[must_use]
-    pub fn slice_from(&self, start: u64, max: usize) -> Bytes {
-        self.data.slice_from(start, max)
-    }
-}
-
-/// Outbound write frame consumed by the dedicated writer task.
-///
-/// `Data` carries arbitrary input bytes; `Close` requests a graceful
-/// channel close and ends the writer loop.
-#[derive(Debug)]
-pub enum WriteRequest {
-    /// Bytes to forward through `ChannelWriter::write`.
-    Data(Bytes),
-    /// Graceful close request — the writer task closes the channel and exits.
-    Close,
-}
-
-/// State for a running interactive shell session.
-///
-/// All fields are lock-free: snapshots use `ArcSwap`, activity tracking is
-/// an `AtomicU64` (epoch ms), and live fan-out uses a broadcast channel +
-/// `Notify`. Input routing and per-shell metadata are owned by the parent
-/// adapter (see [`crate::adapters::ssh::russh_adapter::ShellRecord`]) so
-/// this struct stays minimal and lock-free.
-pub struct RunningShell {
-    /// Token to cancel the background reader and writer tasks.
-    pub cancel_token: CancellationToken,
-    /// Lock-free snapshot of the rolling output buffer.
-    /// Reader task swaps a fresh `Arc` after each chunk; consumers
-    /// (`ssh_shell_read`, future MCP resources) `load_full()` to obtain
-    /// a consistent snapshot without locking.
-    pub history: Arc<ArcSwap<RingBuffer>>,
-    /// Live broadcast of incremental chunks to MCP subscribers and any
-    /// long-poll / `wait_for` paths. Capacity from
-    /// `SSH_SHELL_BROADCAST_CAP`.
-    pub output_tx: broadcast::Sender<Bytes>,
-    /// Wake source for intra-server long-poll readers (`ssh_shell_read.wait`,
-    /// `ssh_shell_wait_for`). Notified after every successful append.
-    pub data_notify: Arc<Notify>,
-    /// Last read/write activity in epoch millis. Tracked atomically so
-    /// the inactivity monitor can read it without taking a lock.
-    pub last_activity_ms: Arc<AtomicU64>,
-    /// Maximum output buffer size in bytes (oldest data is truncated when
-    /// exceeded). Wrapped in an `Arc<AtomicU64>` so it can be tuned at
-    /// runtime without touching the reader task.
-    pub max_buffer_size: Arc<AtomicU64>,
-    /// Monotonic count of every byte ever appended to the rolling output
-    /// buffer, incremented before head-truncation. Unlike the snapshot
-    /// length (which pins at `max_buffer_size` once the buffer wraps),
-    /// this never decreases, so long-poll / `wait_for` readers can detect
-    /// fresh output on a chatty shell whose buffer has already reached the
-    /// cap. Surfaced via `OutputStreamPort::shell_produced_total`.
-    pub produced_total: Arc<AtomicU64>,
-}
-
-impl RunningShell {
-    /// Build a `RunningShell` with fresh lock-free primitives.
-    ///
-    /// The broadcast channel capacity is resolved via
-    /// [`crate::adapters::config::internal::shell_broadcast_cap`]
-    /// (default 1024, floor 16, hard cap 65536).
-    #[must_use]
-    pub fn new(cancel_token: CancellationToken, max_buffer_size: u64) -> Self {
-        let cap = shell_broadcast_cap();
-        let (output_tx, _output_rx) = broadcast::channel(cap);
-        Self {
-            cancel_token,
-            history: Arc::new(ArcSwap::from_pointee(RingBuffer::default())),
-            output_tx,
-            data_notify: Arc::new(Notify::new()),
-            last_activity_ms: Arc::new(AtomicU64::new(now_ms())),
-            max_buffer_size: Arc::new(AtomicU64::new(max_buffer_size)),
-            produced_total: Arc::new(AtomicU64::new(0)),
-        }
     }
 }
 
@@ -212,8 +94,8 @@ mod tests {
     }
 
     mod running_shell {
-        use crate::adapters::ssh::internal::shell::RunningShell;
-        use crate::adapters::ssh::internal::shell::WriteRequest;
+        use crate::adapters::ssh::internal::running_shell::RunningShell;
+        use crate::adapters::ssh::internal::write_request::WriteRequest;
         use crate::domain::ringbuffer::RingBuffer;
         use arc_swap::ArcSwap;
         use bytes::Bytes;
@@ -340,7 +222,7 @@ mod tests {
     }
 
     mod ring_buffer {
-        use crate::domain::ringbuffer::RingBuffer;
+        use crate::adapters::ssh::internal::ring_buffer::RingBuffer;
         use arc_swap::ArcSwap;
         use bytes::Bytes;
         use std::sync::Arc;

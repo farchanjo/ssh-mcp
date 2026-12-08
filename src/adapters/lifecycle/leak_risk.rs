@@ -5,6 +5,7 @@
 //! probe trait and the canonical-URI helper shared by the leak-warn
 //! bridge and the list-render surfaces.
 
+use crate::adapters::lifecycle::leak_risk_severity::LeakRiskSeverity;
 use crate::application::read_resource::canonical_uri;
 use crate::ports::resource_kind::ResourceKind;
 
@@ -20,16 +21,6 @@ pub struct LeakRiskAlert {
     /// Severity tier — `Warn` fires at `SSH_SUB_LEAK_RISK_WARN_S`,
     /// `Kill` fires at `SSH_SUB_LEAK_RISK_KILL_S` (when >= 1).
     pub severity: LeakRiskSeverity,
-}
-
-/// Severity tier.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub enum LeakRiskSeverity {
-    /// `WARN: SUB_LEAK_RISK` — resource stayed Owned past the warn
-    /// threshold.
-    Warn,
-    /// Hard-close fired through `force_close`.
-    Kill,
 }
 
 /// Read-only snapshot of currently-flagged resources.
@@ -66,7 +57,8 @@ pub fn alert_canonical_uri(alert: &LeakRiskAlert) -> String {
     reason = "tests use unwrap for brevity per AGENTS.md test policy"
 )]
 mod tests {
-    use super::{LeakRiskAlert, LeakRiskSeverity, alert_canonical_uri};
+    use super::{LeakRiskAlert, alert_canonical_uri};
+    use crate::adapters::lifecycle::leak_risk_severity::LeakRiskSeverity;
     use crate::ports::resource_kind::ResourceKind;
 
     #[test]

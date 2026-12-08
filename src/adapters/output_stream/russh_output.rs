@@ -44,8 +44,10 @@
 //!   `arc-swap` payloads; this adapter never clones them, only takes
 //!   cheap `Arc` snapshots and copies bytes through `Bytes::copy_from_slice`.
 
+use crate::adapters::ssh::command_record::CommandRecord;
 use crate::adapters::ssh::internal::async_command::OutputBuffer;
-use crate::adapters::ssh::russh_adapter::{CommandRecord, RusshAdapter, ShellRecord};
+use crate::adapters::ssh::russh_adapter::RusshAdapter;
+use crate::adapters::ssh::shell_record::ShellRecord;
 use crate::domain::command_id::CommandId;
 use crate::domain::error::DomainError;
 use crate::domain::shell_id::ShellId;
@@ -270,10 +272,15 @@ fn split_command_window(buf: &OutputBuffer, start: u64, max: usize) -> (Bytes, B
 #[cfg(test)]
 mod tests {
     use super::{Bytes, RusshOutputAdapter};
-    use crate::adapters::ssh::internal::async_command::{OutputBuffer, RunningCommand};
-    use crate::adapters::ssh::internal::shell::{RingBuffer, RunningShell, WriteRequest};
-    use crate::adapters::ssh::internal::types::{AsyncCommandInfo, AsyncCommandStatus};
-    use crate::adapters::ssh::russh_adapter::{CommandRecord, ShellRecord};
+    use crate::adapters::ssh::command_record::CommandRecord;
+    use crate::adapters::ssh::internal::async_command::OutputBuffer;
+    use crate::adapters::ssh::internal::async_command_info::AsyncCommandInfo;
+    use crate::adapters::ssh::internal::async_command_status::AsyncCommandStatus;
+    use crate::adapters::ssh::internal::ring_buffer::RingBuffer;
+    use crate::adapters::ssh::internal::running_command::RunningCommand;
+    use crate::adapters::ssh::internal::running_shell::RunningShell;
+    use crate::adapters::ssh::internal::write_request::WriteRequest;
+    use crate::adapters::ssh::shell_record::ShellRecord;
     use crate::domain::command_id::CommandId;
     use crate::domain::error::DomainError;
     use crate::domain::ids::SessionId;

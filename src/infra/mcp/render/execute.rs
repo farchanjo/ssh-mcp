@@ -435,7 +435,7 @@ pub fn cancel_command_structured(outcome: &CancelCommandOutcome) -> Value {
 // ---------------------------------------------------------------------------
 
 /// Status string used by both Markdown and structured payloads when
-/// rendering [`crate::infra::mcp::results::SshRunResult`] /
+/// rendering [`crate::infra::mcp::ssh_run_result::SshRunResult`] /
 /// [`crate::infra::mcp::results::SshExecuteBatchEntry`].
 #[must_use]
 pub const fn run_status_label(result: &GetCommandOutputResult) -> &'static str {
@@ -709,7 +709,7 @@ mod tests {
         cancel_command_render, command_output_render, execute_render, list_commands_render,
     };
     use super::{commands_warned_json, commands_warned_render};
-    use crate::adapters::lifecycle::leak_risk::LeakRiskSeverity;
+    use crate::adapters::lifecycle::leak_risk_severity::LeakRiskSeverity;
     use crate::application::execute_outcome::ExecuteOutcome;
     use crate::application::get_command_output_result::GetCommandOutputResult;
     use crate::application::list_commands_outcome::ListCommandsOutcome;

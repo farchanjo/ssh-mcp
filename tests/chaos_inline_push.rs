@@ -61,7 +61,8 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{LazyLock, Mutex as EnvMutex};
 use std::time::Duration;
 
-use ssh_mcp::adapters::capability::registry::{CapabilityFlag, CapabilityRegistry};
+use ssh_mcp::adapters::capability::registry::CapabilityFlag;
+use ssh_mcp::adapters::capability::registry::CapabilityRegistry;
 use ssh_mcp::adapters::config::internal::INLINE_PUSH_DAEMON_RELAY_ENV_VAR;
 use ssh_mcp::adapters::id_generator::uuid::UuidIds;
 use ssh_mcp::adapters::subscription::lane_bridge::LaneFanoutBridge;

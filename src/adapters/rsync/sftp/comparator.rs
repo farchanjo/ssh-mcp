@@ -13,9 +13,10 @@
 //! [`crate::domain::error::DomainError::SftpFeatureMissing`] before the
 //! comparator ever runs.
 
+use crate::adapters::rsync::preserve_flags::PreserveFlags;
+use crate::adapters::rsync::sftp::compare_opts::CompareOpts;
 use crate::adapters::rsync::sftp::walker::RsyncEntry;
 use crate::adapters::rsync::types::FileKind;
-use crate::adapters::rsync::types::PreserveFlags;
 use std::collections::HashMap;
 
 /// Direction of the sync.
@@ -80,20 +81,6 @@ pub enum SyncAction {
         /// `true` when the entry is a directory (drives recursive remove).
         is_dir: bool,
     },
-}
-
-/// Comparator options.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct CompareOpts {
-    /// `--delete` — remove destination entries missing from source.
-    pub delete: bool,
-    /// `--checksum` — compare by content hash even when size+mtime match
-    /// (the SFTP transport flags this back to the use-case layer; it is
-    /// surfaced here only so the comparator does NOT skip files it would
-    /// otherwise have skipped).
-    pub force_transfer: bool,
-    /// Attribute-preservation mask.
-    pub preserve: PreserveFlags,
 }
 
 /// Compare `src` against `dst` and emit ordered [`SyncAction`]s.
@@ -275,14 +262,15 @@ fn symlink_actions(src: &RsyncEntry, dst: Option<&RsyncEntry>) -> Vec<SyncAction
 
 #[cfg(test)]
 mod tests {
-    use super::{CompareOpts, Direction, SyncAction, compare_trees};
+    use super::{Direction, SyncAction, compare_trees};
+    use crate::adapters::rsync::preserve_flags::PreserveFlags;
     use crate::adapters::rsync::sftp::RsyncEntry;
     use crate::adapters::rsync::sftp::SftpExecutor;
     use crate::adapters::rsync::sftp::SftpWalker;
+    use crate::adapters::rsync::sftp::compare_opts::CompareOpts;
     use crate::adapters::rsync::sftp::fake::FakeRsyncSftpFs;
     use crate::adapters::rsync::sftp::walker::build_globset;
     use crate::adapters::rsync::types::FileKind;
-    use crate::adapters::rsync::types::PreserveFlags;
     use crate::domain::ids::SessionId;
     use std::sync::Arc;
     use tokio::sync::mpsc;

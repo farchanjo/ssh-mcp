@@ -18,13 +18,15 @@ use crate::adapters::config::internal::{
     peer_gc_secs, resolve_lane_buffer, resolve_mux_buffer, resource_read_cap, subs_total_cap,
     subs_uri_cap,
 };
-use crate::adapters::connect_flight::ConnectFlightAdapter;
+use crate::adapters::connect_flight::connect_flight_adapter::ConnectFlightAdapter;
 use crate::adapters::id_generator::uuid::UuidIds;
 use crate::adapters::lifecycle::cascade::CascadeCoordinator;
 use crate::adapters::lifecycle::leak_risk::LeakWatcherProbe;
-use crate::adapters::lifecycle::leak_watcher::{LeakWatcher, LeakWatcherHandle, spawn_default};
+use crate::adapters::lifecycle::leak_watcher::LeakWatcher;
+use crate::adapters::lifecycle::leak_watcher::spawn_default;
+use crate::adapters::lifecycle::leak_watcher_handle::LeakWatcherHandle;
 use crate::adapters::lifecycle::refcount::RefcountedLifecycleAdapter;
-use crate::adapters::notifier::rmcp_peer::RmcpNotifier;
+use crate::adapters::notifier::rmcp_notifier::RmcpNotifier;
 use crate::adapters::output_stream::russh_output::RusshOutputAdapter;
 use crate::adapters::repo::dashmap::command::DashMapCommandRepo;
 use crate::adapters::repo::dashmap::forward::DashMapForwardRepo;
@@ -41,7 +43,8 @@ use crate::adapters::ssh::russh_adapter::RusshAdapter;
 use crate::adapters::subscription::channel_mux::{ChannelMuxAdapter, spawn_outbound_consumer};
 use crate::adapters::subscription::lane_bridge::LaneFanoutBridge;
 use crate::adapters::subscription::lane_bridge::install_lane_lifetime;
-use crate::adapters::subscription::legacy::{SUBSCRIPTION_REGISTRY, spawn_peer_gc};
+use crate::adapters::subscription::legacy::SUBSCRIPTION_REGISTRY;
+use crate::adapters::subscription::legacy::spawn_peer_gc;
 use crate::adapters::subscription::memory_registry::MemoryRegistry;
 use crate::adapters::subscription::subscriber_lane::SubscriberLaneAdapter;
 use crate::application::cancel_command::CancelCommandUseCase;

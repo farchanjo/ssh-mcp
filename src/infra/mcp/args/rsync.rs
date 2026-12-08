@@ -6,7 +6,6 @@
 //! inside the host crate. Today every code path returns a "being
 //! implemented" wire error; the surface freezes the public-API shape
 //! so that future work is purely body-replacement.
-
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
@@ -39,7 +38,7 @@ pub enum RsyncTransportArg {
 
 /// Attribute-preservation flags.
 ///
-/// Mirrors [`crate::adapters::rsync::types::PreserveFlags`] verbatim
+/// Mirrors [`crate::adapters::rsync::preserve_flags::PreserveFlags`] verbatim
 /// — keeping a host-side mirror lets us derive `JsonSchema` here
 /// without coupling the inbound DTO to the value-object module's
 /// serde-only shape.
@@ -86,7 +85,7 @@ pub struct PreserveFlagsArg {
 
 impl Default for PreserveFlagsArg {
     /// Defaults match `rsync -a` minus `-D` and `-H` (matches the
-    /// host-side [`crate::adapters::rsync::types::PreserveFlags::default`]).
+    /// host-side [`crate::adapters::rsync::preserve_flags::PreserveFlags::default`]).
     fn default() -> Self {
         Self {
             perms: true,
@@ -211,20 +210,6 @@ pub struct SshRsyncArgs {
     pub release_when_no_subs: Option<bool>,
 }
 
-/// Arguments for the `ssh_rsync_cancel` MCP tool.
-#[derive(Debug, Deserialize, Serialize, JsonSchema)]
-pub struct SshRsyncCancelArgs {
-    /// `RSYNC_ID` returned from `ssh_rsync`.
-    pub rsync_id: String,
-}
-
-/// Arguments for the `ssh_rsync_stats` MCP tool.
-#[derive(Debug, Deserialize, Serialize, JsonSchema)]
-pub struct SshRsyncStatsArgs {
-    /// `RSYNC_ID` returned from `ssh_rsync`.
-    pub rsync_id: String,
-}
-
 /// Default transport-arg discriminator string used for documentation.
 /// The `default` impl above is the runtime source of truth.
 #[must_use]
@@ -235,9 +220,10 @@ pub const fn default_transport_label() -> &'static str {
 #[cfg(test)]
 mod tests {
     use super::{
-        PreserveFlagsArg, RsyncOptsArg, RsyncTransportArg, SshRsyncArgs, SshRsyncCancelArgs,
-        SshRsyncStatsArgs, default_transport_label,
+        PreserveFlagsArg, RsyncOptsArg, RsyncTransportArg, SshRsyncArgs, default_transport_label,
     };
+    use crate::infra::mcp::args::ssh_rsync_cancel_args::SshRsyncCancelArgs;
+    use crate::infra::mcp::args::ssh_rsync_stats_args::SshRsyncStatsArgs;
     use schemars::schema_for;
 
     #[test]

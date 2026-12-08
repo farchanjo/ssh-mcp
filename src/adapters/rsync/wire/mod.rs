@@ -72,11 +72,15 @@
 //!   struct. If multi-task aggregation is ever required, the writer
 //!   task receives bytes via `tokio::sync::mpsc::channel(N)`.
 
+use crate::adapters::rsync::rsync_transport_kind::RsyncTransportKind;
 use crate::adapters::rsync::sftp::walker::build_globset;
-use crate::adapters::rsync::types::{RsyncProgressEvent, RsyncTransportKind};
-use crate::adapters::rsync::wire::flist::{
-    Flist, FlistFilters, FlistSendOpts, gen_flist_filtered, is_reg, send_flist,
-};
+use crate::adapters::rsync::types::RsyncProgressEvent;
+use crate::adapters::rsync::wire::flist::Flist;
+use crate::adapters::rsync::wire::flist::FlistFilters;
+use crate::adapters::rsync::wire::flist::gen_flist_filtered;
+use crate::adapters::rsync::wire::flist::is_reg;
+use crate::adapters::rsync::wire::flist::send_flist;
+use crate::adapters::rsync::wire::flist_send_opts::FlistSendOpts;
 use crate::adapters::rsync::wire::io::{MplexReader, MplexWriter};
 use crate::adapters::rsync::wire::receiver::{ReceiverApplyOpts, drive_receiver_opts};
 use crate::adapters::rsync::wire::sender::drive_sender as drive_sender_state_machine;
@@ -109,6 +113,8 @@ use tokio_util::sync::CancellationToken;
 
 pub mod blocks;
 pub mod flist;
+pub mod flist_recv_opts;
+pub mod flist_send_opts;
 pub mod hash;
 pub mod io;
 #[path = "match_.rs"]
@@ -1011,7 +1017,7 @@ fn error_code(err: &DomainError) -> String {
 )]
 mod tests {
     use super::{STUB_DETAIL, WireRsyncTransport, server_cmdline};
-    use crate::adapters::rsync::types::PreserveFlags;
+    use crate::adapters::rsync::preserve_flags::PreserveFlags;
     use crate::domain::error::DomainError;
     use crate::domain::ids::SessionId;
     use crate::domain::rsync_ids::RsyncId;

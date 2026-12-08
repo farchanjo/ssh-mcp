@@ -22,7 +22,7 @@ when a rule is right (D-02).
 Measured on 2026-12-07 from `master` at `acc1d06` with
 `speckit validate --offline`: 6,237 findings. After features 011 and 012 the
 same census reads 6,272: `switch.type-code` and `module.special-general-mix`
-are zero, `module.shallow` is 55 (F-04 folded six, recorded fifteen) and
+are zero, `module.shallow` is 68 (F-04 folded six; F-06 added the extraction trade) and
 `one-type-per-file` is 110 (+6: feature 012 split files); the rest of the
 delta is files that fell inside the validator scan horizon. Feature 013
 retired eight `module.pass-through` sites; feature 014 retired five more and
@@ -42,9 +42,9 @@ to accept that or to inline a contract.
 | `switch.type-code` | 0 | 0 | 0 | 0 |
 | `module.special-general-mix` | 0 | 0 | 0 | 0 |
 | `module.pass-through` | 13 | 13 | 0 | 9 |
-| `module.shallow` | 61 | 61 | 0 | 61 |
+| `module.shallow` | 68 | 68 | 0 | 68 |
 | `name.hard-to-describe` | 878 | 11 | 867 | 186 |
-| `calisthenics-code.one-type-per-file` | 63 | 63 | 0 | 63 |
+| `calisthenics-code.one-type-per-file` | 54 | 54 | 0 | 54 |
 | `calisthenics-code.getter-setter` | 36 | 23 | 13 | 16 |
 | `calisthenics-code.nesting-depth` | 26 | 23 | 3 | 9 |
 | `calisthenics-code.no-else` | 161 | 157 | 4 | 62 |
@@ -147,7 +147,7 @@ ADR number 0020 was retired unused with 015; F-05 uses 0021.
 
 | ID | Rule | Scope | Wire | Port | Risk | Proof |
 | --- | --- | --- | --- | --- | --- | --- |
-| F-06 | `one-type-per-file` | slice 1 closed: 50 -> 4 residuals (109 -> 63); slice 2 in 021 | no | no | medium | moves trade against `module.shallow` (56 -> 61, 7 residuals); report the trade |
+| F-06 | `one-type-per-file` | closed: 109 -> 54; residuals by policy (slice 2: 50 residual files + 4 slice-1) | no | no | medium | zero-widening rule; 7 doc-link residuals in results.rs; shallow trade 56 -> 68, 16 residuals; master has 17 pre-existing Windows errors, open item |
 | F-07 | `getter-setter` + `nesting-depth` + `no-else` | 36 + 26 + 161 | no | port renames first | high | rename with references; flatten; 223 -> 0 |
 | F-08 | `small-entities` + `two-instance-variables` | 174 + 65 | no | no | high | extract value objects; 239 -> 0 |
 | F-09 | `wrap-primitives` + `first-class-collection` | 545 + 36; split wire then rest | yes | port fields | high | ADR 0011; `tools-export-check` unchanged |

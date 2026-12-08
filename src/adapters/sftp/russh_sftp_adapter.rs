@@ -43,11 +43,15 @@
 //!   russh handle (`SessionNotFound`, `TransferNotFound`),
 //! - the [`Send`] + [`Sync`] static guarantees and the `Clone` shape.
 
-use crate::adapters::sftp::internal::sftp::{
-    ResumePlan, TransferShared, classify_transfer_error, open_sftp_session,
-    preflight_resume_download, preflight_resume_upload, resolve_local_path,
-    sftp_download_streaming, sftp_upload_streaming,
-};
+use crate::adapters::sftp::internal::resume_plan::ResumePlan;
+use crate::adapters::sftp::internal::sftp::TransferShared;
+use crate::adapters::sftp::internal::sftp::classify_transfer_error;
+use crate::adapters::sftp::internal::sftp::open_sftp_session;
+use crate::adapters::sftp::internal::sftp::preflight_resume_download;
+use crate::adapters::sftp::internal::sftp::preflight_resume_upload;
+use crate::adapters::sftp::internal::sftp::resolve_local_path;
+use crate::adapters::sftp::internal::sftp::sftp_download_streaming;
+use crate::adapters::sftp::internal::sftp::sftp_upload_streaming;
 use crate::adapters::sftp::internal::transfer::TransferStatus as McpStatus;
 use crate::adapters::sftp::internal::types::ProgressEvent;
 use crate::adapters::ssh::internal::session::SshClientHandler;

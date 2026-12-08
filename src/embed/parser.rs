@@ -17,12 +17,13 @@ use crate::domain::ids::SessionId;
 use crate::domain::lag_policy::LagPolicy;
 use crate::domain::shell_id::ShellId;
 use crate::domain::subscription::SubId;
+use crate::embed::parse_error::ParseError;
+use crate::embed::parse_outcome::ParseOutcome;
 use schemars::JsonSchema;
 use serde::Deserialize;
 use std::io;
 use std::io::ErrorKind;
 use std::str;
-use thiserror::Error;
 use tokio::io::{AsyncBufRead, AsyncBufReadExt as _};
 
 /// Default cap on a single NDJSON line (1 MB) — mirrors the
@@ -281,36 +282,6 @@ impl Op {
     }
 }
 
-/// Errors produced when decoding a single NDJSON line.
-#[derive(Debug, Error)]
-pub enum ParseError {
-    /// The line exceeded the configured `SSH_NDJSON_LINE_MAX` cap.
-    #[error("NDJSON line exceeds configured max ({0} bytes)")]
-    LineTooLong(usize),
-    /// The line was not valid UTF-8.
-    #[error("NDJSON line is not valid UTF-8: {0}")]
-    InvalidUtf8(String),
-    /// `serde_json` failed to decode the line into an [`Op`].
-    #[error("invalid NDJSON op: {0}")]
-    InvalidJson(String),
-    /// Underlying I/O failure.
-    #[error("I/O error reading NDJSON: {0}")]
-    Io(String),
-}
-
-/// Outcome of reading the next NDJSON line from stdin. A single
-/// malformed line produces [`ParseOutcome::Invalid`] (the daemon
-/// continues); EOF / I/O closure produces [`ParseOutcome::Eof`].
-#[derive(Debug)]
-pub enum ParseOutcome {
-    /// Successfully decoded one op.
-    Op(Op),
-    /// Decoding failed but the reader is still alive.
-    Invalid(ParseError),
-    /// Stdin has reached EOF.
-    Eof,
-}
-
 /// Streaming NDJSON line reader. Backed by an `AsyncBufRead` so the
 /// daemon can drain stdin without blocking the runtime.
 #[derive(Debug)]
@@ -466,11 +437,11 @@ where
     reason = "test-only assertions are deliberately direct"
 )]
 mod tests {
-    use super::ParseError;
     use super::*;
+    use crate::embed::parse_error::ParseError;
+    use crate::embed::parse_outcome::ParseOutcome;
     use crate::embed::parser::NdjsonReader;
     use crate::embed::parser::Op;
-    use crate::embed::parser::ParseOutcome;
     use std::io::Cursor;
     use tokio::io::BufReader;
 

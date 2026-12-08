@@ -6,9 +6,11 @@
 //! in [`crate::adapters::ssh::internal::command`].
 
 use crate::adapters::config::internal::command_buffer_cap;
-use crate::adapters::ssh::internal::async_command::{OutputBuffer, OutputChunk, RunningCommand};
+use crate::adapters::ssh::internal::async_command::OutputBuffer;
+use crate::adapters::ssh::internal::async_command::OutputChunk;
+use crate::adapters::ssh::internal::async_command_status::AsyncCommandStatus;
+use crate::adapters::ssh::internal::running_command::RunningCommand;
 use crate::adapters::ssh::internal::session::SshClientHandler;
-use crate::adapters::ssh::internal::types::AsyncCommandStatus;
 use crate::adapters::subscription::legacy::ResourceKind;
 use crate::adapters::subscription::legacy::SUBSCRIPTION_REGISTRY;
 use crate::domain::error::DomainError;
@@ -591,10 +593,10 @@ mod tests {
     /// lane, the peer and the per-resource state go.
     mod terminal {
         use crate::adapters::id_generator::uuid::UuidIds;
-        use crate::adapters::ssh::internal::async_command::RunningCommand;
+        use crate::adapters::ssh::internal::async_command_info::AsyncCommandInfo;
+        use crate::adapters::ssh::internal::async_command_status::AsyncCommandStatus;
         use crate::adapters::ssh::internal::command_async::broadcast_close;
-        use crate::adapters::ssh::internal::types::AsyncCommandInfo;
-        use crate::adapters::ssh::internal::types::AsyncCommandStatus;
+        use crate::adapters::ssh::internal::running_command::RunningCommand;
         use crate::adapters::subscription::GLOBAL_FORWARDER_TEST_LOCK;
         use crate::adapters::subscription::lane_bridge::LaneFanoutBridge;
         use crate::adapters::subscription::lane_bridge::install_lane_lifetime;

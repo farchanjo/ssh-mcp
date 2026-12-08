@@ -2,8 +2,8 @@
 //!
 //! Bridge the live status transitions emitted by the SSH/SFTP runtime
 //! tasks (the `tokio::sync::watch::Sender`s living on
-//! [`crate::adapters::ssh::internal::async_command::RunningCommand`],
-//! [`crate::adapters::ssh::internal::shell::RunningShell`] and
+//! [`crate::adapters::ssh::internal::running_command::RunningCommand`],
+//! [`crate::adapters::ssh::internal::running_shell::RunningShell`] and
 //! [`crate::adapters::sftp::internal::sftp::TransferShared`]) into the
 //! domain-level repositories used by the v4 use cases (`CommandRepository`,
 //! `ShellRepository`, `TransferRepository`).

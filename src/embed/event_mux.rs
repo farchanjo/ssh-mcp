@@ -6,7 +6,7 @@
 //!   bridge, heartbeat task, stats task) writes [`crate::embed::formatter::Event`]
 //!   variants into.
 //! - The drain task that pulls from the mpsc and writes through a
-//!   single shared [`crate::embed::formatter::NdjsonWriter`] on
+//!   single shared [`crate::embed::ndjson_writer::NdjsonWriter`] on
 //!   `tokio::io::stdout()`.
 //! - The custom rmcp [`ClientHandler`] implementation that forwards
 //!   `notifications/resources/updated` / progress / cancelled
@@ -23,7 +23,8 @@
 use crate::adapters::config::internal::inline_daemon_relay;
 use crate::embed::duplex_transport::{EMBED_PROTOCOL_VERSION, embed_client_info};
 use crate::embed::formatter::Event;
-use crate::embed::formatter::{NdjsonWriter, PROTOCOL_VERSION};
+use crate::embed::formatter::PROTOCOL_VERSION;
+use crate::embed::ndjson_writer::NdjsonWriter;
 use rmcp::handler::client::ClientHandler;
 use rmcp::model::{
     CancelledNotificationParam, ClientCapabilities, ClientConfig, CustomNotification,

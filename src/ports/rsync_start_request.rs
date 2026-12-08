@@ -1,6 +1,6 @@
 //! Description of an rsync session start request handed across the port.
 
-use crate::adapters::rsync::types::PreserveFlags;
+use crate::adapters::rsync::preserve_flags::PreserveFlags;
 use crate::domain::ids::SessionId;
 use crate::ports::rsync_direction::RsyncDirection;
 

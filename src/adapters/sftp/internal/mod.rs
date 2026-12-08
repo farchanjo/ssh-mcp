@@ -10,6 +10,7 @@
 //! No public re-exports: every consumer must use the fully-qualified path
 //! `crate::adapters::sftp::internal::<module>::*`.
 
+pub(crate) mod resume_plan;
 pub(crate) mod sftp;
 pub(crate) mod transfer;
 pub mod types;

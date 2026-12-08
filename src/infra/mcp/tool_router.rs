@@ -12,12 +12,17 @@
 //! parameter is forwarded as-is; the test harness (H18) builds a
 //! `UseCases<Fakes...>` instance with the exact same shape.
 
-use crate::adapters::capability::registry::{CapabilityFlag, CapabilityRegistry};
+use crate::adapters::capability::registry::CapabilityFlag;
+use crate::adapters::capability::registry::CapabilityRegistry;
 use crate::adapters::lifecycle::leak_watcher::LeakWatcher;
-use crate::adapters::serial::state::{
-    self, SERIAL_REGISTRY, SerialConfig, SerialFlowControl, SerialOpenError, SerialParity,
-    SerialStopBits, SerialWriteError,
-};
+use crate::adapters::serial::serial_write_error::SerialWriteError;
+use crate::adapters::serial::state;
+use crate::adapters::serial::state::SERIAL_REGISTRY;
+use crate::adapters::serial::state::SerialConfig;
+use crate::adapters::serial::state::SerialFlowControl;
+use crate::adapters::serial::state::SerialOpenError;
+use crate::adapters::serial::state::SerialParity;
+use crate::adapters::serial::state::SerialStopBits;
 use crate::application::cancel_command_request::CancelCommandRequest;
 use crate::application::close_shell_request::CloseShellRequest;
 use crate::application::connect_outcome::ConnectOutcome;
@@ -88,41 +93,61 @@ use crate::domain::shell_id::ShellId;
 use crate::domain::subscription::SubId;
 use crate::domain::subscription_lifetime::SubscriptionLifetime;
 use crate::domain::transfer_id::TransferId;
-use crate::infra::mcp::args::connection::{
-    SshConnectArgs, SshDisconnectAgentArgs, SshDisconnectArgs, SshDisconnectManyArgs,
-    SshSessionsArgs, connect_input_schema,
-};
+use crate::infra::mcp::args::connection::SshSessionsArgs;
+use crate::infra::mcp::args::connection::connect_input_schema;
 use crate::infra::mcp::args::execute::SshRunArgs;
 use crate::infra::mcp::args::execute::{
     SshCommandsArgs, SshExecArgs, SshExecBatchArgs, SshExecCancelArgs, SshExecOutputArgs,
 };
 #[cfg(feature = "port_forward")]
 use crate::infra::mcp::args::forward::SshForwardArgs;
-use crate::infra::mcp::args::rsync::{
-    RsyncTransportArg, SshRsyncArgs, SshRsyncCancelArgs, SshRsyncStatsArgs,
-};
-use crate::infra::mcp::args::serial::{
-    SerialCloseArgs, SerialListOpenArgs, SerialListPortsArgs, SerialOpenArgs, SerialPressArgs,
-    SerialWriteArgs,
-};
+use crate::infra::mcp::args::rsync::RsyncTransportArg;
+use crate::infra::mcp::args::rsync::SshRsyncArgs;
+use crate::infra::mcp::args::serial::SerialOpenArgs;
+use crate::infra::mcp::args::serial::SerialPressArgs;
+use crate::infra::mcp::args::serial_close_args::SerialCloseArgs;
+use crate::infra::mcp::args::serial_list_open_args::SerialListOpenArgs;
+use crate::infra::mcp::args::serial_list_ports_args::SerialListPortsArgs;
+use crate::infra::mcp::args::serial_write_args::SerialWriteArgs;
 use crate::infra::mcp::args::sftp::{SshDownloadArgs, SshTransferProgressArgs, SshUploadArgs};
-use crate::infra::mcp::args::shell::{
-    SshShellCloseArgs, SshShellOpenArgs, SshShellPressArgs, SshShellReadArgs, SshShellWaitForArgs,
-    SshShellWriteArgs,
-};
-use crate::infra::mcp::args::subscription::{
-    LifetimeKind, SubCloseArgs, SubFilterArgs, SubListArgs, SubOpenArgs, SubPauseArgs,
-    SubReplayArgs, SubResumeArgs, SubStatsAllArgs, SubStatsArgs,
-};
+use crate::infra::mcp::args::shell::SshShellOpenArgs;
+use crate::infra::mcp::args::shell::SshShellPressArgs;
+use crate::infra::mcp::args::shell::SshShellReadArgs;
+use crate::infra::mcp::args::shell::SshShellWaitForArgs;
+use crate::infra::mcp::args::ssh_connect_args::SshConnectArgs;
+use crate::infra::mcp::args::ssh_disconnect_agent_args::SshDisconnectAgentArgs;
+use crate::infra::mcp::args::ssh_disconnect_args::SshDisconnectArgs;
+use crate::infra::mcp::args::ssh_disconnect_many_args::SshDisconnectManyArgs;
+use crate::infra::mcp::args::ssh_rsync_cancel_args::SshRsyncCancelArgs;
+use crate::infra::mcp::args::ssh_rsync_stats_args::SshRsyncStatsArgs;
+use crate::infra::mcp::args::ssh_shell_close_args::SshShellCloseArgs;
+use crate::infra::mcp::args::ssh_shell_write_args::SshShellWriteArgs;
+use crate::infra::mcp::args::sub_close_args::SubCloseArgs;
+use crate::infra::mcp::args::sub_filter_args::SubFilterArgs;
+use crate::infra::mcp::args::sub_list_args::SubListArgs;
+use crate::infra::mcp::args::sub_pause_args::SubPauseArgs;
+use crate::infra::mcp::args::sub_resume_args::SubResumeArgs;
+use crate::infra::mcp::args::sub_stats_all_args::SubStatsAllArgs;
+use crate::infra::mcp::args::sub_stats_args::SubStatsArgs;
+use crate::infra::mcp::args::subscription::LifetimeKind;
+use crate::infra::mcp::args::subscription::SubOpenArgs;
+use crate::infra::mcp::args::subscription::SubReplayArgs;
 use crate::infra::mcp::error_detail;
 use crate::infra::mcp::helpers::error::{format_error, format_error_structured};
 use crate::infra::mcp::helpers::structured::error_text_structured;
 use crate::infra::mcp::helpers::structured::ok_text_structured;
-use crate::infra::mcp::idempotency::{
-    ClaimGuard, ClaimOutcome, IDEMPOTENCY_KEY_MAX_BYTES, IdempotencyCache, IdempotencyOutcome,
-    KeyOutcome, extract_idempotency_key, fingerprint_args, replay,
-};
+use crate::infra::mcp::idempotency::ClaimGuard;
+use crate::infra::mcp::idempotency::ClaimOutcome;
+use crate::infra::mcp::idempotency::IDEMPOTENCY_KEY_MAX_BYTES;
+use crate::infra::mcp::idempotency::IdempotencyCache;
+use crate::infra::mcp::idempotency::extract_idempotency_key;
+use crate::infra::mcp::idempotency::fingerprint_args;
+use crate::infra::mcp::idempotency::replay;
+use crate::infra::mcp::idempotency_outcome::IdempotencyOutcome;
+use crate::infra::mcp::initial_buffer_peek::InitialBufferPeek;
+use crate::infra::mcp::key_outcome::KeyOutcome;
 use crate::infra::mcp::leak_warn_bridge::{LeakWarnBridgeHandle, spawn_bridge};
+use crate::infra::mcp::noop_id_lister::NoopIdLister;
 use crate::infra::mcp::peer_handle::{PeerTable, RmcpPeerHandle};
 use crate::infra::mcp::progress::{COMMAND_TICK, ProgressEmitter, WAIT_FOR_TICK};
 use crate::infra::mcp::prompts;
@@ -130,20 +155,35 @@ use crate::infra::mcp::render;
 use crate::infra::mcp::render::serial as render_serial;
 use crate::infra::mcp::resource_handlers;
 use crate::infra::mcp::resource_templates;
-#[cfg(feature = "port_forward")]
-use crate::infra::mcp::results::SshForwardResult;
-use crate::infra::mcp::results::{
-    SerialCloseResult, SerialListOpenResult, SerialListPortsResult, SerialOpenResult,
-    SerialPressResult, SerialWriteResult,
-};
-use crate::infra::mcp::results::{
-    SshCommandsResult, SshConnectResult, SshDisconnectAgentResult, SshDisconnectManyResult,
-    SshDisconnectResult, SshDownloadResult, SshExecBatchResult, SshExecCancelResult,
-    SshExecOutputResult, SshExecResult, SshRunResult, SshSessionsResult, SshShellCloseResult,
-    SshShellOpenResult, SshShellPressResult, SshShellReadResult, SshShellWaitForResult,
-    SshShellWriteResult, SshTransferProgressResult, SshUploadResult,
-};
+use crate::infra::mcp::results::SshCommandsResult;
+use crate::infra::mcp::results::SshConnectResult;
+use crate::infra::mcp::results::SshDisconnectManyResult;
+use crate::infra::mcp::results::SshExecBatchResult;
+use crate::infra::mcp::serial_close_result::SerialCloseResult;
+use crate::infra::mcp::serial_list_open_result::SerialListOpenResult;
+use crate::infra::mcp::serial_list_ports_result::SerialListPortsResult;
+use crate::infra::mcp::serial_open_result::SerialOpenResult;
+use crate::infra::mcp::serial_press_result::SerialPressResult;
+use crate::infra::mcp::serial_write_result::SerialWriteResult;
 use crate::infra::mcp::server::McpSshServer;
+use crate::infra::mcp::ssh_disconnect_agent_result::SshDisconnectAgentResult;
+use crate::infra::mcp::ssh_disconnect_result::SshDisconnectResult;
+use crate::infra::mcp::ssh_download_result::SshDownloadResult;
+use crate::infra::mcp::ssh_exec_cancel_result::SshExecCancelResult;
+use crate::infra::mcp::ssh_exec_output_result::SshExecOutputResult;
+use crate::infra::mcp::ssh_exec_result::SshExecResult;
+#[cfg(feature = "port_forward")]
+use crate::infra::mcp::ssh_forward_result::SshForwardResult;
+use crate::infra::mcp::ssh_run_result::SshRunResult;
+use crate::infra::mcp::ssh_sessions_result::SshSessionsResult;
+use crate::infra::mcp::ssh_shell_close_result::SshShellCloseResult;
+use crate::infra::mcp::ssh_shell_open_result::SshShellOpenResult;
+use crate::infra::mcp::ssh_shell_press_result::SshShellPressResult;
+use crate::infra::mcp::ssh_shell_read_result::SshShellReadResult;
+use crate::infra::mcp::ssh_shell_wait_for_result::SshShellWaitForResult;
+use crate::infra::mcp::ssh_shell_write_result::SshShellWriteResult;
+use crate::infra::mcp::ssh_transfer_progress_result::SshTransferProgressResult;
+use crate::infra::mcp::ssh_upload_result::SshUploadResult;
 use crate::infra::mcp::suggestions::{closest_ids, render_closest_matches};
 use crate::ports::auth_strategy::AuthStrategyPort;
 use crate::ports::clock::ClockPort;
@@ -399,31 +439,6 @@ pub trait IdLister: Send + Sync {
     /// All live `FORWARD_ID` values (feature-gated).
     #[cfg(feature = "port_forward")]
     fn list_forwards(&self) -> IdFuture<'_>;
-}
-
-/// [`IdLister`] that always returns empty lists. Used when the inbound
-/// layer was built without repository wiring (e.g. a unit test that
-/// only exercises the rendering path).
-#[derive(Debug, Default, Clone, Copy)]
-pub struct NoopIdLister;
-
-impl IdLister for NoopIdLister {
-    fn list_sessions(&self) -> IdFuture<'_> {
-        Box::pin(async { Vec::new() })
-    }
-    fn list_shells(&self) -> IdFuture<'_> {
-        Box::pin(async { Vec::new() })
-    }
-    fn list_commands(&self) -> IdFuture<'_> {
-        Box::pin(async { Vec::new() })
-    }
-    fn list_transfers(&self) -> IdFuture<'_> {
-        Box::pin(async { Vec::new() })
-    }
-    #[cfg(feature = "port_forward")]
-    fn list_forwards(&self) -> IdFuture<'_> {
-        Box::pin(async { Vec::new() })
-    }
 }
 
 /// Static empty lister surfaced when the inbound layer has not been
@@ -712,7 +727,7 @@ fn render_rsync_started(args: &SshRsyncArgs, outcome: &RsyncStartedOutcome) -> C
         RsyncTransportPicked::Wire => render::rsync::RsyncTransportLabel::Wire,
         RsyncTransportPicked::Sftp => render::rsync::RsyncTransportLabel::Sftp,
     };
-    let render_input = render::rsync::StartedRender {
+    let render_input = crate::infra::mcp::render::started_render::StartedRender {
         rsync_id: outcome.rsync_id.as_str(),
         session_id: outcome.session_id.as_str(),
         src: &args.src,
@@ -1271,15 +1286,6 @@ fn peek_buffer_cap() -> usize {
         .and_then(|v| v.parse::<usize>().ok())
         .filter(|n| *n > 0)
         .unwrap_or(SSH_SHELL_OPEN_INITIAL_BUFFER_MAX_BYTES)
-}
-
-/// Polled snapshot summary returned by [`peek_shell_buffer`].
-#[derive(Debug, Clone)]
-pub struct InitialBufferPeek {
-    /// Head-truncated byte slice ready for rendering.
-    pub bytes: Vec<u8>,
-    /// `true` when the original snapshot exceeded the head cap.
-    pub truncated: bool,
 }
 
 /// Poll the freshly opened shell's stdout buffer until the first byte
@@ -4366,7 +4372,7 @@ where
 mod tests {
     use crate::adapters::clock::fake::FakeClock;
     use crate::adapters::config::memory::MapConfig;
-    use crate::adapters::connect_flight::ConnectFlightAdapter;
+    use crate::adapters::connect_flight::connect_flight_adapter::ConnectFlightAdapter;
     use crate::adapters::id_generator::deterministic::SequentialIds;
     use crate::adapters::id_generator::uuid::UuidIds;
     use crate::adapters::repo::dashmap::command::DashMapCommandRepo;
@@ -4384,6 +4390,7 @@ mod tests {
     use crate::domain::session::SessionEntity;
     use crate::domain::shell::ShellEntity;
     use crate::domain::shell_terminal::ShellTerminal;
+    use crate::infra::mcp::noop_id_lister::NoopIdLister;
     use crate::infra::mcp::render;
     use crate::infra::mcp::tool_router::Address;
     use crate::infra::mcp::tool_router::CapabilityFlag;
@@ -4400,7 +4407,6 @@ mod tests {
     use crate::infra::mcp::tool_router::IdLister;
     use crate::infra::mcp::tool_router::IdempotencyCache;
     use crate::infra::mcp::tool_router::KeyOutcome;
-    use crate::infra::mcp::tool_router::NoopIdLister;
     use crate::infra::mcp::tool_router::PeerId;
     use crate::infra::mcp::tool_router::SessionId;
     use crate::infra::mcp::tool_router::ShellId;
@@ -4411,7 +4417,6 @@ mod tests {
     use crate::infra::mcp::tool_router::filter_from_str;
     use crate::infra::mcp::tool_router::lifecycle_from_args;
     use crate::infra::mcp::tool_router::lifetime_from_args;
-    use crate::infra::mcp::tool_router::ok_text_structured;
     use crate::infra::mcp::tool_router::parse_address;
     use crate::infra::mcp::tool_router::parse_human_bytes;
     use crate::infra::mcp::tool_router::peek_shell_buffer;
@@ -4426,12 +4431,10 @@ mod tests {
     use crate::ports::session_repo::SessionRepository;
     use crate::ports::shell_repo::ShellRepository;
     use crate::ports::subscriber_snapshot::SubscriberSnapshot;
-    use bytes::Bytes;
     use chrono::TimeZone;
     use chrono::Utc;
     use futures::executor::block_on;
     use rmcp::ErrorData as McpError;
-    use rmcp::model::CallToolResult;
     use rmcp::model::ClientCapabilities;
     use rmcp::model::ContentBlock;
     use rmcp::model::ExperimentalCapabilities;
@@ -4444,7 +4447,6 @@ mod tests {
     use std::sync::Arc;
     use std::sync::atomic::AtomicUsize;
     use std::sync::atomic::Ordering;
-    use std::time::Duration;
 
     #[test]
     fn lifecycle_from_args_returns_none_when_both_unset() {
@@ -5479,7 +5481,7 @@ mod tests {
             crate::adapters::clock::fake::FakeClock,
             crate::adapters::id_generator::deterministic::SequentialIds,
             crate::adapters::config::memory::MapConfig,
-            crate::adapters::connect_flight::ConnectFlightAdapter,
+            crate::adapters::connect_flight::connect_flight_adapter::ConnectFlightAdapter,
         >,
         super::ExecuteCommandUseCase<
             crate::adapters::ssh::fake::FakeSshClient,

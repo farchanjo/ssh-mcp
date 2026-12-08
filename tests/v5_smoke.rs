@@ -1,3 +1,7 @@
+#![allow(
+    clippy::unwrap_used,
+    reason = "integration tests use unwrap for brevity"
+)]
 //! v5 Phase 3 smoke integration tests.
 //!
 //! These tests cover the Phase 3 surface end-to-end: tool registration,
@@ -29,10 +33,16 @@
 //! 8. `t12_pause_resume_round_trip_via_lane_admin` — pause/resume
 //!    wiring through the dyn `LaneAdmin` port.
 
-#![allow(
-    clippy::unwrap_used,
-    reason = "integration tests use unwrap for brevity"
-)]
+use ssh_mcp::adapters::capability::registry::CapabilityFlag;
+use ssh_mcp::adapters::capability::registry::CapabilityRegistry;
+use ssh_mcp::adapters::subscription::lane_bridge::LaneFanoutBridge;
+use ssh_mcp::domain::error::DomainError;
+use ssh_mcp::domain::inline_payload::InlinePayload;
+use ssh_mcp::domain::peer_id::PeerId;
+use ssh_mcp::ports::notifier::NotifierPort;
+use ssh_mcp::ports::notifier::PeerHandle;
+use std::sync::atomic::AtomicBool;
+use std::sync::atomic::Ordering;
 
 use std::sync::Arc;
 use std::time::Duration;
@@ -41,8 +51,11 @@ use rmcp::ServerHandler;
 use ssh_mcp::adapters::clock::system::SystemClock;
 use ssh_mcp::adapters::id_generator::uuid::UuidIds;
 use ssh_mcp::adapters::lifecycle::cascade::CascadeCoordinator;
-use ssh_mcp::adapters::lifecycle::leak_risk::{LeakRiskAlert, LeakRiskSeverity, LeakWatcherProbe};
-use ssh_mcp::adapters::lifecycle::leak_watcher::{LeakWatcher, LeakWatcherConfig};
+use ssh_mcp::adapters::lifecycle::leak_risk::LeakRiskAlert;
+use ssh_mcp::adapters::lifecycle::leak_risk::LeakWatcherProbe;
+use ssh_mcp::adapters::lifecycle::leak_risk_severity::LeakRiskSeverity;
+use ssh_mcp::adapters::lifecycle::leak_watcher::LeakWatcher;
+use ssh_mcp::adapters::lifecycle::leak_watcher::LeakWatcherConfig;
 use ssh_mcp::adapters::lifecycle::refcount::RefcountedLifecycleAdapter;
 use ssh_mcp::adapters::subscription::subscriber_lane::{LaneMsg, SubscriberLaneAdapter};
 use ssh_mcp::application::subscription_admin::sub_toggle_request::SubToggleRequest;
@@ -499,24 +512,15 @@ async fn t11_list_sessions_includes_warn() {
 /// both the server-side recorder and the `SubscribeUseCase`).
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn t_inline_push_handshake_records_capability() {
-    use rmcp::ServerHandler;
     use rmcp::model::{
         ClientCapabilities, ExperimentalCapabilities, Implementation, InitializeRequestParams,
         JsonObject,
     };
-    use ssh_mcp::adapters::capability::registry::{CapabilityFlag, CapabilityRegistry};
-    use ssh_mcp::adapters::id_generator::uuid::UuidIds;
+    use ssh_mcp::adapters::capability::registry::CapabilityFlag;
+    use ssh_mcp::adapters::capability::registry::CapabilityRegistry;
     use ssh_mcp::adapters::subscription::subscriber_lane::SubscriberLaneAdapter;
-    use ssh_mcp::application::subscription_admin::subscribe::SubscribeUseCase;
-    use ssh_mcp::application::subscription_admin::subscribe_request::SubscribeRequest;
     use ssh_mcp::composition::prod::build_server;
-    use ssh_mcp::domain::filter_rule::FilterRule;
-    use ssh_mcp::domain::lag_policy::LagPolicy;
     use ssh_mcp::domain::peer_id::PeerId;
-    use ssh_mcp::domain::subscription_lifetime::SubscriptionLifetime;
-    use ssh_mcp::ports::lane_admin::LaneAdmin;
-    use ssh_mcp::ports::notifier::PeerHandle;
-    use std::sync::Arc;
     use std::sync::atomic::{AtomicBool, Ordering};
 
     // (1) Server advertises the capability — the same envelope spec-only
@@ -629,27 +633,14 @@ async fn t_inline_push_handshake_records_capability() {
     reason = "the test scaffolds three lane fixtures with parallel names"
 )]
 async fn t_inline_push_full_handshake_to_byte_delivery() {
-    use ssh_mcp::adapters::capability::registry::{CapabilityFlag, CapabilityRegistry};
-    use ssh_mcp::adapters::id_generator::uuid::UuidIds;
     use ssh_mcp::adapters::subscription::lane_bridge::LaneFanoutBridge;
-    use ssh_mcp::adapters::subscription::subscriber_lane::SubscriberLaneAdapter;
-    use ssh_mcp::application::subscription_admin::subscribe::SubscribeUseCase;
-    use ssh_mcp::application::subscription_admin::subscribe_request::SubscribeRequest;
     use ssh_mcp::domain::error::DomainError;
-    use ssh_mcp::domain::filter_rule::FilterRule;
     use ssh_mcp::domain::inline_payload::InlinePayload;
-    use ssh_mcp::domain::lag_policy::LagPolicy;
-    use ssh_mcp::domain::peer_id::PeerId;
-    use ssh_mcp::domain::subscription_lifetime::SubscriptionLifetime;
-    use ssh_mcp::ports::lane_admin::LaneAdmin;
     use ssh_mcp::ports::notifier::{NotifierPort, PeerHandle};
-    use std::sync::Arc;
-    use std::sync::Mutex as StdMutex;
-    use std::sync::atomic::{AtomicBool, Ordering};
 
     #[derive(Debug, Default)]
     struct CaptureNotifier {
-        inline: StdMutex<Vec<InlinePayload>>,
+        inline: std::sync::Mutex<Vec<InlinePayload>>,
     }
     impl NotifierPort for CaptureNotifier {
         async fn notify_resource_updated(
@@ -729,27 +720,9 @@ async fn t_inline_push_full_handshake_to_byte_delivery() {
 /// window.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn t_inline_push_split_fragments_over_max() {
-    use ssh_mcp::adapters::capability::registry::{CapabilityFlag, CapabilityRegistry};
-    use ssh_mcp::adapters::id_generator::uuid::UuidIds;
-    use ssh_mcp::adapters::subscription::lane_bridge::LaneFanoutBridge;
-    use ssh_mcp::adapters::subscription::subscriber_lane::SubscriberLaneAdapter;
-    use ssh_mcp::application::subscription_admin::subscribe::SubscribeUseCase;
-    use ssh_mcp::application::subscription_admin::subscribe_request::SubscribeRequest;
-    use ssh_mcp::domain::error::DomainError;
-    use ssh_mcp::domain::filter_rule::FilterRule;
-    use ssh_mcp::domain::inline_payload::InlinePayload;
-    use ssh_mcp::domain::lag_policy::LagPolicy;
-    use ssh_mcp::domain::peer_id::PeerId;
-    use ssh_mcp::domain::subscription_lifetime::SubscriptionLifetime;
-    use ssh_mcp::ports::lane_admin::LaneAdmin;
-    use ssh_mcp::ports::notifier::{NotifierPort, PeerHandle};
-    use std::sync::Arc;
-    use std::sync::Mutex as StdMutex;
-    use std::sync::atomic::{AtomicBool, Ordering};
-
     #[derive(Debug, Default)]
     struct CaptureNotifier {
-        inline: StdMutex<Vec<InlinePayload>>,
+        inline: std::sync::Mutex<Vec<InlinePayload>>,
     }
     impl NotifierPort for CaptureNotifier {
         async fn notify_resource_updated(
@@ -846,29 +819,12 @@ async fn t_inline_push_split_fragments_over_max() {
 /// lane synchronously.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn t_inline_push_record_tail_bytes_round_trip() {
-    use ssh_mcp::adapters::capability::registry::{CapabilityFlag, CapabilityRegistry};
-    use ssh_mcp::adapters::id_generator::uuid::UuidIds;
-    use ssh_mcp::adapters::subscription::lane_bridge::LaneFanoutBridge;
-    use ssh_mcp::adapters::subscription::legacy::{ResourceKind, SUBSCRIPTION_REGISTRY};
-    use ssh_mcp::adapters::subscription::subscriber_lane::SubscriberLaneAdapter;
-    use ssh_mcp::application::subscription_admin::subscribe::SubscribeUseCase;
-    use ssh_mcp::application::subscription_admin::subscribe_request::SubscribeRequest;
-    use ssh_mcp::domain::error::DomainError;
-    use ssh_mcp::domain::filter_rule::FilterRule;
-    use ssh_mcp::domain::inline_payload::InlinePayload;
-    use ssh_mcp::domain::lag_policy::LagPolicy;
-    use ssh_mcp::domain::peer_id::PeerId;
-    use ssh_mcp::domain::subscription_lifetime::SubscriptionLifetime;
-    use ssh_mcp::ports::lane_admin::LaneAdmin;
-    use ssh_mcp::ports::notifier::{NotifierPort, PeerHandle};
-    use std::sync::Arc;
-    use std::sync::Mutex as StdMutex;
-    use std::sync::atomic::{AtomicBool, Ordering};
-    use std::time::Duration;
+    use ssh_mcp::adapters::subscription::legacy::ResourceKind;
+    use ssh_mcp::adapters::subscription::legacy::SUBSCRIPTION_REGISTRY;
 
     #[derive(Debug, Default)]
     struct CaptureNotifier {
-        inline: StdMutex<Vec<InlinePayload>>,
+        inline: std::sync::Mutex<Vec<InlinePayload>>,
     }
     impl NotifierPort for CaptureNotifier {
         async fn notify_resource_updated(

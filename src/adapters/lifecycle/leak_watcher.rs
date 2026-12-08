@@ -22,8 +22,9 @@
 use crate::adapters::clock::system::SystemClock;
 use crate::adapters::config::internal::{leak_kill_secs, leak_warn_secs};
 use crate::adapters::lifecycle::leak_risk::LeakRiskAlert;
-use crate::adapters::lifecycle::leak_risk::LeakRiskSeverity;
 use crate::adapters::lifecycle::leak_risk::LeakWatcherProbe;
+use crate::adapters::lifecycle::leak_risk_severity::LeakRiskSeverity;
+use crate::adapters::lifecycle::leak_watcher_handle::LeakWatcherHandle;
 use crate::adapters::lifecycle::refcount::CLOSED_RETENTION_MS;
 use crate::adapters::lifecycle::refcount::LifecycleScanEntry;
 use crate::adapters::lifecycle::refcount::RefcountedLifecycleAdapter;
@@ -37,7 +38,6 @@ use std::collections::HashSet;
 use std::sync::Arc;
 use std::time::Duration;
 use tokio::sync::broadcast;
-use tokio::task::JoinHandle;
 use tokio::time::interval;
 use tokio_util::sync::CancellationToken;
 
@@ -170,18 +170,6 @@ impl LeakWatcherProbe for LeakWatcher {
     }
 }
 
-/// Bundled handle — cancelling the token + awaiting the task is the
-/// canonical shutdown procedure.
-#[derive(Debug)]
-pub struct LeakWatcherHandle {
-    /// Live watcher (subscribe through it).
-    pub watcher: LeakWatcher,
-    /// Cancellation token. Flip to stop the scan loop.
-    pub cancel: CancellationToken,
-    /// `JoinHandle` for the scan task.
-    pub task: JoinHandle<()>,
-}
-
 /// Convenience constructor for the production wiring.
 ///
 /// Pulls the thresholds from the env via the config resolvers.
@@ -300,11 +288,12 @@ pub fn classify(entry: &LifecycleScanEntry, warn_ms: u64, kill_ms: u64) -> Optio
 mod tests {
     use super::LeakWatcherProbe;
     use super::{
-        DEFAULT_SCAN_INTERVAL, LEAK_BROADCAST_CAPACITY, LeakRiskSeverity, LeakWatcher,
-        LeakWatcherConfig, LifecycleScanEntry, classify,
+        DEFAULT_SCAN_INTERVAL, LEAK_BROADCAST_CAPACITY, LeakWatcher, LeakWatcherConfig,
+        LifecycleScanEntry, classify,
     };
     use crate::adapters::clock::system::SystemClock;
     use crate::adapters::lifecycle::cascade::CascadeCoordinator;
+    use crate::adapters::lifecycle::leak_risk_severity::LeakRiskSeverity;
     use crate::adapters::lifecycle::refcount::RefcountedLifecycleAdapter;
     use crate::domain::ids::SessionId;
     use crate::domain::lifecycle::LifecycleState;

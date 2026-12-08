@@ -34,12 +34,12 @@ Feature: Direct Dependency Refresh
   Scenario: FR-005 the bytes_b64 text is standard base64 and the hello vector stays
     Given the feature specification mandates "the bytes_b64 text is standard base64"
     When  the implementation satisfies: inline_payload_params encodes hello as aGVsbG8=
-    Then  the observable contract holds: proved by crate::adapters::notifier::rmcp_peer::tests::inline_payload_params_shape_matches_adr0012
+    Then  the observable contract holds: proved by crate::adapters::notifier::rmcp_notifier::tests::inline_payload_params_shape_matches_adr0012
 
   Scenario: FR-005 the bytes_b64 known-answer set covers empty and all byte values
     Given the feature specification mandates "the bytes_b64 known-answer set covers empty and all byte values"
     When  the implementation satisfies: inline_payload_params encodes the empty input and every byte value
-    Then  the observable contract holds: proved by crate::adapters::notifier::rmcp_peer::tests::inline_payload_params_known_answers
+    Then  the observable contract holds: proved by crate::adapters::notifier::rmcp_notifier::tests::inline_payload_params_known_answers
 
   Scenario: FR-005 the resume-prefix sha256 has a known-answer test
     Given the feature specification mandates "the resume-prefix sha256 has a known-answer test"

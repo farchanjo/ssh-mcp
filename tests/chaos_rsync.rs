@@ -1,3 +1,18 @@
+#![allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::panic,
+    clippy::missing_panics_doc,
+    clippy::missing_errors_doc,
+    clippy::cast_possible_truncation,
+    clippy::cast_lossless,
+    clippy::cast_sign_loss,
+    clippy::module_name_repetitions,
+    clippy::default_numeric_fallback,
+    clippy::implicit_hasher,
+    clippy::needless_pass_by_value,
+    reason = "chaos integration tests use unwrap/panic for brevity and exercise deliberate failure paths"
+)]
 //! ADR 0011 — chaos tests for the v7.0 rsync hybrid transport.
 //!
 //! Every scenario drives the [`RsyncSyncUseCase`] against the
@@ -51,22 +66,7 @@
 //! 15. `chaos_rsync_sftp_capability_setstat_failure_short_circuits` —
 //!     `preserve_perms = true` + `setstat_supported = false` rejects
 //!     before `start_session` is called and the lane stays untouched.
-
-#![allow(
-    clippy::unwrap_used,
-    clippy::expect_used,
-    clippy::panic,
-    clippy::missing_panics_doc,
-    clippy::missing_errors_doc,
-    clippy::cast_possible_truncation,
-    clippy::cast_lossless,
-    clippy::cast_sign_loss,
-    clippy::module_name_repetitions,
-    clippy::default_numeric_fallback,
-    clippy::implicit_hasher,
-    clippy::needless_pass_by_value,
-    reason = "chaos integration tests use unwrap/panic for brevity and exercise deliberate failure paths"
-)]
+use ssh_mcp::ports::rsync_transport::RsyncTransportPort;
 
 use std::sync::Arc;
 use std::time::Duration;
@@ -77,8 +77,9 @@ use ssh_mcp::adapters::id_generator::uuid::UuidIds;
 use ssh_mcp::adapters::repo::dashmap::rsync::DashMapRsyncRepo;
 use ssh_mcp::adapters::repo::dashmap::session::DashMapSessionRepo;
 use ssh_mcp::adapters::rsync::fake::transport::FakeRsyncTransport;
+use ssh_mcp::adapters::rsync::rsync_transport_kind::RsyncTransportKind;
 use ssh_mcp::adapters::rsync::sftp::fake::FakeRsyncSftpFs;
-use ssh_mcp::adapters::rsync::types::{RsyncProgressEvent, RsyncTransportKind};
+use ssh_mcp::adapters::rsync::types::RsyncProgressEvent;
 use ssh_mcp::adapters::ssh::fake::FakeSshClient;
 use ssh_mcp::application::rsync_started_outcome::RsyncStartedOutcome;
 use ssh_mcp::application::rsync_sync::RsyncSyncUseCase;
@@ -229,7 +230,6 @@ async fn chaos_rsync_recv_event_after_lane_drop_returns_terminal() {
 
 #[tokio::test]
 async fn chaos_rsync_recv_event_propagates_protocol_error() {
-    use ssh_mcp::ports::rsync_transport::RsyncTransportPort;
     let f = fixture().await;
     let id = RsyncId::new("rs-err".to_string());
     f.sftp
@@ -434,7 +434,6 @@ async fn chaos_rsync_concurrent_cancel_and_stats_no_panic() {
 
 #[tokio::test]
 async fn chaos_rsync_recv_event_session_failed_event_drains_cleanly() {
-    use ssh_mcp::ports::rsync_transport::RsyncTransportPort;
     let f = fixture().await;
     let id = RsyncId::new("rs-failed".to_string());
     f.sftp.queue_recv_event(RsyncProgressEvent::SessionFailed {
@@ -500,7 +499,6 @@ async fn chaos_rsync_sftp_capability_setstat_failure_short_circuits() {
 
 #[tokio::test]
 async fn chaos_rsync_repo_independent_of_concurrent_recv_event_calls() {
-    use ssh_mcp::ports::rsync_transport::RsyncTransportPort;
     let f = fixture().await;
     let id = RsyncId::new("rs-recv".to_string());
     f.sftp.queue_start_ok(id.clone(), false);

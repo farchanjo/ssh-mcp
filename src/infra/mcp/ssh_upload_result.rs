@@ -1,0 +1,28 @@
+//! `ssh_upload` payload — SFTP upload `STARTED` snapshot.
+
+use schemars::JsonSchema;
+use serde::Serialize;
+/// `ssh_upload` payload — SFTP upload `STARTED` snapshot.
+#[derive(Debug, Clone, Serialize, JsonSchema)]
+#[non_exhaustive]
+pub struct SshUploadResult {
+    /// Discriminator: always `"ssh_upload"`.
+    pub tool: String,
+    /// Lifecycle status; `"started"` for the async transfer path.
+    pub status: String,
+    /// Newly-minted transfer id.
+    pub transfer_id: String,
+    /// Owning session.
+    pub session_id: String,
+    /// Inherited grouping id, if any.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub agent_id: Option<String>,
+    /// Source path (local for upload).
+    pub from: String,
+    /// Destination path (remote for upload).
+    pub to: String,
+    /// Total payload size in bytes.
+    pub size_bytes: u64,
+    /// Successor tool calls advertised to the LLM.
+    pub next: Vec<String>,
+}

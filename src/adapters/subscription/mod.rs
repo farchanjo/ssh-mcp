@@ -22,8 +22,11 @@ pub mod fake;
 pub(crate) mod flush_state;
 pub mod lane_bridge;
 pub mod legacy;
+pub mod legacy_peer_progress;
+pub mod memory_peer_progress;
 pub mod memory_registry;
 pub mod replay;
+pub mod subscriber_handle;
 pub mod subscriber_lane;
 
 /// Serializes unit tests that install a forwarder on the process-wide

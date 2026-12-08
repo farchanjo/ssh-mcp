@@ -21,6 +21,11 @@
 //! happy.
 
 use crate::composition::embed::{run_daemon, run_one_shot, run_shell};
+use crate::embed::cli_parse_error::CliParseError;
+use crate::embed::daemon_args::DaemonArgs;
+use crate::embed::run_args::RunArgs;
+use crate::embed::shell_args::ShellArgs;
+use crate::embed::subcmd::Subcmd;
 use std::env::args as env_args;
 use std::error::Error;
 use std::path::PathBuf;
@@ -30,63 +35,6 @@ use std::path::PathBuf;
 pub struct Cli {
     /// Subcommand selected on the argv.
     pub cmd: Subcmd,
-}
-
-/// One of the three documented subcommands.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum Subcmd {
-    /// Multi-session NDJSON command/event loop.
-    Daemon(DaemonArgs),
-    /// One-shot connect + exec + drain.
-    Run(RunArgs),
-    /// Interactive PTY shell.
-    Shell(ShellArgs),
-}
-
-/// Parameters for the `daemon` subcommand. Every field is optional;
-/// each maps to an env-var override (see `docs/DAEMON.md`).
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub struct DaemonArgs {
-    /// Optional explicit `SSH_NDJSON_LINE_MAX` override.
-    pub line_max: Option<usize>,
-    /// Optional explicit `SSH_HEARTBEAT_INTERVAL_S` override.
-    pub heartbeat_secs: Option<u64>,
-    /// Optional explicit `SSH_DAEMON_STATS_INTERVAL_S` override.
-    pub stats_secs: Option<u64>,
-}
-
-/// Parameters for the `run` subcommand.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct RunArgs {
-    /// Remote host (DNS or IP).
-    pub host: String,
-    /// Remote user.
-    pub user: String,
-    /// Optional path to the private key.
-    pub key: Option<PathBuf>,
-    /// Optional remote port.
-    pub port: Option<u16>,
-    /// Auto-disconnect after the command completes.
-    pub auto_disconnect: bool,
-    /// Trailing positional args = the remote command.
-    pub command: Vec<String>,
-}
-
-/// Parameters for the `shell` subcommand.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct ShellArgs {
-    /// Remote host.
-    pub host: String,
-    /// Remote user.
-    pub user: String,
-    /// Optional path to the private key.
-    pub key: Option<PathBuf>,
-    /// Optional remote port.
-    pub port: Option<u16>,
-    /// PTY width.
-    pub cols: u16,
-    /// PTY height.
-    pub rows: u16,
 }
 
 impl Cli {
@@ -284,39 +232,6 @@ fn parse_u16(value: &str) -> Result<u16, CliParseError> {
     value
         .parse::<u16>()
         .map_err(|err| CliParseError::ParseIntFailed(value.to_string(), err.to_string()))
-}
-
-/// Errors surfaced by the argv parser. Each maps to a clear stderr
-/// message the binary entry can render before exiting with a non-
-/// zero status.
-#[derive(Debug, thiserror::Error)]
-pub enum CliParseError {
-    /// `ssh-mcp-tail` was invoked without any subcommand.
-    #[error("no subcommand provided (expected `daemon`, `run`, or `shell`)")]
-    MissingSubcommand,
-    /// User passed a subcommand we don't recognise.
-    #[error("unknown subcommand: {0}")]
-    UnknownSubcommand(String),
-    /// User passed a flag we don't recognise.
-    #[error("unknown flag: {0}")]
-    UnknownFlag(String),
-    /// A required flag is missing.
-    #[error("missing required flag {0}")]
-    MissingFlag(&'static str),
-    /// A flag was provided without a value.
-    #[error("flag {0} requires a value")]
-    MissingFlagValue(&'static str),
-    /// Value attached to a numeric flag could not be parsed.
-    #[error("could not parse {0} as integer: {1}")]
-    ParseIntFailed(String, String),
-    /// User asked for `--help`. The binary entry prints the help text
-    /// and exits with status 0.
-    #[error("help requested")]
-    HelpRequested,
-    /// User asked for `--version`. The binary entry prints the version
-    /// and exits with status 0.
-    #[error("version requested")]
-    VersionRequested,
 }
 
 /// Static `--help` text for the binary entry to render.

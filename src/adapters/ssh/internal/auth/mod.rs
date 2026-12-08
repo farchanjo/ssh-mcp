@@ -11,7 +11,7 @@
 //!
 //! - [`password::PasswordAuth`]: password-based authentication.
 //! - [`key::KeyAuth`]: private key file authentication.
-//! - [`chain::AgentAuth`]: SSH agent authentication.
+//! - [`crate::adapters::auth::agent_auth::AgentAuth`]: SSH agent authentication.
 //!
 //! # Example
 //!
@@ -34,6 +34,7 @@
 //! [`chain::AuthChain`] enum kept the adapter dyn-free, dropping the
 //! direct `async-trait` dependency in the crate.
 
+mod agent_auth;
 pub mod chain;
 pub mod key;
 pub mod password;

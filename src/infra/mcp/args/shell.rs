@@ -162,18 +162,6 @@ pub struct SshShellOpenArgs {
     pub grace_ms: Option<u32>,
 }
 
-/// Arguments for the `ssh_shell_write` MCP tool.
-#[derive(Debug, Deserialize, Serialize, JsonSchema)]
-pub struct SshShellWriteArgs {
-    /// `SHELL_ID` returned from `ssh_shell_open`.
-    pub shell_id: String,
-
-    /// Bytes to send to the PTY. Append `\n` to submit a typed command.
-    /// Use control sequences directly (e.g. `\x03` for Ctrl+C, `\x1b[A`
-    /// for arrow up). Prefer `ssh_shell_press` for named keystrokes.
-    pub input: String,
-}
-
 /// Arguments for the `ssh_shell_press` MCP tool.
 #[derive(Debug, Deserialize, Serialize, JsonSchema)]
 pub struct SshShellPressArgs {
@@ -301,13 +289,6 @@ pub struct SshShellWaitForArgs {
     /// Type: boolean (JSON `true` or `false` — NOT the strings `"true"`/`"false"`). Default: true.
     #[schemars(default = "default_clear")]
     pub clear: Option<bool>,
-}
-
-/// Arguments for the `ssh_shell_close` MCP tool.
-#[derive(Debug, Deserialize, Serialize, JsonSchema)]
-pub struct SshShellCloseArgs {
-    /// `SHELL_ID` returned from `ssh_shell_open`.
-    pub shell_id: String,
 }
 
 #[cfg(test)]

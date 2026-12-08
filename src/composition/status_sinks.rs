@@ -587,11 +587,15 @@ impl ForwardRegistrationSink for RepoForwardRegistrationSink {
 
 #[cfg(test)]
 mod tests {
+    #[cfg(feature = "port_forward")]
+    use super::*;
     use super::{
         RepoCommandRegistrationSink, RepoCommandStatusSink, RepoShellRegistrationSink,
         RepoShellStatusSink, RepoTransferRegistrationSink, RepoTransferStatusSink,
     };
     use crate::adapters::repo::dashmap::command::DashMapCommandRepo;
+    #[cfg(feature = "port_forward")]
+    use crate::adapters::repo::dashmap::forward::DashMapForwardRepo;
     use crate::adapters::repo::dashmap::shell::DashMapShellRepo;
     use crate::adapters::repo::dashmap::transfer::DashMapTransferRepo;
     use crate::adapters::ssh::internal::status_sink::CommandRegistrationSink;
@@ -603,6 +607,10 @@ mod tests {
     use crate::domain::command::CommandEntity;
     use crate::domain::command_id::CommandId;
     use crate::domain::command_status::CommandStatus;
+    #[cfg(feature = "port_forward")]
+    use crate::domain::forward::ForwardEntity;
+    #[cfg(feature = "port_forward")]
+    use crate::domain::forward_id::ForwardId;
     use crate::domain::ids::SessionId;
     use crate::domain::shell::ShellEntity;
     use crate::domain::shell_id::ShellId;
@@ -613,6 +621,8 @@ mod tests {
     use crate::domain::transfer_id::TransferId;
     use crate::domain::transfer_status::TransferStatus;
     use crate::ports::command_repo::CommandRepository;
+    #[cfg(feature = "port_forward")]
+    use crate::ports::forward_repo::ForwardRepository;
     use crate::ports::shell_repo::ShellRepository;
     use crate::ports::transfer_repo::TransferRepository;
     use chrono::Utc;
@@ -974,11 +984,6 @@ mod tests {
     #[tokio::test]
     async fn forward_registration_sink_inserts_then_removes() {
         use super::RepoForwardRegistrationSink;
-        use crate::adapters::repo::dashmap::forward::DashMapForwardRepo;
-        use crate::adapters::ssh::internal::status_sink::ForwardRegistrationSink;
-        use crate::domain::forward::ForwardEntity;
-        use crate::domain::forward_id::ForwardId;
-        use crate::ports::forward_repo::ForwardRepository;
         let repo = Arc::new(DashMapForwardRepo::new());
         let sink = RepoForwardRegistrationSink::new(Arc::clone(&repo));
         let id = ForwardId::new("fwd-reg-1".to_string());

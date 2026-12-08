@@ -26,5 +26,7 @@
 
 pub mod cascade;
 pub mod leak_risk;
+pub mod leak_risk_severity;
 pub mod leak_watcher;
+pub mod leak_watcher_handle;
 pub mod refcount;

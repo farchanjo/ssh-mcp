@@ -1,6 +1,7 @@
 //! `sub_open` use case: open a subscription lane.
 
-use crate::adapters::capability::registry::{CapabilityFlag, CapabilityRegistry};
+use crate::adapters::capability::registry::CapabilityFlag;
+use crate::adapters::capability::registry::CapabilityRegistry;
 use crate::application::read_resource::canonical_uri;
 use crate::application::read_resource::parse_uri;
 use crate::application::resource_guard::ResourceGuard;

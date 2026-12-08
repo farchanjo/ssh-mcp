@@ -6,7 +6,9 @@
 
 use std::io::Cursor;
 
-use ssh_mcp::embed::parser::{NdjsonReader, ParseError, ParseOutcome};
+use ssh_mcp::embed::parse_error::ParseError;
+use ssh_mcp::embed::parse_outcome::ParseOutcome;
+use ssh_mcp::embed::parser::NdjsonReader;
 use tokio::io::BufReader;
 
 const LINE_MAX: usize = 256;

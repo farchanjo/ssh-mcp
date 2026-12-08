@@ -9,7 +9,7 @@
 //!
 //! - [`FileKind`] — file-list discriminator used by the future Wire and
 //!   SFTP walkers.
-//! - [`PreserveFlags`] — attribute-preservation mask carried in the
+//! - [`crate::adapters::rsync::preserve_flags::PreserveFlags`] — attribute-preservation mask carried in the
 //!   public `RsyncOpts` surface.
 //! - [`RsyncProgressEvent`] / [`RsyncTransportKind`] / [`SkipReason`] /
 //!   [`ErrorCode`] — push-lane projection driving
@@ -29,7 +29,8 @@
 // ---------------------------------------------------------------------------
 // File-list value objects
 // ---------------------------------------------------------------------------
-
+use crate::adapters::rsync::rsync_transport_kind::RsyncTransportKind;
+use crate::adapters::rsync::skip_reason::SkipReason;
 use crate::domain::rsync_stats::RsyncStats;
 use serde::{Deserialize, Serialize};
 
@@ -46,7 +47,7 @@ pub enum FileKind {
     /// Regular file — eligible for delta-sync via `fast_rsync`.
     File,
     /// Directory — created via the Mkdir op and traversed recursively
-    /// when [`PreserveFlags`] enables it.
+    /// when [`crate::adapters::rsync::preserve_flags::PreserveFlags`] enables it.
     Directory,
     /// Symbolic link — preserved as-is (link target carried alongside
     /// the entry); never followed.
@@ -63,152 +64,9 @@ pub enum FileKind {
     Socket,
 }
 
-/// Attribute-preservation flags carried in the public
-/// `SshRsyncArgs::opts.preserve` surface (ADR 0011 § Tool surface).
-///
-/// Field semantics mirror the rsync long flags:
-/// - `perms` — `-p`
-/// - `mtime` — `-t`
-/// - `owner` — `-o` (root only on remote)
-/// - `group` — `-g`
-/// - `links` — `-l` (symlinks)
-/// - `hardlinks` — `-H`
-/// - `sparse` — `-S`
-/// - `devices` — `-D` (root only)
-///
-/// `Default` matches `rsync -a` minus `-D` and minus `-H` so the safe
-/// path stays root-free; opt-in via the explicit fields.
-#[expect(
-    clippy::struct_excessive_bools,
-    reason = "field-by-field 1:1 mirror of rsync preserve flags; collapsing to a bitmask would lose serde / schemars docstrings and force every host-side caller through the same bit positions. The struct is a value object, not a state machine."
-)]
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
-pub struct PreserveFlags {
-    /// Preserve POSIX mode bits (`-p`).
-    pub perms: bool,
-    /// Preserve modification time (`-t`).
-    pub mtime: bool,
-    /// Preserve numeric owner (`-o`; root only on remote).
-    pub owner: bool,
-    /// Preserve numeric group (`-g`).
-    pub group: bool,
-    /// Preserve symbolic links as-is, never follow (`-l`).
-    pub links: bool,
-    /// Preserve hard-link graph (`-H`).
-    pub hardlinks: bool,
-    /// Preserve sparse holes (`-S`).
-    pub sparse: bool,
-    /// Preserve block / character devices, fifos, sockets (`-D`; root
-    /// only on remote).
-    pub devices: bool,
-}
-
-impl Default for PreserveFlags {
-    /// Defaults match `rsync -a` minus `-D` minus `-H` — preserve
-    /// perms, mtime, owner, group, and symlinks. Hard links and
-    /// devices stay opt-in so a non-root deploy never silently fails
-    /// to preserve them; sparse is opt-in too because per-block sparse
-    /// preservation requires a transport-specific code path.
-    fn default() -> Self {
-        Self {
-            perms: true,
-            mtime: true,
-            owner: true,
-            group: true,
-            links: true,
-            hardlinks: false,
-            sparse: false,
-            devices: false,
-        }
-    }
-}
-
-impl PreserveFlags {
-    /// Build the `rsync -a` baseline (perms + mtime + owner + group +
-    /// links). Exists alongside [`Default::default`] purely for
-    /// documentation: callers asking for "rsync -a semantics" read the
-    /// constructor name without skimming the field defaults.
-    #[must_use]
-    pub const fn archive() -> Self {
-        Self {
-            perms: true,
-            mtime: true,
-            owner: true,
-            group: true,
-            links: true,
-            hardlinks: false,
-            sparse: false,
-            devices: false,
-        }
-    }
-
-    /// Build the strictest preservation mask (every field on). Useful
-    /// for root-to-root mirrors where the host tree must be byte- and
-    /// inode-identical end-to-end.
-    #[must_use]
-    pub const fn all() -> Self {
-        Self {
-            perms: true,
-            mtime: true,
-            owner: true,
-            group: true,
-            links: true,
-            hardlinks: true,
-            sparse: true,
-            devices: true,
-        }
-    }
-
-    /// Build the "no preservation" mask — copy bytes only. Mirrors
-    /// `rsync -r` without any of the `-a` extras.
-    #[must_use]
-    pub const fn none() -> Self {
-        Self {
-            perms: false,
-            mtime: false,
-            owner: false,
-            group: false,
-            links: false,
-            hardlinks: false,
-            sparse: false,
-            devices: false,
-        }
-    }
-}
-
 // ---------------------------------------------------------------------------
 // Push-lane projection
 // ---------------------------------------------------------------------------
-
-/// Transport tier the host selected for this session. Pinned in the
-/// first `SessionStarted` event so subscribers can render the path
-/// (`Wire` = rsync v31 wire-compat client, `Sftp` = SFTP fallback).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum RsyncTransportKind {
-    /// Tier 1 — wire-compat client speaking rsync protocol v31 to a
-    /// remote `rsync --server` process.
-    Wire,
-    /// Tier 2 — SFTP fallback driving plain `readdir` + `stat` +
-    /// `read` + `write` + `setstat` against the remote SFTP server,
-    /// no remote helper required.
-    Sftp,
-}
-
-/// Reason a per-file step was skipped without crossing the wire.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum SkipReason {
-    /// Source and destination matched on size + mtime (the default
-    /// rsync heuristic).
-    SizeMatch,
-    /// Source and destination matched on size + mtime when caller
-    /// requested a `verify_checksum=false` policy.
-    MtimeMatch,
-    /// `--dry-run` mode: would-be op recorded for diagnostics, no
-    /// destructive side-effect.
-    DryRun,
-}
 
 /// Coarse-grained error code stamped on `FileFailed` /
 /// `SessionFailed` events.
@@ -303,9 +161,10 @@ pub enum RsyncProgressEvent {
 
 #[cfg(test)]
 mod tests {
-    use super::{
-        ErrorCode, FileKind, PreserveFlags, RsyncProgressEvent, RsyncTransportKind, SkipReason,
-    };
+    use super::{ErrorCode, FileKind, RsyncProgressEvent};
+    use crate::adapters::rsync::preserve_flags::PreserveFlags;
+    use crate::adapters::rsync::rsync_transport_kind::RsyncTransportKind;
+    use crate::adapters::rsync::skip_reason::SkipReason;
     use crate::domain::rsync_stats::RsyncStats;
     // `RsyncStats` lives in `domain::rsync` (the module-level `use`
     // above brings it into scope for the type signatures); the tests

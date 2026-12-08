@@ -1,6 +1,6 @@
 //! Interactive shell aggregate value object.
 //!
-//! Mirrors the v3 `crate::adapters::ssh::internal::types::ShellInfo` payload
+//! Mirrors the v3 `crate::adapters::ssh::internal::shell_info::ShellInfo` payload
 //! without any tokio coupling.
 
 use crate::domain::ids::SessionId;

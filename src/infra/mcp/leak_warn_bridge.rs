@@ -29,7 +29,9 @@
 //!   [`tokio::sync::broadcast::Receiver`] cloned from the leak
 //!   watcher's broadcast `Sender`; no `Mutex` on the hot path.
 
-use crate::adapters::lifecycle::leak_risk::{LeakRiskAlert, LeakRiskSeverity, alert_canonical_uri};
+use crate::adapters::lifecycle::leak_risk::LeakRiskAlert;
+use crate::adapters::lifecycle::leak_risk::alert_canonical_uri;
+use crate::adapters::lifecycle::leak_risk_severity::LeakRiskSeverity;
 use crate::adapters::lifecycle::leak_watcher::LeakWatcher;
 use crate::infra::mcp::progress::ProgressEmitter;
 use std::sync::Arc;
@@ -202,7 +204,8 @@ const _UNUSED_DURATION_KEEPALIVE: Duration = Duration::from_millis(0);
 )]
 mod tests {
     use super::{LeakWarnBridgeHandle, progress_value, severity_label, spawn_with_receiver};
-    use crate::adapters::lifecycle::leak_risk::{LeakRiskAlert, LeakRiskSeverity};
+    use crate::adapters::lifecycle::leak_risk::LeakRiskAlert;
+    use crate::adapters::lifecycle::leak_risk_severity::LeakRiskSeverity;
     use crate::adapters::lifecycle::leak_watcher::LEAK_BROADCAST_CAPACITY;
     use crate::infra::mcp::progress::ProgressEmitter;
     use crate::ports::resource_kind::ResourceKind;

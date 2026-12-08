@@ -47,8 +47,10 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
 
-use ssh_mcp::adapters::rsync::types::PreserveFlags;
-use ssh_mcp::adapters::rsync::types::{RsyncProgressEvent, RsyncTransportKind};
+use sha2::{Digest, Sha256};
+use ssh_mcp::adapters::rsync::preserve_flags::PreserveFlags;
+use ssh_mcp::adapters::rsync::rsync_transport_kind::RsyncTransportKind;
+use ssh_mcp::adapters::rsync::types::RsyncProgressEvent;
 use ssh_mcp::adapters::rsync::wire::WireRsyncTransport;
 use ssh_mcp::adapters::sftp::russh_sftp_adapter::SshHandleRegistry;
 use ssh_mcp::adapters::ssh::russh_adapter::RusshAdapter;
@@ -495,7 +497,6 @@ async fn rsync_wire_incremental_sync_against_real_vm() {
     );
 
     // Use sha256sum to confirm the full a.txt content matches.
-    use sha2::{Digest, Sha256};
     let mut hasher = Sha256::new();
     hasher.update(&modified);
     let want_hex: String = hasher

@@ -1,7 +1,7 @@
 //! ADR 0010 — public surface for the SFTP resume decision matrix.
 //!
 //! The two `decide_*_plan` helpers and the [`ResumePlan`] enum are pure
-//! (no I/O) and live inside the otherwise-`pub(crate)` `internal::sftp`
+//! (no I/O) and live inside the otherwise-`pub(crate)` `resume_plan`
 //! module. This module exposes them as a thin, documented public
 //! surface so external property tests under `tests/property_resume.rs`
 //! can fuzz the matrix without paying for the real preflight I/O.
@@ -12,12 +12,11 @@
 
 #![expect(
     clippy::pub_use,
-    reason = "narrow re-export for ADR 0010 property tests; the canonical definition stays in `super::sftp` where the streaming chunk loop consumes it"
+    reason = "narrow re-export for ADR 0010 property tests; the canonical definition stays in `resume_plan` where the streaming chunk loop consumes it"
 )]
 use crate::adapters::sftp::internal::sftp;
 
-pub use sftp::ResumePlan;
-
+pub use crate::adapters::sftp::internal::resume_plan::ResumePlan;
 /// Pure decision matrix for the upload preflight. Mirrors
 /// `decide_upload_plan` in [`super::sftp`].
 ///

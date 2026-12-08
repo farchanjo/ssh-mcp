@@ -35,6 +35,8 @@ use crate::adapters::config::internal::{
 };
 use crate::adapters::notifier::rmcp_peer::PeerTable;
 use crate::adapters::subscription::flush_state::FlushState;
+use crate::adapters::subscription::legacy_peer_progress::PeerProgress;
+use crate::adapters::subscription::subscriber_handle::SubscriberHandle;
 use crate::ports::notifier::ProducerForwarder;
 use crate::ports::resource_kind::ResourceKind as PortResourceKind;
 use arc_swap::ArcSwap;
@@ -44,7 +46,6 @@ use rmcp::RoleServer;
 use rmcp::model::ResourceUpdatedNotificationParam;
 use std::array;
 use std::collections::HashSet;
-use std::fmt;
 use std::sync::Arc;
 use std::sync::LazyLock;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -106,46 +107,6 @@ const fn kind_to_port(kind: ResourceKind) -> PortResourceKind {
         ResourceKind::Serial => PortResourceKind::Serial,
         ResourceKind::Rsync => PortResourceKind::Rsync,
     }
-}
-
-/// A single MCP peer's subscription to one resource URI.
-#[derive(Clone)]
-pub struct SubscriberHandle {
-    /// Stable identifier we use to address the peer in our registry.
-    /// `Peer<RoleServer>` exposes no public id, so we generate a UUID at
-    /// subscribe time and store both sides.
-    pub peer_id: String,
-    /// Live peer handle. Cloning the registry's snapshot also clones every
-    /// `Peer<RoleServer>` (cheap — internally `mpsc::Sender` + `Arc`).
-    pub peer: Peer<RoleServer>,
-    /// Subscribed URI (e.g. `shell://abc/output`).
-    pub uri: String,
-    /// Resource scheme.
-    pub kind: ResourceKind,
-    /// Resource id portion of the URI (e.g. `abc`).
-    pub resource_id: String,
-}
-
-impl fmt::Debug for SubscriberHandle {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_struct("SubscriberHandle")
-            .field("peer_id", &self.peer_id)
-            .field("uri", &self.uri)
-            .field("kind", &self.kind)
-            .field("resource_id", &self.resource_id)
-            .finish_non_exhaustive()
-    }
-}
-
-/// Per-`(peer, uri)` cursor state shared with `resources/read`.
-#[derive(Debug, Default)]
-pub struct PeerProgress {
-    /// Byte offset already consumed by the peer (head-pagination cursor).
-    pub byte_cursor: AtomicU64,
-    /// Highest sequence number the peer has observed. `0` means "no events
-    /// seen yet" — sequences allocated by [`SubscriptionRegistry::next_seq`]
-    /// always start at `1`.
-    pub last_seq_seen: AtomicU64,
 }
 
 type ResourceKey = (ResourceKind, String);
@@ -813,7 +774,7 @@ async fn broadcast_updated(uri: &str, bytes_added: usize) {
 ///
 /// `peer_table` is the v4 [`PeerTable`] shared between the rmcp resource
 /// handlers and the
-/// [`crate::adapters::notifier::rmcp_peer::RmcpNotifier`]. When
+/// [`crate::adapters::notifier::rmcp_notifier::RmcpNotifier`]. When
 /// supplied the GC pass also prunes its closed peers so the v4 side
 /// table stays in sync with the legacy [`SUBSCRIPTION_REGISTRY`] ahead
 /// of the runtime migration.
@@ -874,6 +835,9 @@ fn peer_gc_tick(peer_table: Option<&PeerTable>, capabilities: Option<&Capability
 )]
 mod tests {
     use super::*;
+    use crate::adapters::subscription::legacy::format_uri;
+    use std::sync::Arc;
+    use std::sync::atomic::Ordering;
 
     #[test]
     fn next_seq_increments_monotonically() {
@@ -1113,12 +1077,9 @@ mod tests {
 
     /// Dirty-gate, cooldown and keepalive acceptance tests.
     mod pacing {
+        use super::*;
         use crate::adapters::subscription::legacy::DELIVERIES;
         use crate::adapters::subscription::legacy::FlushState;
-        use crate::adapters::subscription::legacy::ResourceKind;
-        use crate::adapters::subscription::legacy::SubscriptionRegistry;
-        use crate::adapters::subscription::legacy::format_uri;
-        use std::sync::Arc;
         use std::time::Duration;
         use tokio::sync::Notify;
 
@@ -1355,12 +1316,12 @@ mod tests {
     /// Peer-GC tick: closed-peer lanes close and the hexagonal registry is
     /// pruned.
     mod gc {
+        use super::*;
         use crate::adapters::id_generator::uuid::UuidIds;
         use crate::adapters::subscription::fake::StubNotifier;
         use crate::adapters::subscription::lane_bridge::LaneFanoutBridge;
         use crate::adapters::subscription::lane_bridge::install_lane_lifetime;
         use crate::adapters::subscription::legacy::PortResourceKind;
-        use crate::adapters::subscription::legacy::SubscriptionRegistry;
         use crate::adapters::subscription::memory_registry::MemoryRegistry;
         use crate::adapters::subscription::subscriber_lane::SubscriberLaneAdapter;
         use crate::domain::filter_rule::FilterRule;
@@ -1375,7 +1336,6 @@ mod tests {
         use crate::ports::notifier::PeerHandle;
         use crate::ports::notifier::ProducerForwarder;
         use crate::ports::subscriber_registry::SubscriberRegistryPort;
-        use std::sync::Arc;
         use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
         #[derive(Debug)]
@@ -1578,13 +1538,11 @@ mod tests {
 
     /// Head-truncation compensation reaches the hexagonal registry.
     mod compensation {
+        use super::*;
         use crate::adapters::subscription::fake::StubNotifier;
-        use crate::adapters::subscription::legacy::SubscriptionRegistry;
         use crate::adapters::subscription::memory_registry::MemoryRegistry;
         use crate::domain::peer_id::PeerId;
-        use crate::ports::notifier::ProducerForwarder;
         use crate::ports::subscriber_registry::SubscriberRegistryPort;
-        use std::sync::Arc;
 
         #[test]
         fn compensate_truncation_reaches_the_hexagonal_cursor_sync() {
