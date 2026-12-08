@@ -310,6 +310,7 @@ class TestSshConnectAdversarial:
         assert rsp.rejected_at_schema, rsp.text
         assert "force_new" in (rsp.rejection_message or "")
 
+    @pytest.mark.posix_shell
     def test_connect_with_invalid_key_path_fails_auth(
         self, adv_client: McpClient, local_fx: LocalSshdFixture
     ) -> None:
@@ -336,6 +337,7 @@ class TestSshConnectAdversarial:
             "AUTH_FAILED", "AUTH_KEY_PARSE", "INVALID_ARGUMENT", "CONNECTION_FAILED",
         }, rsp.text
 
+    @pytest.mark.posix_shell
     def test_connect_max_sessions_exceeded_with_low_cap(
         self, ssh_mcp_stdio_bin: Path, local_fx: LocalSshdFixture
     ) -> None:
@@ -359,6 +361,7 @@ class TestSshConnectAdversarial:
                     call(client, "ssh_disconnect",
                          {"session_id": rsp.parsed["session_id"]})
 
+    @pytest.mark.posix_shell
     def test_concurrent_connect_does_not_deadlock(
         self, ssh_mcp_stdio_bin: Path, local_fx: LocalSshdFixture
     ) -> None:
@@ -446,6 +449,7 @@ class TestSshExecuteAdversarial:
         # both shapes are acceptable.
         assert rsp.status in {"OK", "ERROR"}, rsp.text
 
+    @pytest.mark.posix_shell
     def test_run_with_empty_username_returns_auth_failed(
         self, adv_client: McpClient, local_fx: LocalSshdFixture
     ) -> None:
@@ -471,6 +475,7 @@ class TestSshExecuteAdversarial:
             "AUTH_FAILED", "INVALID_ARGUMENT", "CONNECTION_FAILED",
         }
 
+    @pytest.mark.posix_shell
     def test_execute_then_cancel_race_no_panic(
         self, adv_client: McpClient, local_fx: LocalSshdFixture
     ) -> None:
@@ -589,6 +594,7 @@ class TestSshShellAdversarial:
         assert rsp.status == "ERROR"
         assert rsp.reason_code == "SESSION_NOT_FOUND"
 
+    @pytest.mark.posix_shell
     def test_shell_write_close_race_does_not_panic(
         self, adv_client: McpClient, local_fx: LocalSshdFixture
     ) -> None:
@@ -825,6 +831,7 @@ class TestSftpAdversarial:
         assert rsp.status == "ERROR"
         assert rsp.reason_code == "TRANSFER_NOT_FOUND"
 
+    @pytest.mark.posix_shell
     def test_upload_missing_local_file_with_real_session(
         self, adv_client: McpClient, local_fx: LocalSshdFixture
     ) -> None:
@@ -846,6 +853,7 @@ class TestSftpAdversarial:
         finally:
             call(adv_client, "ssh_disconnect", {"session_id": sid})
 
+    @pytest.mark.posix_shell
     def test_download_remote_missing_with_real_session(
         self, adv_client: McpClient, local_fx: LocalSshdFixture
     ) -> None:
@@ -1004,6 +1012,7 @@ class TestIdempotencyAdversarial:
         assert rsp.reason_code == "INVALID_ARGUMENT"
         assert "TOO_LONG" in (rsp.parsed.get("reason") or "")
 
+    @pytest.mark.posix_shell
     def test_same_key_same_args_dedups(
         self, adv_client: McpClient, local_fx: LocalSshdFixture
     ) -> None:
@@ -1018,6 +1027,7 @@ class TestIdempotencyAdversarial:
         finally:
             call(adv_client, "ssh_disconnect", {"session_id": sid})
 
+    @pytest.mark.posix_shell
     def test_distinct_keys_re_execute(
         self, adv_client: McpClient, local_fx: LocalSshdFixture
     ) -> None:
@@ -1035,6 +1045,7 @@ class TestIdempotencyAdversarial:
         finally:
             call(adv_client, "ssh_disconnect", {"session_id": sid})
 
+    @pytest.mark.posix_shell
     def test_idempotency_ttl_expires(
         self, ssh_mcp_stdio_bin: Path, local_fx: LocalSshdFixture
     ) -> None:
@@ -1054,6 +1065,7 @@ class TestIdempotencyAdversarial:
             finally:
                 call(client, "ssh_disconnect", {"session_id": sid})
 
+    @pytest.mark.posix_shell
     def test_idempotency_key_mismatch(
         self, adv_client: McpClient, local_fx: LocalSshdFixture
     ) -> None:

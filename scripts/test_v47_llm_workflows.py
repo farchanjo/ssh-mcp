@@ -1290,6 +1290,7 @@ def test_w14_closest_match_typo_recovery(stdio_client: McpClient, ssh_target) ->
 # ---------------------------------------------------------------------------
 
 
+@pytest.mark.posix_shell
 def test_w15_initial_buffer_emits_banner() -> None:
     """A paramiko fixture configured with a banner emits it on shell open."""
     try:

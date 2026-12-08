@@ -37,9 +37,14 @@ def pytest_collection_modifyitems(config, items) -> None:
     if sys.platform != "win32" or os.environ.get("SSH_MCP_TEST_TARGET"):
         return
     # fixturenames is the transitive closure, so an item that pulls either
-    # fixture through another fixture is caught too.
+    # fixture through another fixture is caught too. ``posix_shell`` covers
+    # the items that build ``LocalSshdFixture`` by hand instead of taking a
+    # fixture, so no test that spawns ``/bin/sh`` is missed.
     for item in items:
-        if {"ssh_target", "local_sshd"} & set(item.fixturenames):
+        if item.get_closest_marker("posix_shell") or {
+            "ssh_target",
+            "local_sshd",
+        } & set(item.fixturenames):
             item.add_marker(pytest.mark.skip(reason=_WINDOWS_SSHD_SKIP_REASON))
 
 
@@ -73,4 +78,9 @@ def pytest_configure(config) -> None:
     config.addinivalue_line(
         "markers",
         "requires_vm: test needs a live VM with rsync 3.2.x (set SSH_MCP_E2E_HOST or skip)",
+    )
+    config.addinivalue_line(
+        "markers",
+        "posix_shell: test drives the in-process local_sshd /bin/sh directly "
+        "(skipped on Windows without SSH_MCP_TEST_TARGET)",
     )

@@ -82,7 +82,7 @@ Full loom mode (model-checking the whole binary) is currently blocked by upstrea
 
 #### Windows subset
 
-The PR gate runs these suites on Windows too, but only the platform-neutral subset. The `ssh_target` / `local_sshd` fixtures start an in-process paramiko sshd that spawns remote commands through a POSIX `/bin/sh` and imports the Unix-only `pty` module; Windows has neither, so `scripts/conftest.py` skips every item that depends on those fixtures (directly or through another fixture) while `SSH_MCP_TEST_TARGET` is unset. Of the 119 collected by the CI command, 26 run and 93 skip with a stated reason. Linux and macOS are unchanged and run all 119.
+The PR gate runs these suites on Windows too, but only the platform-neutral subset. The `ssh_target` / `local_sshd` fixtures start an in-process paramiko sshd that spawns remote commands through a POSIX `/bin/sh` and imports the Unix-only `pty` module; Windows has neither, so `scripts/conftest.py` skips every item that depends on those fixtures (directly or through another fixture) and every item marked `posix_shell` — the tests that build `LocalSshdFixture` by hand instead of taking a fixture — while `SSH_MCP_TEST_TARGET` is unset. Of the 119 collected by the CI command, 25 run and 94 skip with a stated reason. Linux and macOS are unchanged and run all 119.
 
 To run the sshd-backed tests on Windows, point the suite at a reachable SSH server: install `paramiko`, then run the same command with `SSH_MCP_TEST_TARGET=<user>@<host>:<port>` exported. The fixture then uses the real endpoint and the Windows skips disappear.
 

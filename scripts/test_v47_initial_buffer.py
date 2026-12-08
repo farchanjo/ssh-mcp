@@ -27,6 +27,10 @@ from helpers.local_sshd import LocalSshdFixture
 from helpers.mcp_client import McpClient, call_tool_pair, call_tool_text
 from helpers.parse_block import parse_block
 
+# Every test builds a LocalSshdFixture by hand, so the fixture-closure skip in
+# conftest.py cannot see it; the marker is the only route.
+pytestmark = pytest.mark.posix_shell
+
 
 # ---------------------------------------------------------------------------
 # Banner-controlled fixtures
