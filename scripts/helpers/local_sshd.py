@@ -322,16 +322,42 @@ class _ChannelServer(paramiko.ServerInterface):
 # ---------------------------------------------------------------------------
 
 
+def _fail_channel(channel, exc: OSError) -> None:
+    """Report a spawn failure on the channel and close it.
+
+    Without this the runner thread dies before the channel closes, so the
+    client waits out the 60 s per-test timeout instead of seeing the error.
+    """
+    try:
+        channel.sendall_stderr(f"local_sshd: cannot spawn /bin/sh: {exc}\n".encode())
+        channel.send_exit_status(127)
+    except (OSError, EOFError, paramiko.SSHException, struct_error):
+        pass
+    finally:
+        try:
+            channel.shutdown_write()
+        except _TRANSPORT_ERRORS:
+            pass
+        try:
+            channel.close()
+        except _TRANSPORT_ERRORS:
+            pass
+
+
 def _drive_exec_channel(channel, command: bytes) -> None:
     cmd = command.decode("utf-8", errors="ignore")
-    proc = subprocess.Popen(
-        cmd,
-        shell=True,
-        executable="/bin/sh",
-        stdout=subprocess.PIPE,
-        stderr=subprocess.PIPE,
-        stdin=subprocess.PIPE,
-    )
+    try:
+        proc = subprocess.Popen(
+            cmd,
+            shell=True,
+            executable="/bin/sh",
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            stdin=subprocess.PIPE,
+        )
+    except OSError as exc:
+        _fail_channel(channel, exc)
+        return
     try:
         out, err = proc.communicate(timeout=30)
     except subprocess.TimeoutExpired:
@@ -405,14 +431,18 @@ def _drive_shell_channel(channel, banner_after_open: bytes | None) -> None:
 
     if master_fd is None:
         # Fallback: plain pipes (no PTY semantics).
-        proc = subprocess.Popen(
-            ["/bin/sh", "-i"],
-            stdout=subprocess.PIPE,
-            stderr=subprocess.STDOUT,
-            stdin=subprocess.PIPE,
-            bufsize=0,
-            env={**os.environ, "PS1": "$ "},
-        )
+        try:
+            proc = subprocess.Popen(
+                ["/bin/sh", "-i"],
+                stdout=subprocess.PIPE,
+                stderr=subprocess.STDOUT,
+                stdin=subprocess.PIPE,
+                bufsize=0,
+                env={**os.environ, "PS1": "$ "},
+            )
+        except OSError as exc:
+            _fail_channel(channel, exc)
+            return
 
     if banner_after_open:
         try:
@@ -573,13 +603,19 @@ def _drive_channel(chan, server, banner_after_shell_open: bytes | None) -> None:
         chan._request_event = ev
     ev.wait(10)
     if hasattr(chan, "exec_command_payload"):
-        _drive_exec_channel(chan, chan.exec_command_payload)
+        try:
+            _drive_exec_channel(chan, chan.exec_command_payload)
+        except OSError as exc:
+            _fail_channel(chan, exc)
         return
     # SFTP subsystem drives itself via paramiko's transport-level handler.
     if getattr(chan, "_is_sftp_subsystem", False):
         return
     if not chan.closed:
-        _drive_shell_channel(chan, banner_after_shell_open)
+        try:
+            _drive_shell_channel(chan, banner_after_shell_open)
+        except OSError as exc:
+            _fail_channel(chan, exc)
 
 
 def _handle_client(

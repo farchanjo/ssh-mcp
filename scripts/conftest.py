@@ -7,6 +7,8 @@ import sys
 import tempfile
 from pathlib import Path
 
+import pytest
+
 ROOT = Path(__file__).resolve().parent
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
@@ -19,6 +21,26 @@ from helpers.fixtures import (  # noqa: E402,F401
     ssh_target,
     local_sshd,
 )
+
+# The in-process paramiko sshd runs remote commands through a POSIX
+# ``/bin/sh`` and imports the Unix-only ``pty`` module. Windows has neither
+# unless an MSYS/Cygwin ``/bin/sh`` happens to be first on PATH, so the
+# sshd-backed items skip there instead of failing or timing out. An operator
+# who supplies a real endpoint with SSH_MCP_TEST_TARGET keeps them.
+_WINDOWS_SSHD_SKIP_REASON = (
+    "local_sshd needs a POSIX /bin/sh and the Unix-only pty module; "
+    "set SSH_MCP_TEST_TARGET to run these against a real SSH server"
+)
+
+
+def pytest_collection_modifyitems(config, items) -> None:
+    if sys.platform != "win32" or os.environ.get("SSH_MCP_TEST_TARGET"):
+        return
+    # fixturenames is the transitive closure, so an item that pulls either
+    # fixture through another fixture is caught too.
+    for item in items:
+        if {"ssh_target", "local_sshd"} & set(item.fixturenames):
+            item.add_marker(pytest.mark.skip(reason=_WINDOWS_SSHD_SKIP_REASON))
 
 
 def pytest_configure(config) -> None:

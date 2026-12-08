@@ -2,8 +2,11 @@
 
 Every test runs against a freshly spawned ``ssh-mcp`` from the active cargo
 profile (``target/debug`` by default — see :mod:`helpers.paths`) bound to
-a free port. SSH-touching tests are gated by the ``@pytest.mark.requires_sshd``
-marker and skipped automatically when ``SSH_MCP_TEST_TARGET`` is unset.
+a free port. SSH-touching tests use the ``@pytest.mark.requires_sshd``
+marker; the ``ssh_target`` fixture serves them from an in-process paramiko
+sshd, or from ``SSH_MCP_TEST_TARGET`` when set. On Windows without
+``SSH_MCP_TEST_TARGET`` those tests skip, because that local sshd needs a
+POSIX ``/bin/sh`` and the Unix-only ``pty`` module.
 """
 
 from __future__ import annotations

@@ -18,6 +18,7 @@ specScopeGlobs = [
   ".gitattributes",
   "README.md",
   "CHANGELOG.md",
+  "CI.md",
   "llms.txt",
   ".github/**",
   "session.md",

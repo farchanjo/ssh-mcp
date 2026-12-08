@@ -6,9 +6,11 @@ fixture spawns ``target/debug/ssh-mcp-stdio`` directly. Set
 to drive the other tree — see :mod:`helpers.paths`.
 
 Tests that exercise real SSH connectivity must be marked with
-``@pytest.mark.requires_sshd`` and read the target endpoint from the
-``SSH_MCP_TEST_TARGET`` environment variable. When that variable is unset the
-fixture skips the test.
+``@pytest.mark.requires_sshd`` and take the ``ssh_target`` fixture. The
+fixture reads ``SSH_MCP_TEST_TARGET`` when set and otherwise falls back to
+the in-process paramiko sshd. That local server needs a POSIX ``/bin/sh``
+and the Unix-only ``pty`` module, so on Windows without
+``SSH_MCP_TEST_TARGET`` the sshd-backed tests skip.
 """
 
 from __future__ import annotations
