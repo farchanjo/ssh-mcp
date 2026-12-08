@@ -1,8 +1,8 @@
 # speckit workflow (spec first)
 
-ssh-mcp is a spec-driven project. `doc/arch` is the source of truth; code
-follows the spec, never the other way around. Use the speckit binary for every
-loop step; the file-level path is a fallback.
+The corpus under `doc/arch` is the source of truth for ssh-mcp, a spec-driven
+Rust MCP server; code follows the spec, never the other way around. Use the
+speckit binary for every loop step; the file-level path is a fallback.
 
 ## Loop
 

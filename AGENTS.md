@@ -87,16 +87,20 @@ Prefer the LSP operations over text search for symbols: `documentSymbol`, `works
 ## Notes
 
 <!-- notes:start -->
-- Working agreement — dev only: agents build in the dev profile and stop at
-  `make gates`; release builds, install and signing are the owner's alone.
-  Never run `make release`, `make release-min`, `make all`, `make install`,
-  `make sign` or a release-profile cargo build. See
+- Working agreement, dev only: build in the dev profile and stop at
+  `make gates` (fmt, dev clippy with `-D warnings`, both nextest suites).
+  Release builds, install and signing are the owner's. See
   [docs/DEVELOPMENT.md → Working agreement](docs/DEVELOPMENT.md#working-agreement--dev-only).
-- The gate is `make gates`: fmt, dev clippy with `-D warnings`, then both
-  nextest suites. Nextest is the only test runner.
+  Nextest is the only test runner.
 - Test policy: a test module may call `unwrap` / `expect` under an
   `#[allow(..., reason = "…")]`; production code may not. The `reason` strings
   in `src/` point back to this line.
+- Construction: one type per file, imported by its full `crate::` path with no
+  `pub use` shim ([ADR 0014](doc/arch/adr/0014-module-and-type-moves.md));
+  first-party port methods are nouns, not `get_`/`set_`
+  ([ADR 0013](doc/arch/adr/0013-port-method-names.md)). The 020-025 features
+  finished the move, so `RsyncCounters`, `TransportSelector` and `MuxCounters`
+  now live in their own modules.
 - Source layers point inward: `bin` -> `composition` -> `infra` / `embed` ->
   `application` / `adapters` -> `ports` -> `domain`; the layer table is
   [docs/ARCHITECTURE.md → Layer rules](docs/ARCHITECTURE.md#layer-rules).
@@ -110,7 +114,8 @@ Prefer the LSP operations over text search for symbols: `documentSymbol`, `works
   [.claude/skills/ssh-mcp-dev/SKILL.md](.claude/skills/ssh-mcp-dev/SKILL.md).
   [plugin/skills/speckit/SKILL.md](plugin/skills/speckit/SKILL.md) points at
   both.
-- Rest of the map: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md),
-  [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md), [docs/API.md](docs/API.md),
+- [docs/README.md](docs/README.md) indexes every product document; start at
+  [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md),
+  [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md), [docs/API.md](docs/API.md) and
   [docs/LLM_GUIDE.md](docs/LLM_GUIDE.md).
 <!-- notes:end -->

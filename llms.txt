@@ -1,10 +1,11 @@
 # SSH MCP
 
-> SSH MCP is a Rust Model Context Protocol server for remote shells, commands, SFTP, rsync, TCP forwards, serial devices and push subscriptions.
+> SSH MCP is a Rust Model Context Protocol server for remote shells, commands, SFTP, rsync, TCP forwards, serial devices and push subscriptions, built on a hexagonal architecture.
 
 ## Working in this repository
 
 - `doc/arch` is the source of truth; run `speckit status`, then `speckit next`, and run exactly the phase it names.
+- Open a session with `speckit brief`; the ranked outstanding work is `speckit missing`.
 - Ask the corpus with `speckit ask "<question>"` or `speckit search "<query>"`, or read `speckit manual --topic <topic>`; confirm in code and tests.
 - A feature runs `speckit specify` -> `clarify` -> `plan` -> `tasks` -> `analyze` -> `implement` before any production code is written.
 - `speckit validate` and `speckit verify` are green before every commit; `--json` gives machine output. Fix the artifact, never the rule.
@@ -16,9 +17,11 @@
 
 ## Documentation
 
+- [Documentation index](docs/README.md): which document serves which audience.
 - [Architecture](docs/ARCHITECTURE.md): layer map, module map, lifecycle and transport design.
 - [API](docs/API.md): tools, arguments and responses.
 - [Tool catalog](docs/TOOL_CATALOG.md): generated tool catalogue with every parameter descriptor.
+- [Tool surface audit](docs/TOOL_SURFACE_AUDIT.md): why a host can drop tools and why a model mis-selects them.
 - [LLM guide](docs/LLM_GUIDE.md): reading order, push-first prompts and the error handbook.
 - [Resources](docs/RESOURCES.md): subscription URIs, cursors and notifications.
 - [Configuration](docs/CONFIGURATION.md): environment variables and limits.
@@ -30,6 +33,7 @@
 ## Source layout
 
 - Dependencies point inward: `src/bin` -> `src/composition` -> `src/infra` / `src/embed` -> `src/application` / `src/adapters` -> `src/ports` -> `src/domain`; the layer table is in [Architecture](docs/ARCHITECTURE.md#layer-rules).
+- One type per file, imported by its full `crate::` path with no `pub use` shim ([ADR 0014](doc/arch/adr/0014-module-and-type-moves.md)); first-party port methods are nouns, not `get_`/`set_` ([ADR 0013](doc/arch/adr/0013-port-method-names.md)).
 - `speckit config list` shows the resolved tool configuration; the committed values live in `doc/arch/speckit.toml` (`project`, `git`, `constitution`, `guard`, `crew`, `dedupe`, `adr`, `stats`, `semantic`, `gitlab`, `hygiene`, `compliance`, `privacy`, `history`, `iac`, `decision`, `roles`, `extraction`, `integration`, `lsp`, `workflow`, `deploy`).
 
 ## Architecture corpus
@@ -38,6 +42,7 @@
 - [ADRs](doc/arch/adr/): MADR decision records.
 - [Validated corpus](doc/arch/functional/functional.md): functional behavior and requirements.
 - [Quality scenarios](doc/arch/quality/quality-scenarios.md): measurable quality scenarios.
+- [Observability](doc/arch/observability/observability.md): signals, service name and OTLP posture.
 - [Threat model](doc/arch/threat-model/threat-model.md): security boundaries and mitigations.
 - [Runbooks](doc/arch/runbooks/): operational procedures.
 
@@ -53,6 +58,21 @@
 - [008 debouncer-consumer-lifetime](doc/arch/sdd/008-debouncer-consumer-lifetime/spec.md)
 - [009 subscription-stability-and-producer-buffers-pace-and-dirty](doc/arch/sdd/009-subscription-stability-and-producer-buffers-pace-and-dirty/spec.md)
 - [010 session-reuse-safety](doc/arch/sdd/010-session-reuse-safety/spec.md)
+- [011 replace-the-three-bare-numeric-type-code-switches-with-typed](doc/arch/sdd/011-replace-the-three-bare-numeric-type-code-switches-with-typed/spec.md)
+- [012 split-the-four-modules-that-mix-a-general-and-a-special](doc/arch/sdd/012-split-the-four-modules-that-mix-a-general-and-a-special/spec.md)
+- [013 remove-the-eleven-module-pass-through-forwards-in-the-domain](doc/arch/sdd/013-remove-the-eleven-module-pass-through-forwards-in-the-domain/spec.md)
+- [014 deepen-the-nine-remaining-non-fake-module-pass-through](doc/arch/sdd/014-deepen-the-nine-remaining-non-fake-module-pass-through/spec.md)
+- [015 census-and-resolve-the-nine-fake-adapter-module-pass-through](doc/arch/sdd/015-census-and-resolve-the-nine-fake-adapter-module-pass-through/spec.md)
+- [016 census-and-resolve-the-sixty-module-shallow-findings-fold-a](doc/arch/sdd/016-census-and-resolve-the-sixty-module-shallow-findings-fold-a/spec.md)
+- [017 census-and-rename-the-production-names-name-hard-to-describe](doc/arch/sdd/017-census-and-rename-the-production-names-name-hard-to-describe/spec.md)
+- [018 rename-the-long-or-underscore-heavy-test-names-in-the](doc/arch/sdd/018-rename-the-long-or-underscore-heavy-test-names-in-the/spec.md)
+- [019 apply-the-mechanical-word-drop-rule-to-the-remaining-non](doc/arch/sdd/019-apply-the-mechanical-word-drop-rule-to-the-remaining-non/spec.md)
+- [020 move-the-second-top-level-types-out-of-the-domain-ports-and](doc/arch/sdd/020-move-the-second-top-level-types-out-of-the-domain-ports-and/spec.md)
+- [021 move-the-remaining-second-top-level-types-out-of-adapters](doc/arch/sdd/021-move-the-remaining-second-top-level-types-out-of-adapters/spec.md)
+- [022 apply-adr-0013-to-the-getter-setter-findings-and-flatten-the](doc/arch/sdd/022-apply-adr-0013-to-the-getter-setter-findings-and-flatten-the/spec.md)
+- [023 flatten-the-no-else-findings-in-the-rsync-and-sftp-adapters](doc/arch/sdd/023-flatten-the-no-else-findings-in-the-rsync-and-sftp-adapters/spec.md)
+- [024 flatten-the-remaining-no-else-findings-outside-rsync-and](doc/arch/sdd/024-flatten-the-remaining-no-else-findings-outside-rsync-and/spec.md)
+- [025 split-the-oversized-structs-and-impl-blocks-of-small](doc/arch/sdd/025-split-the-oversized-structs-and-impl-blocks-of-small/spec.md)
 
 ## Term index
 
@@ -96,6 +116,7 @@ Index of the speckit and project vocabulary for retrieval; a bare term is a CLI 
 
 ### Hooks and guard
 
+- `speckit guard check`
 - `speckit guard hook`
 - `speckit hook`
 - `speckit hook session-start`
@@ -127,7 +148,10 @@ Index of the speckit and project vocabulary for retrieval; a bare term is a CLI 
 
 - `speckit integration list`
 - `speckit integration new`
+- `speckit integration check`
 - `speckit integration status`
+- `speckit integration diff`
+- `speckit integration install`
 - `speckit integration adopt`
 - `speckit integration propose`
 - `speckit integration confirm`
@@ -241,12 +265,32 @@ Index of the speckit and project vocabulary for retrieval; a bare term is a CLI 
 - `speckit doctrine list`
 - `speckit doctrine show`
 
-### Findings and delegation
+### Generation and manual
+
+- `speckit generate agents`
+- `speckit generate root`
+- `speckit generate contracts-index`
+- `speckit manual`
+- `speckit manual --topic commands`
+
+### Findings, proofs and delegation
 
 - `speckit missing`
 - `speckit nexttest`
 - `speckit brief`
+- `speckit ask`
+- `speckit search`
+- `speckit verify`
 - `speckit dismiss`
+- `speckit commit check`
+- `speckit commit suggest`
+- `speckit crew review`
+- `speckit crew backfill`
+
+### Retired: agents and skills
+
+Feature 238 retired both verbs: each exits `2` and names `speckit integration propose|confirm|reject`. The parse trees are kept.
+
 - `speckit agent`
 - `speckit agent list`
 - `speckit agent show`
@@ -259,9 +303,6 @@ Index of the speckit and project vocabulary for retrieval; a bare term is a CLI 
 - `speckit agent regenerate`
 - `speckit agent index`
 - `speckit agent source`
-- `speckit crew`
-- `speckit crew review`
-- `speckit crew backfill`
 - `speckit skill`
 - `speckit skill list`
 - `speckit skill show`
@@ -277,12 +318,19 @@ Index of the speckit and project vocabulary for retrieval; a bare term is a CLI 
 
 ### Source layers
 
-- `src/bin`, `src/composition`, `src/infra`, `src/embed`, `src/application`, `src/adapters`, `src/ports`, `src/domain` ([layer rules](docs/ARCHITECTURE.md#layer-rules)).
+- `src/bin`, `src/composition`, `src/infra`, `src/embed`, `src/application`, `src/adapters`, `src/ports`, `src/domain` ([layer rules](docs/ARCHITECTURE.md#layer-rules)); one type per file under ADR 0014, so a type sits in the module named after it.
 
 ### Wire contract
 
-- Envelope `TOOL: STATUS` and `KEY: value`; output block `--- name [nonce] ---`; `structured_content`; `NEXT:` and `HINT:` lines; error categories in the [LLM guide](docs/LLM_GUIDE.md).
+```
+Envelope: TOOL: STATUS, then one KEY: value per line
+Output block: --- name [nonce] ---
+Notification: notifications/ssh/output (opt-in, ADR 0012)
+```
+
+- `structured_content` is emitted unless `SSH_MCP_STRUCTURED_CONTENT=false`; `NEXT:` and `HINT:` are response lines; error categories are in the [LLM guide](docs/LLM_GUIDE.md).
+- Opt-in push reaches a lane opened with `inline_push=true` only after the peer echoes `experimental.ssh_inline_push` ([ADR 0012](docs/adr/0012-inline-push-notifications.md), [API](docs/API.md)).
 
 ### Configuration families
 
-- `MCP_HOST`, `MCP_PORT`, `MCP_HTTP_PATH`, `SSH_*` limits, `[lsp]`, `[crew.agents]` ([Configuration](docs/CONFIGURATION.md), [speckit.toml](doc/arch/speckit.toml)).
+- `MCP_HOST`, `MCP_PORT`, `MCP_HTTP_PATH`, `SSH_*` limits, `SSH_MCP_STRUCTURED_CONTENT`, `SSH_SUB_LEAK_RISK_WARN_S`, `SSH_SUB_LEAK_RISK_KILL_S`, `[lsp]`, `[crew.agents]` ([Configuration](docs/CONFIGURATION.md), [speckit.toml](doc/arch/speckit.toml)).
