@@ -53,3 +53,236 @@
 - [008 debouncer-consumer-lifetime](doc/arch/sdd/008-debouncer-consumer-lifetime/spec.md)
 - [009 subscription-stability-and-producer-buffers-pace-and-dirty](doc/arch/sdd/009-subscription-stability-and-producer-buffers-pace-and-dirty/spec.md)
 - [010 session-reuse-safety](doc/arch/sdd/010-session-reuse-safety/spec.md)
+
+## Term index
+
+Index of the speckit and project vocabulary for retrieval; a bare term is a CLI verb or a concept, not a file.
+
+### Lifecycle
+
+- `speckit init`
+- `speckit constitution`
+- `speckit clarify`
+- `speckit plan`
+- `speckit plan setup`
+- `speckit tasks`
+- `speckit tasks setup`
+- `speckit analyze`
+- `speckit implement`
+
+### Features
+
+- `speckit feature`
+- `speckit feature new`
+- `speckit feature list`
+- `speckit feature select`
+- `speckit feature renumber`
+- `speckit feature reorder`
+- `speckit feature insert`
+- `speckit feature compact`
+- `speckit feature archive`
+- `speckit feature restore`
+- `speckit feature land`
+
+### Explain and diagrams
+
+- `speckit explain`
+- `speckit diagram`
+- `speckit diagram render`
+- `speckit workflow`
+- `speckit workflow render`
+- `speckit mermaid`
+- `speckit mermaid render`
+
+### Hooks and guard
+
+- `speckit guard hook`
+- `speckit hook`
+- `speckit hook session-start`
+- `speckit hook user-prompt`
+- `speckit hook post-edit`
+- `speckit hook pre-commit`
+- `speckit hook stop`
+- `speckit hook subagent-start`
+- `speckit on`
+- `speckit off`
+
+### Configuration and health
+
+- `speckit config get`
+- `speckit config set`
+- `speckit config unset`
+- `speckit config drift`
+- `speckit check`
+- `speckit reindex`
+- `speckit migrate`
+- `speckit version`
+- `speckit completions`
+- `speckit watch`
+- `speckit mcp`
+- `speckit mcp serve`
+- `speckit guide`
+
+### Integration and LSP
+
+- `speckit integration list`
+- `speckit integration new`
+- `speckit integration status`
+- `speckit integration adopt`
+- `speckit integration propose`
+- `speckit integration confirm`
+- `speckit integration reject`
+- `speckit lsp`
+- `speckit lsp detect`
+- `speckit lsp status`
+- `speckit lsp doctor`
+- `speckit lsp sync`
+- Harness source: [integration](doc/arch/integration/claude/README.md), [settings](doc/arch/integration/claude/settings.json), [agents](doc/arch/integration/claude/agents/), [skills](doc/arch/integration/claude/skills/).
+
+### Context, stats and semantics
+
+- `speckit context`
+- `speckit context score`
+- `speckit context pack`
+- `speckit spec score`
+- `speckit dedupe`
+- `speckit stats`
+- `speckit stats findings`
+- `speckit stats guard`
+- `speckit stats profile`
+- `speckit stats attributes`
+- `speckit stats compliance`
+- `speckit stats corpus`
+- `speckit stats recommendations`
+- `speckit semantic`
+- `speckit semantic enable`
+- `speckit semantic off`
+- `speckit semantic status`
+- `speckit semantic deep-status`
+
+### GitLab and providers
+
+- `speckit gitlab`
+- `speckit gitlab sync`
+- `speckit gitlab status`
+- `speckit model`
+- `speckit model api`
+- `speckit provider`
+- `speckit provider list`
+- `speckit provider status`
+- `speckit provider probe`
+
+### Modules and contracts
+
+- `speckit module`
+- `speckit module add`
+- `speckit module list`
+- `speckit module show`
+- `speckit module check`
+- `speckit module retire`
+- `speckit module remove`
+- `speckit contract`
+- `speckit contract new`
+- `speckit contract review`
+- `speckit contract list`
+- `speckit contract show`
+- `speckit contract diff`
+- `speckit contract approve`
+- `speckit contract deprecate`
+- `speckit contract withdraw`
+- `speckit contract undeprecate`
+- `speckit contract check`
+- Schemas: [schemas](doc/arch/schemas/).
+
+### Decisions and packs
+
+- `speckit decision`
+- `speckit decision status`
+- `speckit decision probe`
+- `speckit decision extract`
+- `speckit decision eval`
+- `speckit decision probe-rule`
+- `speckit pack`
+- `speckit pack add`
+- `speckit pack list`
+- `speckit pack update`
+- `speckit pack remove`
+- `speckit pack export`
+- `speckit pack import`
+- Records: [ADRs](doc/arch/adr/).
+
+### Library
+
+- `speckit library`
+- `speckit library add`
+- `speckit library list`
+- `speckit library validate`
+- `speckit library show`
+- `speckit library update`
+- `speckit library remove`
+- `speckit library ask`
+- `speckit library search`
+- `speckit library open`
+- `speckit library browse`
+- `speckit library extract`
+- `speckit library export`
+- `speckit library import`
+- `speckit library reembed`
+- `speckit library serve`
+
+### License and doctrine
+
+- `speckit license`
+- `speckit license list`
+- `speckit license show`
+- `speckit license set`
+- `speckit license check`
+- `speckit doctrine`
+- `speckit doctrine list`
+- `speckit doctrine show`
+
+### Findings and delegation
+
+- `speckit missing`
+- `speckit nexttest`
+- `speckit brief`
+- `speckit dismiss`
+- `speckit agent`
+- `speckit agent list`
+- `speckit agent show`
+- `speckit agent propose`
+- `speckit agent confirm`
+- `speckit agent reject`
+- `speckit agent remove`
+- `speckit agent stats`
+- `speckit agent score`
+- `speckit agent regenerate`
+- `speckit agent index`
+- `speckit agent source`
+- `speckit crew`
+- `speckit crew review`
+- `speckit crew backfill`
+- `speckit skill`
+- `speckit skill list`
+- `speckit skill show`
+- `speckit skill propose`
+- `speckit skill confirm`
+- `speckit skill reject`
+- `speckit skill remove`
+- `speckit skill stats`
+- `speckit skill score`
+- `speckit skill regenerate`
+- `speckit skill index`
+- `speckit skill source`
+
+### Source layers
+
+- `src/bin`, `src/composition`, `src/infra`, `src/embed`, `src/application`, `src/adapters`, `src/ports`, `src/domain` ([layer rules](docs/ARCHITECTURE.md#layer-rules)).
+
+### Wire contract
+
+- Envelope `TOOL: STATUS` and `KEY: value`; output block `--- name [nonce] ---`; `structured_content`; `NEXT:` and `HINT:` lines; error categories in the [LLM guide](docs/LLM_GUIDE.md).
+
+### Configuration families
+
+- `MCP_HOST`, `MCP_PORT`, `MCP_HTTP_PATH`, `SSH_*` limits, `[lsp]`, `[crew.agents]` ([Configuration](docs/CONFIGURATION.md), [speckit.toml](doc/arch/speckit.toml)).
