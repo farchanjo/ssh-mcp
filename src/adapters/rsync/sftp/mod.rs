@@ -69,6 +69,30 @@ const STUB_DETAIL: &str = "SFTP transport is being implemented; install rsync >=
 const DEFAULT_LANE_CAPACITY: usize = 256;
 const DEFAULT_FILE_LIST_LIMIT: u64 = 1_000_000;
 
+/// Ordered glob patterns for the `--exclude` and `--include` filters.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct PatternList(Vec<String>);
+
+impl PatternList {
+    /// Whether the list carries no pattern.
+    #[must_use]
+    pub const fn is_empty(&self) -> bool {
+        self.0.is_empty()
+    }
+
+    /// Borrow the patterns in declaration order.
+    #[must_use]
+    pub fn as_slice(&self) -> &[String] {
+        &self.0
+    }
+}
+
+impl From<Vec<String>> for PatternList {
+    fn from(patterns: Vec<String>) -> Self {
+        Self(patterns)
+    }
+}
+
 /// Per-session sync configuration carried by the transport.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SftpRsyncOpts {
@@ -80,10 +104,10 @@ pub struct SftpRsyncOpts {
     /// `--bwlimit` — bytes per second; `None` disables the limit.
     pub bwlimit_bps: Option<u64>,
     /// `--exclude` glob patterns (gitignore-style).
-    pub excludes: Vec<String>,
+    pub excludes: PatternList,
     /// `--include` glob patterns; non-empty includes override matching
     /// excludes.
-    pub includes: Vec<String>,
+    pub includes: PatternList,
     /// File-list cap (`SSH_RSYNC_FILE_LIST_LIMIT`).
     pub file_list_limit: u64,
     /// Sync direction.
@@ -102,8 +126,8 @@ impl Default for SftpRsyncOpts {
             delete: false,
             dry_run: false,
             bwlimit_bps: None,
-            excludes: Vec::new(),
-            includes: Vec::new(),
+            excludes: PatternList::default(),
+            includes: PatternList::default(),
             file_list_limit: DEFAULT_FILE_LIST_LIMIT,
             direction: Direction::Push,
             preserve: PreserveFlags::default(),
@@ -246,10 +270,10 @@ fn merge_request_opts(base: &SftpRsyncOpts, request: &RsyncStartRequest) -> Sftp
     opts.preserve = request.preserve;
     opts.dry_run = opts.dry_run || request.dry_run;
     if !request.exclude.is_empty() {
-        opts.excludes.clone_from(&request.exclude);
+        opts.excludes = PatternList::from(request.exclude.clone());
     }
     if !request.include.is_empty() {
-        opts.includes.clone_from(&request.include);
+        opts.includes = PatternList::from(request.include.clone());
     }
     opts
 }
@@ -411,7 +435,7 @@ async fn build_filter_sets(
     opts: &SftpRsyncOpts,
     tx: &Sender<RsyncProgressEvent>,
 ) -> Option<(GlobSet, GlobSet)> {
-    let excludes = match walker::build_globset(&opts.excludes) {
+    let excludes = match walker::build_globset(opts.excludes.as_slice()) {
         Ok(set) => set,
         Err(err) => {
             let _ = tx
@@ -423,7 +447,7 @@ async fn build_filter_sets(
             return None;
         }
     };
-    let includes = match walker::build_globset(&opts.includes) {
+    let includes = match walker::build_globset(opts.includes.as_slice()) {
         Ok(set) => set,
         Err(err) => {
             let _ = tx
@@ -646,7 +670,9 @@ impl RsyncSftpFsPort for NoopFs {
 
 #[cfg(test)]
 mod tests {
-    use super::{DEFAULT_LANE_CAPACITY, NoopFs, STUB_DETAIL, SftpRsyncOpts, SftpRsyncTransport};
+    use super::{
+        DEFAULT_LANE_CAPACITY, NoopFs, PatternList, STUB_DETAIL, SftpRsyncOpts, SftpRsyncTransport,
+    };
     use crate::adapters::rsync::sftp::comparator::Direction;
     use crate::adapters::rsync::sftp::fake::FakeRsyncSftpFs;
     use crate::adapters::rsync::types::{PreserveFlags, RsyncProgressEvent, RsyncTransportKind};
@@ -673,8 +699,8 @@ mod tests {
             delete: false,
             dry_run: false,
             bwlimit_bps: None,
-            excludes: Vec::new(),
-            includes: Vec::new(),
+            excludes: PatternList::default(),
+            includes: PatternList::default(),
             file_list_limit: 1_000,
             direction: Direction::Push,
             preserve: PreserveFlags::none(),

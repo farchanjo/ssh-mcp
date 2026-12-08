@@ -214,7 +214,7 @@ mod tests {
             });
         }
         while let Some(joined) = set.join_next().await {
-            joined.expect("task joined cleanly");
+            assert!(joined.is_ok(), "task joined cleanly: {joined:?}");
         }
         assert_eq!(reg.len(), 1, "exactly one peer entry must exist");
         // `peer_has_capability` must return a stable bool (no torn read).

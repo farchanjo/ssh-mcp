@@ -1272,7 +1272,7 @@ mod tests {
 
     /// Helper to set an environment variable safely within tests.
     /// SAFETY: Must be called while holding ENV_TEST_MUTEX to prevent data races.
-    unsafe fn set_env(key: &str, value: &str) {
+    unsafe fn env_set(key: &str, value: &str) {
         // SAFETY: Caller ensures ENV_TEST_MUTEX is held
         unsafe { env::set_var(key, value) };
     }
@@ -1300,7 +1300,7 @@ mod tests {
         #[test]
         fn lane_buffer_clamps_below_floor() {
             let _g = ENV_TEST_MUTEX.lock().unwrap();
-            unsafe { set_env(LANE_BUFFER_ENV_VAR, "1") };
+            unsafe { env_set(LANE_BUFFER_ENV_VAR, "1") };
             assert_eq!(resolve_lane_buffer(), LANE_BUFFER_MIN);
             unsafe { remove_env(LANE_BUFFER_ENV_VAR) };
         }
@@ -1308,7 +1308,7 @@ mod tests {
         #[test]
         fn lane_buffer_clamps_above_cap() {
             let _g = ENV_TEST_MUTEX.lock().unwrap();
-            unsafe { set_env(LANE_BUFFER_ENV_VAR, "9999999") };
+            unsafe { env_set(LANE_BUFFER_ENV_VAR, "9999999") };
             assert_eq!(resolve_lane_buffer(), LANE_BUFFER_MAX);
             unsafe { remove_env(LANE_BUFFER_ENV_VAR) };
         }
@@ -1330,7 +1330,7 @@ mod tests {
         #[test]
         fn max_subs_per_uri_floors_at_one() {
             let _g = ENV_TEST_MUTEX.lock().unwrap();
-            unsafe { set_env(MAX_SUBS_PER_URI_ENV_VAR, "0") };
+            unsafe { env_set(MAX_SUBS_PER_URI_ENV_VAR, "0") };
             assert_eq!(resolve_max_subs_per_uri(), MAX_SUBS_PER_URI_MIN);
             unsafe { remove_env(MAX_SUBS_PER_URI_ENV_VAR) };
         }
@@ -1345,7 +1345,7 @@ mod tests {
         #[test]
         fn max_subs_total_floors_at_one() {
             let _g = ENV_TEST_MUTEX.lock().unwrap();
-            unsafe { set_env(MAX_SUBS_TOTAL_ENV_VAR, "0") };
+            unsafe { env_set(MAX_SUBS_TOTAL_ENV_VAR, "0") };
             assert_eq!(resolve_max_subs_total(), MAX_SUBS_TOTAL_MIN);
             unsafe { remove_env(MAX_SUBS_TOTAL_ENV_VAR) };
         }
@@ -1360,7 +1360,7 @@ mod tests {
         #[test]
         fn lag_policy_default_parses_block_slow() {
             let _g = ENV_TEST_MUTEX.lock().unwrap();
-            unsafe { set_env(LAG_POLICY_DEFAULT_ENV_VAR, "block_slow") };
+            unsafe { env_set(LAG_POLICY_DEFAULT_ENV_VAR, "block_slow") };
             assert_eq!(resolve_lag_policy_default(), LagPolicy::BlockSlow);
             unsafe { remove_env(LAG_POLICY_DEFAULT_ENV_VAR) };
         }
@@ -1368,7 +1368,7 @@ mod tests {
         #[test]
         fn lag_policy_default_parses_drop_oldest() {
             let _g = ENV_TEST_MUTEX.lock().unwrap();
-            unsafe { set_env(LAG_POLICY_DEFAULT_ENV_VAR, "drop_oldest") };
+            unsafe { env_set(LAG_POLICY_DEFAULT_ENV_VAR, "drop_oldest") };
             assert_eq!(resolve_lag_policy_default(), LagPolicy::DropOldest);
             unsafe { remove_env(LAG_POLICY_DEFAULT_ENV_VAR) };
         }
@@ -1376,7 +1376,7 @@ mod tests {
         #[test]
         fn lag_policy_default_parses_drop_newest() {
             let _g = ENV_TEST_MUTEX.lock().unwrap();
-            unsafe { set_env(LAG_POLICY_DEFAULT_ENV_VAR, "drop_newest") };
+            unsafe { env_set(LAG_POLICY_DEFAULT_ENV_VAR, "drop_newest") };
             assert_eq!(resolve_lag_policy_default(), LagPolicy::DropNewest);
             unsafe { remove_env(LAG_POLICY_DEFAULT_ENV_VAR) };
         }
@@ -1384,7 +1384,7 @@ mod tests {
         #[test]
         fn lag_policy_default_falls_back_on_unknown() {
             let _g = ENV_TEST_MUTEX.lock().unwrap();
-            unsafe { set_env(LAG_POLICY_DEFAULT_ENV_VAR, "BlockSlow") };
+            unsafe { env_set(LAG_POLICY_DEFAULT_ENV_VAR, "BlockSlow") };
             // Wire form is snake_case — UpperCamelCase parses as None.
             assert_eq!(resolve_lag_policy_default(), LagPolicy::Snapshot);
             unsafe { remove_env(LAG_POLICY_DEFAULT_ENV_VAR) };
@@ -1400,7 +1400,7 @@ mod tests {
         #[test]
         fn bp_block_timeout_clamps_to_floor() {
             let _g = ENV_TEST_MUTEX.lock().unwrap();
-            unsafe { set_env(BP_BLOCK_TIMEOUT_MS_ENV_VAR, "1") };
+            unsafe { env_set(BP_BLOCK_TIMEOUT_MS_ENV_VAR, "1") };
             assert_eq!(resolve_bp_block_timeout_ms(), BP_BLOCK_TIMEOUT_MS_MIN);
             unsafe { remove_env(BP_BLOCK_TIMEOUT_MS_ENV_VAR) };
         }
@@ -1422,7 +1422,7 @@ mod tests {
         #[test]
         fn replay_window_bytes_clamps_to_floor() {
             let _g = ENV_TEST_MUTEX.lock().unwrap();
-            unsafe { set_env(REPLAY_WINDOW_BYTES_ENV_VAR, "1") };
+            unsafe { env_set(REPLAY_WINDOW_BYTES_ENV_VAR, "1") };
             assert_eq!(resolve_replay_window_bytes(), REPLAY_WINDOW_BYTES_MIN);
             unsafe { remove_env(REPLAY_WINDOW_BYTES_ENV_VAR) };
         }
@@ -1445,7 +1445,7 @@ mod tests {
                 let _guard = ENV_TEST_MUTEX.lock().unwrap();
                 // SAFETY: Holding ENV_TEST_MUTEX, no concurrent env access
                 unsafe {
-                    set_env(CONNECT_TIMEOUT_ENV_VAR, "120");
+                    env_set(CONNECT_TIMEOUT_ENV_VAR, "120");
                 }
                 let result = resolve_connect_timeout(Some(45));
                 // SAFETY: Holding ENV_TEST_MUTEX, no concurrent env access
@@ -1460,7 +1460,7 @@ mod tests {
                 let _guard = ENV_TEST_MUTEX.lock().unwrap();
                 // SAFETY: Holding ENV_TEST_MUTEX, no concurrent env access
                 unsafe {
-                    set_env(CONNECT_TIMEOUT_ENV_VAR, "90");
+                    env_set(CONNECT_TIMEOUT_ENV_VAR, "90");
                 }
                 let result = resolve_connect_timeout(None);
                 // SAFETY: Holding ENV_TEST_MUTEX, no concurrent env access
@@ -1486,7 +1486,7 @@ mod tests {
                 let _guard = ENV_TEST_MUTEX.lock().unwrap();
                 // SAFETY: Holding ENV_TEST_MUTEX, no concurrent env access
                 unsafe {
-                    set_env(CONNECT_TIMEOUT_ENV_VAR, "invalid");
+                    env_set(CONNECT_TIMEOUT_ENV_VAR, "invalid");
                 }
                 let result = resolve_connect_timeout(None);
                 // SAFETY: Holding ENV_TEST_MUTEX, no concurrent env access
@@ -1501,7 +1501,7 @@ mod tests {
                 let _guard = ENV_TEST_MUTEX.lock().unwrap();
                 // SAFETY: Holding ENV_TEST_MUTEX, no concurrent env access
                 unsafe {
-                    set_env(CONNECT_TIMEOUT_ENV_VAR, "-10");
+                    env_set(CONNECT_TIMEOUT_ENV_VAR, "-10");
                 }
                 let result = resolve_connect_timeout(None);
                 // SAFETY: Holding ENV_TEST_MUTEX, no concurrent env access
@@ -1527,7 +1527,7 @@ mod tests {
                 let _guard = ENV_TEST_MUTEX.lock().unwrap();
                 // SAFETY: Holding ENV_TEST_MUTEX, no concurrent env access
                 unsafe {
-                    set_env(COMMAND_TIMEOUT_ENV_VAR, "300");
+                    env_set(COMMAND_TIMEOUT_ENV_VAR, "300");
                 }
                 let result = resolve_command_timeout(Some(60));
                 // SAFETY: Holding ENV_TEST_MUTEX, no concurrent env access
@@ -1542,7 +1542,7 @@ mod tests {
                 let _guard = ENV_TEST_MUTEX.lock().unwrap();
                 // SAFETY: Holding ENV_TEST_MUTEX, no concurrent env access
                 unsafe {
-                    set_env(COMMAND_TIMEOUT_ENV_VAR, "240");
+                    env_set(COMMAND_TIMEOUT_ENV_VAR, "240");
                 }
                 let result = resolve_command_timeout(None);
                 // SAFETY: Holding ENV_TEST_MUTEX, no concurrent env access
@@ -1568,7 +1568,7 @@ mod tests {
                 let _guard = ENV_TEST_MUTEX.lock().unwrap();
                 // SAFETY: Holding ENV_TEST_MUTEX, no concurrent env access
                 unsafe {
-                    set_env(COMMAND_TIMEOUT_ENV_VAR, "not_a_number");
+                    env_set(COMMAND_TIMEOUT_ENV_VAR, "not_a_number");
                 }
                 let result = resolve_command_timeout(None);
                 // SAFETY: Holding ENV_TEST_MUTEX, no concurrent env access
@@ -1593,7 +1593,7 @@ mod tests {
                 let _guard = ENV_TEST_MUTEX.lock().unwrap();
                 // SAFETY: Holding ENV_TEST_MUTEX, no concurrent env access
                 unsafe {
-                    set_env(MAX_RETRIES_ENV_VAR, "10");
+                    env_set(MAX_RETRIES_ENV_VAR, "10");
                 }
                 let result = resolve_max_retries(Some(2));
                 // SAFETY: Holding ENV_TEST_MUTEX, no concurrent env access
@@ -1608,7 +1608,7 @@ mod tests {
                 let _guard = ENV_TEST_MUTEX.lock().unwrap();
                 // SAFETY: Holding ENV_TEST_MUTEX, no concurrent env access
                 unsafe {
-                    set_env(MAX_RETRIES_ENV_VAR, "7");
+                    env_set(MAX_RETRIES_ENV_VAR, "7");
                 }
                 let result = resolve_max_retries(None);
                 // SAFETY: Holding ENV_TEST_MUTEX, no concurrent env access
@@ -1640,7 +1640,7 @@ mod tests {
                 let _guard = ENV_TEST_MUTEX.lock().unwrap();
                 // SAFETY: Holding ENV_TEST_MUTEX, no concurrent env access
                 unsafe {
-                    set_env(MAX_RETRIES_ENV_VAR, "abc");
+                    env_set(MAX_RETRIES_ENV_VAR, "abc");
                 }
                 let result = resolve_max_retries(None);
                 // SAFETY: Holding ENV_TEST_MUTEX, no concurrent env access
@@ -1665,7 +1665,7 @@ mod tests {
                 let _guard = ENV_TEST_MUTEX.lock().unwrap();
                 // SAFETY: Holding ENV_TEST_MUTEX, no concurrent env access
                 unsafe {
-                    set_env(RETRY_DELAY_MS_ENV_VAR, "5000");
+                    env_set(RETRY_DELAY_MS_ENV_VAR, "5000");
                 }
                 let result = resolve_retry_delay(Some(500));
                 // SAFETY: Holding ENV_TEST_MUTEX, no concurrent env access
@@ -1680,7 +1680,7 @@ mod tests {
                 let _guard = ENV_TEST_MUTEX.lock().unwrap();
                 // SAFETY: Holding ENV_TEST_MUTEX, no concurrent env access
                 unsafe {
-                    set_env(RETRY_DELAY_MS_ENV_VAR, "3000");
+                    env_set(RETRY_DELAY_MS_ENV_VAR, "3000");
                 }
                 let result = resolve_retry_delay(None);
                 // SAFETY: Holding ENV_TEST_MUTEX, no concurrent env access
@@ -1706,7 +1706,7 @@ mod tests {
                 let _guard = ENV_TEST_MUTEX.lock().unwrap();
                 // SAFETY: Holding ENV_TEST_MUTEX, no concurrent env access
                 unsafe {
-                    set_env(RETRY_DELAY_MS_ENV_VAR, "xyz");
+                    env_set(RETRY_DELAY_MS_ENV_VAR, "xyz");
                 }
                 let result = resolve_retry_delay(None);
                 // SAFETY: Holding ENV_TEST_MUTEX, no concurrent env access
@@ -1741,7 +1741,7 @@ mod tests {
                 let _guard = ENV_TEST_MUTEX.lock().unwrap();
                 // SAFETY: Holding ENV_TEST_MUTEX, no concurrent env access
                 unsafe {
-                    set_env(INACTIVITY_TIMEOUT_ENV_VAR, "600");
+                    env_set(INACTIVITY_TIMEOUT_ENV_VAR, "600");
                 }
                 let result = resolve_inactivity_timeout();
                 // SAFETY: Holding ENV_TEST_MUTEX, no concurrent env access
@@ -1756,7 +1756,7 @@ mod tests {
                 let _guard = ENV_TEST_MUTEX.lock().unwrap();
                 // SAFETY: Holding ENV_TEST_MUTEX, no concurrent env access
                 unsafe {
-                    set_env(INACTIVITY_TIMEOUT_ENV_VAR, "invalid");
+                    env_set(INACTIVITY_TIMEOUT_ENV_VAR, "invalid");
                 }
                 let result = resolve_inactivity_timeout();
                 // SAFETY: Holding ENV_TEST_MUTEX, no concurrent env access
@@ -1787,7 +1787,7 @@ mod tests {
                 let _guard = ENV_TEST_MUTEX.lock().unwrap();
                 // SAFETY: Holding ENV_TEST_MUTEX, no concurrent env access
                 unsafe {
-                    set_env(COMPRESSION_ENV_VAR, "true");
+                    env_set(COMPRESSION_ENV_VAR, "true");
                 }
                 let result = resolve_compression(Some(false));
                 // SAFETY: Holding ENV_TEST_MUTEX, no concurrent env access
@@ -1802,7 +1802,7 @@ mod tests {
                 let _guard = ENV_TEST_MUTEX.lock().unwrap();
                 // SAFETY: Holding ENV_TEST_MUTEX, no concurrent env access
                 unsafe {
-                    set_env(COMPRESSION_ENV_VAR, "true");
+                    env_set(COMPRESSION_ENV_VAR, "true");
                 }
                 let result = resolve_compression(None);
                 // SAFETY: Holding ENV_TEST_MUTEX, no concurrent env access
@@ -1817,7 +1817,7 @@ mod tests {
                 let _guard = ENV_TEST_MUTEX.lock().unwrap();
                 // SAFETY: Holding ENV_TEST_MUTEX, no concurrent env access
                 unsafe {
-                    set_env(COMPRESSION_ENV_VAR, "TRUE");
+                    env_set(COMPRESSION_ENV_VAR, "TRUE");
                 }
                 let result = resolve_compression(None);
                 // SAFETY: Holding ENV_TEST_MUTEX, no concurrent env access
@@ -1832,7 +1832,7 @@ mod tests {
                 let _guard = ENV_TEST_MUTEX.lock().unwrap();
                 // SAFETY: Holding ENV_TEST_MUTEX, no concurrent env access
                 unsafe {
-                    set_env(COMPRESSION_ENV_VAR, "TrUe");
+                    env_set(COMPRESSION_ENV_VAR, "TrUe");
                 }
                 let result = resolve_compression(None);
                 // SAFETY: Holding ENV_TEST_MUTEX, no concurrent env access
@@ -1847,7 +1847,7 @@ mod tests {
                 let _guard = ENV_TEST_MUTEX.lock().unwrap();
                 // SAFETY: Holding ENV_TEST_MUTEX, no concurrent env access
                 unsafe {
-                    set_env(COMPRESSION_ENV_VAR, "1");
+                    env_set(COMPRESSION_ENV_VAR, "1");
                 }
                 let result = resolve_compression(None);
                 // SAFETY: Holding ENV_TEST_MUTEX, no concurrent env access
@@ -1862,7 +1862,7 @@ mod tests {
                 let _guard = ENV_TEST_MUTEX.lock().unwrap();
                 // SAFETY: Holding ENV_TEST_MUTEX, no concurrent env access
                 unsafe {
-                    set_env(COMPRESSION_ENV_VAR, "false");
+                    env_set(COMPRESSION_ENV_VAR, "false");
                 }
                 let result = resolve_compression(None);
                 // SAFETY: Holding ENV_TEST_MUTEX, no concurrent env access
@@ -1877,7 +1877,7 @@ mod tests {
                 let _guard = ENV_TEST_MUTEX.lock().unwrap();
                 // SAFETY: Holding ENV_TEST_MUTEX, no concurrent env access
                 unsafe {
-                    set_env(COMPRESSION_ENV_VAR, "0");
+                    env_set(COMPRESSION_ENV_VAR, "0");
                 }
                 let result = resolve_compression(None);
                 // SAFETY: Holding ENV_TEST_MUTEX, no concurrent env access
@@ -1892,7 +1892,7 @@ mod tests {
                 let _guard = ENV_TEST_MUTEX.lock().unwrap();
                 // SAFETY: Holding ENV_TEST_MUTEX, no concurrent env access
                 unsafe {
-                    set_env(COMPRESSION_ENV_VAR, "yes");
+                    env_set(COMPRESSION_ENV_VAR, "yes");
                 }
                 let result = resolve_compression(None);
                 // SAFETY: Holding ENV_TEST_MUTEX, no concurrent env access
@@ -1996,7 +1996,7 @@ mod tests {
             fn test_param_takes_priority_over_env() {
                 let _guard = ENV_TEST_MUTEX.lock().unwrap();
                 // SAFETY: Holding ENV_TEST_MUTEX, no concurrent env access
-                unsafe { set_env(SHELL_INACTIVITY_TTL_ENV_VAR, "300") };
+                unsafe { env_set(SHELL_INACTIVITY_TTL_ENV_VAR, "300") };
                 let result = resolve_shell_inactivity_ttl(Some(60));
                 // SAFETY: Holding ENV_TEST_MUTEX, no concurrent env access
                 unsafe { remove_env(SHELL_INACTIVITY_TTL_ENV_VAR) };
@@ -2007,7 +2007,7 @@ mod tests {
             fn test_uses_env_var_when_no_param() {
                 let _guard = ENV_TEST_MUTEX.lock().unwrap();
                 // SAFETY: Holding ENV_TEST_MUTEX, no concurrent env access
-                unsafe { set_env(SHELL_INACTIVITY_TTL_ENV_VAR, "900") };
+                unsafe { env_set(SHELL_INACTIVITY_TTL_ENV_VAR, "900") };
                 let result = resolve_shell_inactivity_ttl(None);
                 // SAFETY: Holding ENV_TEST_MUTEX, no concurrent env access
                 unsafe { remove_env(SHELL_INACTIVITY_TTL_ENV_VAR) };
@@ -2032,7 +2032,7 @@ mod tests {
             fn test_ignores_invalid_env_var() {
                 let _guard = ENV_TEST_MUTEX.lock().unwrap();
                 // SAFETY: Holding ENV_TEST_MUTEX, no concurrent env access
-                unsafe { set_env(SHELL_INACTIVITY_TTL_ENV_VAR, "invalid") };
+                unsafe { env_set(SHELL_INACTIVITY_TTL_ENV_VAR, "invalid") };
                 let result = resolve_shell_inactivity_ttl(None);
                 // SAFETY: Holding ENV_TEST_MUTEX, no concurrent env access
                 unsafe { remove_env(SHELL_INACTIVITY_TTL_ENV_VAR) };
@@ -2053,7 +2053,7 @@ mod tests {
             fn test_param_takes_priority_over_env() {
                 let _guard = ENV_TEST_MUTEX.lock().unwrap();
                 // SAFETY: Holding ENV_TEST_MUTEX, no concurrent env access
-                unsafe { set_env(SHELL_MAX_BUFFER_SIZE_ENV_VAR, "1g") };
+                unsafe { env_set(SHELL_MAX_BUFFER_SIZE_ENV_VAR, "1g") };
                 let result = resolve_shell_max_buffer_size(Some("5m"));
                 // SAFETY: Holding ENV_TEST_MUTEX, no concurrent env access
                 unsafe { remove_env(SHELL_MAX_BUFFER_SIZE_ENV_VAR) };
@@ -2064,7 +2064,7 @@ mod tests {
             fn test_uses_env_var_when_no_param() {
                 let _guard = ENV_TEST_MUTEX.lock().unwrap();
                 // SAFETY: Holding ENV_TEST_MUTEX, no concurrent env access
-                unsafe { set_env(SHELL_MAX_BUFFER_SIZE_ENV_VAR, "20m") };
+                unsafe { env_set(SHELL_MAX_BUFFER_SIZE_ENV_VAR, "20m") };
                 let result = resolve_shell_max_buffer_size(None);
                 // SAFETY: Holding ENV_TEST_MUTEX, no concurrent env access
                 unsafe { remove_env(SHELL_MAX_BUFFER_SIZE_ENV_VAR) };
@@ -2095,7 +2095,7 @@ mod tests {
             fn test_ignores_invalid_env_var() {
                 let _guard = ENV_TEST_MUTEX.lock().unwrap();
                 // SAFETY: Holding ENV_TEST_MUTEX, no concurrent env access
-                unsafe { set_env(SHELL_MAX_BUFFER_SIZE_ENV_VAR, "invalid") };
+                unsafe { env_set(SHELL_MAX_BUFFER_SIZE_ENV_VAR, "invalid") };
                 let result = resolve_shell_max_buffer_size(None);
                 // SAFETY: Holding ENV_TEST_MUTEX, no concurrent env access
                 unsafe { remove_env(SHELL_MAX_BUFFER_SIZE_ENV_VAR) };
@@ -2119,7 +2119,7 @@ mod tests {
             fn test_uses_env_var_when_in_range() {
                 let _guard = ENV_TEST_MUTEX.lock().unwrap();
                 // SAFETY: Holding ENV_TEST_MUTEX, no concurrent env access
-                unsafe { set_env(COMMAND_BROADCAST_CAP_ENV_VAR, "2048") };
+                unsafe { env_set(COMMAND_BROADCAST_CAP_ENV_VAR, "2048") };
                 let result = resolve_command_broadcast_cap();
                 // SAFETY: Holding ENV_TEST_MUTEX, no concurrent env access
                 unsafe { remove_env(COMMAND_BROADCAST_CAP_ENV_VAR) };
@@ -2130,7 +2130,7 @@ mod tests {
             fn test_clamps_to_floor() {
                 let _guard = ENV_TEST_MUTEX.lock().unwrap();
                 // SAFETY: Holding ENV_TEST_MUTEX, no concurrent env access
-                unsafe { set_env(COMMAND_BROADCAST_CAP_ENV_VAR, "1") };
+                unsafe { env_set(COMMAND_BROADCAST_CAP_ENV_VAR, "1") };
                 let result = resolve_command_broadcast_cap();
                 // SAFETY: Holding ENV_TEST_MUTEX, no concurrent env access
                 unsafe { remove_env(COMMAND_BROADCAST_CAP_ENV_VAR) };
@@ -2141,7 +2141,7 @@ mod tests {
             fn test_clamps_to_cap() {
                 let _guard = ENV_TEST_MUTEX.lock().unwrap();
                 // SAFETY: Holding ENV_TEST_MUTEX, no concurrent env access
-                unsafe { set_env(COMMAND_BROADCAST_CAP_ENV_VAR, "9999999") };
+                unsafe { env_set(COMMAND_BROADCAST_CAP_ENV_VAR, "9999999") };
                 let result = resolve_command_broadcast_cap();
                 // SAFETY: Holding ENV_TEST_MUTEX, no concurrent env access
                 unsafe { remove_env(COMMAND_BROADCAST_CAP_ENV_VAR) };
@@ -2152,7 +2152,7 @@ mod tests {
             fn test_ignores_invalid_env_var() {
                 let _guard = ENV_TEST_MUTEX.lock().unwrap();
                 // SAFETY: Holding ENV_TEST_MUTEX, no concurrent env access
-                unsafe { set_env(COMMAND_BROADCAST_CAP_ENV_VAR, "not-a-number") };
+                unsafe { env_set(COMMAND_BROADCAST_CAP_ENV_VAR, "not-a-number") };
                 let result = resolve_command_broadcast_cap();
                 // SAFETY: Holding ENV_TEST_MUTEX, no concurrent env access
                 unsafe { remove_env(COMMAND_BROADCAST_CAP_ENV_VAR) };
@@ -2185,7 +2185,7 @@ mod tests {
             fn test_uses_env_var_when_in_range() {
                 let _guard = ENV_TEST_MUTEX.lock().unwrap();
                 // SAFETY: Holding ENV_TEST_MUTEX, no concurrent env access
-                unsafe { set_env(SHELL_BROADCAST_CAP_ENV_VAR, "2048") };
+                unsafe { env_set(SHELL_BROADCAST_CAP_ENV_VAR, "2048") };
                 let result = resolve_shell_broadcast_cap();
                 // SAFETY: Holding ENV_TEST_MUTEX, no concurrent env access
                 unsafe { remove_env(SHELL_BROADCAST_CAP_ENV_VAR) };
@@ -2196,7 +2196,7 @@ mod tests {
             fn test_clamps_to_floor() {
                 let _guard = ENV_TEST_MUTEX.lock().unwrap();
                 // SAFETY: Holding ENV_TEST_MUTEX, no concurrent env access
-                unsafe { set_env(SHELL_BROADCAST_CAP_ENV_VAR, "1") };
+                unsafe { env_set(SHELL_BROADCAST_CAP_ENV_VAR, "1") };
                 let result = resolve_shell_broadcast_cap();
                 // SAFETY: Holding ENV_TEST_MUTEX, no concurrent env access
                 unsafe { remove_env(SHELL_BROADCAST_CAP_ENV_VAR) };
@@ -2207,7 +2207,7 @@ mod tests {
             fn test_clamps_to_cap() {
                 let _guard = ENV_TEST_MUTEX.lock().unwrap();
                 // SAFETY: Holding ENV_TEST_MUTEX, no concurrent env access
-                unsafe { set_env(SHELL_BROADCAST_CAP_ENV_VAR, "9999999") };
+                unsafe { env_set(SHELL_BROADCAST_CAP_ENV_VAR, "9999999") };
                 let result = resolve_shell_broadcast_cap();
                 // SAFETY: Holding ENV_TEST_MUTEX, no concurrent env access
                 unsafe { remove_env(SHELL_BROADCAST_CAP_ENV_VAR) };
@@ -2218,7 +2218,7 @@ mod tests {
             fn test_ignores_invalid_env_var() {
                 let _guard = ENV_TEST_MUTEX.lock().unwrap();
                 // SAFETY: Holding ENV_TEST_MUTEX, no concurrent env access
-                unsafe { set_env(SHELL_BROADCAST_CAP_ENV_VAR, "not-a-number") };
+                unsafe { env_set(SHELL_BROADCAST_CAP_ENV_VAR, "not-a-number") };
                 let result = resolve_shell_broadcast_cap();
                 // SAFETY: Holding ENV_TEST_MUTEX, no concurrent env access
                 unsafe { remove_env(SHELL_BROADCAST_CAP_ENV_VAR) };
@@ -2251,7 +2251,7 @@ mod tests {
             fn test_uses_env_var_when_in_range() {
                 let _guard = ENV_TEST_MUTEX.lock().unwrap();
                 // SAFETY: Holding ENV_TEST_MUTEX, no concurrent env access
-                unsafe { set_env(TRANSFER_BROADCAST_CAP_ENV_VAR, "512") };
+                unsafe { env_set(TRANSFER_BROADCAST_CAP_ENV_VAR, "512") };
                 let result = resolve_transfer_broadcast_cap();
                 // SAFETY: Holding ENV_TEST_MUTEX, no concurrent env access
                 unsafe { remove_env(TRANSFER_BROADCAST_CAP_ENV_VAR) };
@@ -2262,7 +2262,7 @@ mod tests {
             fn test_clamps_to_floor() {
                 let _guard = ENV_TEST_MUTEX.lock().unwrap();
                 // SAFETY: Holding ENV_TEST_MUTEX, no concurrent env access
-                unsafe { set_env(TRANSFER_BROADCAST_CAP_ENV_VAR, "1") };
+                unsafe { env_set(TRANSFER_BROADCAST_CAP_ENV_VAR, "1") };
                 let result = resolve_transfer_broadcast_cap();
                 // SAFETY: Holding ENV_TEST_MUTEX, no concurrent env access
                 unsafe { remove_env(TRANSFER_BROADCAST_CAP_ENV_VAR) };
@@ -2273,7 +2273,7 @@ mod tests {
             fn test_clamps_to_cap() {
                 let _guard = ENV_TEST_MUTEX.lock().unwrap();
                 // SAFETY: Holding ENV_TEST_MUTEX, no concurrent env access
-                unsafe { set_env(TRANSFER_BROADCAST_CAP_ENV_VAR, "9999999") };
+                unsafe { env_set(TRANSFER_BROADCAST_CAP_ENV_VAR, "9999999") };
                 let result = resolve_transfer_broadcast_cap();
                 // SAFETY: Holding ENV_TEST_MUTEX, no concurrent env access
                 unsafe { remove_env(TRANSFER_BROADCAST_CAP_ENV_VAR) };
@@ -2284,7 +2284,7 @@ mod tests {
             fn test_ignores_invalid_env_var() {
                 let _guard = ENV_TEST_MUTEX.lock().unwrap();
                 // SAFETY: Holding ENV_TEST_MUTEX, no concurrent env access
-                unsafe { set_env(TRANSFER_BROADCAST_CAP_ENV_VAR, "not-a-number") };
+                unsafe { env_set(TRANSFER_BROADCAST_CAP_ENV_VAR, "not-a-number") };
                 let result = resolve_transfer_broadcast_cap();
                 // SAFETY: Holding ENV_TEST_MUTEX, no concurrent env access
                 unsafe { remove_env(TRANSFER_BROADCAST_CAP_ENV_VAR) };
@@ -2317,7 +2317,7 @@ mod tests {
             fn test_uses_env_var_when_in_range() {
                 let _guard = ENV_TEST_MUTEX.lock().unwrap();
                 // SAFETY: Holding ENV_TEST_MUTEX, no concurrent env access
-                unsafe { set_env(SESSION_BROADCAST_CAP_ENV_VAR, "1024") };
+                unsafe { env_set(SESSION_BROADCAST_CAP_ENV_VAR, "1024") };
                 let result = resolve_session_broadcast_cap();
                 // SAFETY: Holding ENV_TEST_MUTEX, no concurrent env access
                 unsafe { remove_env(SESSION_BROADCAST_CAP_ENV_VAR) };
@@ -2328,7 +2328,7 @@ mod tests {
             fn test_clamps_to_floor() {
                 let _guard = ENV_TEST_MUTEX.lock().unwrap();
                 // SAFETY: Holding ENV_TEST_MUTEX, no concurrent env access
-                unsafe { set_env(SESSION_BROADCAST_CAP_ENV_VAR, "1") };
+                unsafe { env_set(SESSION_BROADCAST_CAP_ENV_VAR, "1") };
                 let result = resolve_session_broadcast_cap();
                 // SAFETY: Holding ENV_TEST_MUTEX, no concurrent env access
                 unsafe { remove_env(SESSION_BROADCAST_CAP_ENV_VAR) };
@@ -2339,7 +2339,7 @@ mod tests {
             fn test_clamps_to_cap() {
                 let _guard = ENV_TEST_MUTEX.lock().unwrap();
                 // SAFETY: Holding ENV_TEST_MUTEX, no concurrent env access
-                unsafe { set_env(SESSION_BROADCAST_CAP_ENV_VAR, "9999999") };
+                unsafe { env_set(SESSION_BROADCAST_CAP_ENV_VAR, "9999999") };
                 let result = resolve_session_broadcast_cap();
                 // SAFETY: Holding ENV_TEST_MUTEX, no concurrent env access
                 unsafe { remove_env(SESSION_BROADCAST_CAP_ENV_VAR) };
@@ -2350,7 +2350,7 @@ mod tests {
             fn test_ignores_invalid_env_var() {
                 let _guard = ENV_TEST_MUTEX.lock().unwrap();
                 // SAFETY: Holding ENV_TEST_MUTEX, no concurrent env access
-                unsafe { set_env(SESSION_BROADCAST_CAP_ENV_VAR, "not-a-number") };
+                unsafe { env_set(SESSION_BROADCAST_CAP_ENV_VAR, "not-a-number") };
                 let result = resolve_session_broadcast_cap();
                 // SAFETY: Holding ENV_TEST_MUTEX, no concurrent env access
                 unsafe { remove_env(SESSION_BROADCAST_CAP_ENV_VAR) };
@@ -2384,7 +2384,7 @@ mod tests {
             fn test_uses_env_var_when_in_range() {
                 let _guard = ENV_TEST_MUTEX.lock().unwrap();
                 // SAFETY: Holding ENV_TEST_MUTEX, no concurrent env access
-                unsafe { set_env(FORWARD_BROADCAST_CAP_ENV_VAR, "1024") };
+                unsafe { env_set(FORWARD_BROADCAST_CAP_ENV_VAR, "1024") };
                 let result = resolve_forward_broadcast_cap();
                 // SAFETY: Holding ENV_TEST_MUTEX, no concurrent env access
                 unsafe { remove_env(FORWARD_BROADCAST_CAP_ENV_VAR) };
@@ -2395,7 +2395,7 @@ mod tests {
             fn test_clamps_to_floor() {
                 let _guard = ENV_TEST_MUTEX.lock().unwrap();
                 // SAFETY: Holding ENV_TEST_MUTEX, no concurrent env access
-                unsafe { set_env(FORWARD_BROADCAST_CAP_ENV_VAR, "1") };
+                unsafe { env_set(FORWARD_BROADCAST_CAP_ENV_VAR, "1") };
                 let result = resolve_forward_broadcast_cap();
                 // SAFETY: Holding ENV_TEST_MUTEX, no concurrent env access
                 unsafe { remove_env(FORWARD_BROADCAST_CAP_ENV_VAR) };
@@ -2406,7 +2406,7 @@ mod tests {
             fn test_clamps_to_cap() {
                 let _guard = ENV_TEST_MUTEX.lock().unwrap();
                 // SAFETY: Holding ENV_TEST_MUTEX, no concurrent env access
-                unsafe { set_env(FORWARD_BROADCAST_CAP_ENV_VAR, "9999999") };
+                unsafe { env_set(FORWARD_BROADCAST_CAP_ENV_VAR, "9999999") };
                 let result = resolve_forward_broadcast_cap();
                 // SAFETY: Holding ENV_TEST_MUTEX, no concurrent env access
                 unsafe { remove_env(FORWARD_BROADCAST_CAP_ENV_VAR) };
@@ -2417,7 +2417,7 @@ mod tests {
             fn test_ignores_invalid_env_var() {
                 let _guard = ENV_TEST_MUTEX.lock().unwrap();
                 // SAFETY: Holding ENV_TEST_MUTEX, no concurrent env access
-                unsafe { set_env(FORWARD_BROADCAST_CAP_ENV_VAR, "not-a-number") };
+                unsafe { env_set(FORWARD_BROADCAST_CAP_ENV_VAR, "not-a-number") };
                 let result = resolve_forward_broadcast_cap();
                 // SAFETY: Holding ENV_TEST_MUTEX, no concurrent env access
                 unsafe { remove_env(FORWARD_BROADCAST_CAP_ENV_VAR) };
@@ -2450,7 +2450,7 @@ mod tests {
             fn test_uses_env_var_when_in_range() {
                 let _guard = ENV_TEST_MUTEX.lock().unwrap();
                 // SAFETY: Holding ENV_TEST_MUTEX, no concurrent env access
-                unsafe { set_env(NOTIFY_DEBOUNCE_MS_ENV_VAR, "200") };
+                unsafe { env_set(NOTIFY_DEBOUNCE_MS_ENV_VAR, "200") };
                 let result = resolve_notify_debounce_ms();
                 // SAFETY: Holding ENV_TEST_MUTEX, no concurrent env access
                 unsafe { remove_env(NOTIFY_DEBOUNCE_MS_ENV_VAR) };
@@ -2461,7 +2461,7 @@ mod tests {
             fn test_clamps_to_floor() {
                 let _guard = ENV_TEST_MUTEX.lock().unwrap();
                 // SAFETY: Holding ENV_TEST_MUTEX, no concurrent env access
-                unsafe { set_env(NOTIFY_DEBOUNCE_MS_ENV_VAR, "0") };
+                unsafe { env_set(NOTIFY_DEBOUNCE_MS_ENV_VAR, "0") };
                 let result = resolve_notify_debounce_ms();
                 // SAFETY: Holding ENV_TEST_MUTEX, no concurrent env access
                 unsafe { remove_env(NOTIFY_DEBOUNCE_MS_ENV_VAR) };
@@ -2472,7 +2472,7 @@ mod tests {
             fn test_clamps_to_cap() {
                 let _guard = ENV_TEST_MUTEX.lock().unwrap();
                 // SAFETY: Holding ENV_TEST_MUTEX, no concurrent env access
-                unsafe { set_env(NOTIFY_DEBOUNCE_MS_ENV_VAR, "999999") };
+                unsafe { env_set(NOTIFY_DEBOUNCE_MS_ENV_VAR, "999999") };
                 let result = resolve_notify_debounce_ms();
                 // SAFETY: Holding ENV_TEST_MUTEX, no concurrent env access
                 unsafe { remove_env(NOTIFY_DEBOUNCE_MS_ENV_VAR) };
@@ -2483,7 +2483,7 @@ mod tests {
             fn test_ignores_invalid_env_var() {
                 let _guard = ENV_TEST_MUTEX.lock().unwrap();
                 // SAFETY: Holding ENV_TEST_MUTEX, no concurrent env access
-                unsafe { set_env(NOTIFY_DEBOUNCE_MS_ENV_VAR, "abc") };
+                unsafe { env_set(NOTIFY_DEBOUNCE_MS_ENV_VAR, "abc") };
                 let result = resolve_notify_debounce_ms();
                 // SAFETY: Holding ENV_TEST_MUTEX, no concurrent env access
                 unsafe { remove_env(NOTIFY_DEBOUNCE_MS_ENV_VAR) };
@@ -2507,7 +2507,7 @@ mod tests {
             fn test_clamps_to_floor() {
                 let _guard = ENV_TEST_MUTEX.lock().unwrap();
                 // SAFETY: Holding ENV_TEST_MUTEX, no concurrent env access
-                unsafe { set_env(NOTIFY_FORCE_FLUSH_MS_ENV_VAR, "10") };
+                unsafe { env_set(NOTIFY_FORCE_FLUSH_MS_ENV_VAR, "10") };
                 let result = resolve_notify_force_flush_ms();
                 // SAFETY: Holding ENV_TEST_MUTEX, no concurrent env access
                 unsafe { remove_env(NOTIFY_FORCE_FLUSH_MS_ENV_VAR) };
@@ -2518,7 +2518,7 @@ mod tests {
             fn test_clamps_to_cap() {
                 let _guard = ENV_TEST_MUTEX.lock().unwrap();
                 // SAFETY: Holding ENV_TEST_MUTEX, no concurrent env access
-                unsafe { set_env(NOTIFY_FORCE_FLUSH_MS_ENV_VAR, "9999999") };
+                unsafe { env_set(NOTIFY_FORCE_FLUSH_MS_ENV_VAR, "9999999") };
                 let result = resolve_notify_force_flush_ms();
                 // SAFETY: Holding ENV_TEST_MUTEX, no concurrent env access
                 unsafe { remove_env(NOTIFY_FORCE_FLUSH_MS_ENV_VAR) };
@@ -2542,7 +2542,7 @@ mod tests {
             fn test_clamps_to_floor() {
                 let _guard = ENV_TEST_MUTEX.lock().unwrap();
                 // SAFETY: Holding ENV_TEST_MUTEX, no concurrent env access
-                unsafe { set_env(NOTIFY_KEEPALIVE_S_ENV_VAR, "1") };
+                unsafe { env_set(NOTIFY_KEEPALIVE_S_ENV_VAR, "1") };
                 let result = resolve_notify_keepalive_s();
                 // SAFETY: Holding ENV_TEST_MUTEX, no concurrent env access
                 unsafe { remove_env(NOTIFY_KEEPALIVE_S_ENV_VAR) };
@@ -2553,7 +2553,7 @@ mod tests {
             fn test_clamps_to_cap() {
                 let _guard = ENV_TEST_MUTEX.lock().unwrap();
                 // SAFETY: Holding ENV_TEST_MUTEX, no concurrent env access
-                unsafe { set_env(NOTIFY_KEEPALIVE_S_ENV_VAR, "999999") };
+                unsafe { env_set(NOTIFY_KEEPALIVE_S_ENV_VAR, "999999") };
                 let result = resolve_notify_keepalive_s();
                 // SAFETY: Holding ENV_TEST_MUTEX, no concurrent env access
                 unsafe { remove_env(NOTIFY_KEEPALIVE_S_ENV_VAR) };
@@ -2579,7 +2579,7 @@ mod tests {
             fn uses_env_var_when_in_range() {
                 let _guard = ENV_TEST_MUTEX.lock().unwrap();
                 // SAFETY: held mutex, no concurrent env access
-                unsafe { set_env(NOTIFY_FLUSH_NOW_MIN_MS_ENV_VAR, "250") };
+                unsafe { env_set(NOTIFY_FLUSH_NOW_MIN_MS_ENV_VAR, "250") };
                 let result = resolve_notify_flush_now_min_ms();
                 // SAFETY: held mutex, no concurrent env access
                 unsafe { remove_env(NOTIFY_FLUSH_NOW_MIN_MS_ENV_VAR) };
@@ -2590,7 +2590,7 @@ mod tests {
             fn zero_disables_the_cooldown() {
                 let _guard = ENV_TEST_MUTEX.lock().unwrap();
                 // SAFETY: held mutex, no concurrent env access
-                unsafe { set_env(NOTIFY_FLUSH_NOW_MIN_MS_ENV_VAR, "0") };
+                unsafe { env_set(NOTIFY_FLUSH_NOW_MIN_MS_ENV_VAR, "0") };
                 let result = resolve_notify_flush_now_min_ms();
                 // SAFETY: held mutex, no concurrent env access
                 unsafe { remove_env(NOTIFY_FLUSH_NOW_MIN_MS_ENV_VAR) };
@@ -2601,7 +2601,7 @@ mod tests {
             fn above_cap_clamps_down() {
                 let _guard = ENV_TEST_MUTEX.lock().unwrap();
                 // SAFETY: held mutex, no concurrent env access
-                unsafe { set_env(NOTIFY_FLUSH_NOW_MIN_MS_ENV_VAR, "999999") };
+                unsafe { env_set(NOTIFY_FLUSH_NOW_MIN_MS_ENV_VAR, "999999") };
                 let result = resolve_notify_flush_now_min_ms();
                 // SAFETY: held mutex, no concurrent env access
                 unsafe { remove_env(NOTIFY_FLUSH_NOW_MIN_MS_ENV_VAR) };
@@ -2612,7 +2612,7 @@ mod tests {
             fn invalid_value_falls_back_to_default() {
                 let _guard = ENV_TEST_MUTEX.lock().unwrap();
                 // SAFETY: held mutex, no concurrent env access
-                unsafe { set_env(NOTIFY_FLUSH_NOW_MIN_MS_ENV_VAR, "soon") };
+                unsafe { env_set(NOTIFY_FLUSH_NOW_MIN_MS_ENV_VAR, "soon") };
                 let result = resolve_notify_flush_now_min_ms();
                 // SAFETY: held mutex, no concurrent env access
                 unsafe { remove_env(NOTIFY_FLUSH_NOW_MIN_MS_ENV_VAR) };
@@ -2645,7 +2645,7 @@ mod tests {
             fn parses_bare_integer_bytes() {
                 let _guard = ENV_TEST_MUTEX.lock().unwrap();
                 // SAFETY: held mutex, no concurrent env access
-                unsafe { set_env(RESOURCE_READ_MAX_BYTES_ENV_VAR, "32768") };
+                unsafe { env_set(RESOURCE_READ_MAX_BYTES_ENV_VAR, "32768") };
                 let result = resolve_resource_read_max_bytes();
                 // SAFETY: held mutex, no concurrent env access
                 unsafe { remove_env(RESOURCE_READ_MAX_BYTES_ENV_VAR) };
@@ -2656,7 +2656,7 @@ mod tests {
             fn parses_kilobyte_suffix() {
                 let _guard = ENV_TEST_MUTEX.lock().unwrap();
                 // SAFETY: held mutex, no concurrent env access
-                unsafe { set_env(RESOURCE_READ_MAX_BYTES_ENV_VAR, "8k") };
+                unsafe { env_set(RESOURCE_READ_MAX_BYTES_ENV_VAR, "8k") };
                 let result = resolve_resource_read_max_bytes();
                 // SAFETY: held mutex, no concurrent env access
                 unsafe { remove_env(RESOURCE_READ_MAX_BYTES_ENV_VAR) };
@@ -2667,7 +2667,7 @@ mod tests {
             fn zero_disables_the_cap() {
                 let _guard = ENV_TEST_MUTEX.lock().unwrap();
                 // SAFETY: held mutex, no concurrent env access
-                unsafe { set_env(RESOURCE_READ_MAX_BYTES_ENV_VAR, "0") };
+                unsafe { env_set(RESOURCE_READ_MAX_BYTES_ENV_VAR, "0") };
                 let result = resolve_resource_read_max_bytes();
                 // SAFETY: held mutex, no concurrent env access
                 unsafe { remove_env(RESOURCE_READ_MAX_BYTES_ENV_VAR) };
@@ -2678,7 +2678,7 @@ mod tests {
             fn below_floor_clamps_up() {
                 let _guard = ENV_TEST_MUTEX.lock().unwrap();
                 // SAFETY: held mutex, no concurrent env access
-                unsafe { set_env(RESOURCE_READ_MAX_BYTES_ENV_VAR, "100") };
+                unsafe { env_set(RESOURCE_READ_MAX_BYTES_ENV_VAR, "100") };
                 let result = resolve_resource_read_max_bytes();
                 // SAFETY: held mutex, no concurrent env access
                 unsafe { remove_env(RESOURCE_READ_MAX_BYTES_ENV_VAR) };
@@ -2689,7 +2689,7 @@ mod tests {
             fn above_cap_clamps_down() {
                 let _guard = ENV_TEST_MUTEX.lock().unwrap();
                 // SAFETY: held mutex, no concurrent env access
-                unsafe { set_env(RESOURCE_READ_MAX_BYTES_ENV_VAR, "10mib") };
+                unsafe { env_set(RESOURCE_READ_MAX_BYTES_ENV_VAR, "10mib") };
                 let result = resolve_resource_read_max_bytes();
                 // SAFETY: held mutex, no concurrent env access
                 unsafe { remove_env(RESOURCE_READ_MAX_BYTES_ENV_VAR) };
@@ -2700,7 +2700,7 @@ mod tests {
             fn unknown_suffix_falls_back_to_default() {
                 let _guard = ENV_TEST_MUTEX.lock().unwrap();
                 // SAFETY: held mutex, no concurrent env access
-                unsafe { set_env(RESOURCE_READ_MAX_BYTES_ENV_VAR, "8x") };
+                unsafe { env_set(RESOURCE_READ_MAX_BYTES_ENV_VAR, "8x") };
                 let result = resolve_resource_read_max_bytes();
                 // SAFETY: held mutex, no concurrent env access
                 unsafe { remove_env(RESOURCE_READ_MAX_BYTES_ENV_VAR) };
@@ -2735,7 +2735,7 @@ mod tests {
             fn uses_env_var_when_in_range() {
                 let _guard = ENV_TEST_MUTEX.lock().unwrap();
                 // SAFETY: held mutex, no concurrent env access
-                unsafe { set_env(INLINE_PUSH_COALESCE_MS_ENV_VAR, "250") };
+                unsafe { env_set(INLINE_PUSH_COALESCE_MS_ENV_VAR, "250") };
                 let result = resolve_inline_push_coalesce_ms();
                 // SAFETY: held mutex, no concurrent env access
                 unsafe { remove_env(INLINE_PUSH_COALESCE_MS_ENV_VAR) };
@@ -2746,7 +2746,7 @@ mod tests {
             fn zero_ships_per_write() {
                 let _guard = ENV_TEST_MUTEX.lock().unwrap();
                 // SAFETY: held mutex, no concurrent env access
-                unsafe { set_env(INLINE_PUSH_COALESCE_MS_ENV_VAR, "0") };
+                unsafe { env_set(INLINE_PUSH_COALESCE_MS_ENV_VAR, "0") };
                 let result = resolve_inline_push_coalesce_ms();
                 // SAFETY: held mutex, no concurrent env access
                 unsafe { remove_env(INLINE_PUSH_COALESCE_MS_ENV_VAR) };
@@ -2757,7 +2757,7 @@ mod tests {
             fn above_cap_clamps_down() {
                 let _guard = ENV_TEST_MUTEX.lock().unwrap();
                 // SAFETY: held mutex, no concurrent env access
-                unsafe { set_env(INLINE_PUSH_COALESCE_MS_ENV_VAR, "999999") };
+                unsafe { env_set(INLINE_PUSH_COALESCE_MS_ENV_VAR, "999999") };
                 let result = resolve_inline_push_coalesce_ms();
                 // SAFETY: held mutex, no concurrent env access
                 unsafe { remove_env(INLINE_PUSH_COALESCE_MS_ENV_VAR) };
@@ -2768,7 +2768,7 @@ mod tests {
             fn invalid_value_falls_back_to_default() {
                 let _guard = ENV_TEST_MUTEX.lock().unwrap();
                 // SAFETY: held mutex, no concurrent env access
-                unsafe { set_env(INLINE_PUSH_COALESCE_MS_ENV_VAR, "later") };
+                unsafe { env_set(INLINE_PUSH_COALESCE_MS_ENV_VAR, "later") };
                 let result = resolve_inline_push_coalesce_ms();
                 // SAFETY: held mutex, no concurrent env access
                 unsafe { remove_env(INLINE_PUSH_COALESCE_MS_ENV_VAR) };
@@ -2798,7 +2798,7 @@ mod tests {
             fn parses_bare_integer_bytes() {
                 let _guard = ENV_TEST_MUTEX.lock().unwrap();
                 // SAFETY: held mutex, no concurrent env access
-                unsafe { set_env(NOTIFY_FLUSH_BYTES_ENV_VAR, "32768") };
+                unsafe { env_set(NOTIFY_FLUSH_BYTES_ENV_VAR, "32768") };
                 let result = resolve_notify_flush_bytes();
                 // SAFETY: held mutex, no concurrent env access
                 unsafe { remove_env(NOTIFY_FLUSH_BYTES_ENV_VAR) };
@@ -2809,7 +2809,7 @@ mod tests {
             fn parses_decimal_kilobyte_suffix() {
                 let _guard = ENV_TEST_MUTEX.lock().unwrap();
                 // SAFETY: held mutex
-                unsafe { set_env(NOTIFY_FLUSH_BYTES_ENV_VAR, "8k") };
+                unsafe { env_set(NOTIFY_FLUSH_BYTES_ENV_VAR, "8k") };
                 let result = resolve_notify_flush_bytes();
                 // SAFETY: held mutex
                 unsafe { remove_env(NOTIFY_FLUSH_BYTES_ENV_VAR) };
@@ -2820,7 +2820,7 @@ mod tests {
             fn parses_binary_kib_suffix() {
                 let _guard = ENV_TEST_MUTEX.lock().unwrap();
                 // SAFETY: held mutex
-                unsafe { set_env(NOTIFY_FLUSH_BYTES_ENV_VAR, "64kib") };
+                unsafe { env_set(NOTIFY_FLUSH_BYTES_ENV_VAR, "64kib") };
                 let result = resolve_notify_flush_bytes();
                 // SAFETY: held mutex
                 unsafe { remove_env(NOTIFY_FLUSH_BYTES_ENV_VAR) };
@@ -2831,7 +2831,7 @@ mod tests {
             fn zero_disables_byte_threshold() {
                 let _guard = ENV_TEST_MUTEX.lock().unwrap();
                 // SAFETY: held mutex
-                unsafe { set_env(NOTIFY_FLUSH_BYTES_ENV_VAR, "0") };
+                unsafe { env_set(NOTIFY_FLUSH_BYTES_ENV_VAR, "0") };
                 let result = resolve_notify_flush_bytes();
                 // SAFETY: held mutex
                 unsafe { remove_env(NOTIFY_FLUSH_BYTES_ENV_VAR) };
@@ -2842,7 +2842,7 @@ mod tests {
             fn below_floor_clamps_up() {
                 let _guard = ENV_TEST_MUTEX.lock().unwrap();
                 // SAFETY: held mutex
-                unsafe { set_env(NOTIFY_FLUSH_BYTES_ENV_VAR, "100") };
+                unsafe { env_set(NOTIFY_FLUSH_BYTES_ENV_VAR, "100") };
                 let result = resolve_notify_flush_bytes();
                 // SAFETY: held mutex
                 unsafe { remove_env(NOTIFY_FLUSH_BYTES_ENV_VAR) };
@@ -2853,7 +2853,7 @@ mod tests {
             fn above_cap_clamps_down() {
                 let _guard = ENV_TEST_MUTEX.lock().unwrap();
                 // SAFETY: held mutex
-                unsafe { set_env(NOTIFY_FLUSH_BYTES_ENV_VAR, "10mib") };
+                unsafe { env_set(NOTIFY_FLUSH_BYTES_ENV_VAR, "10mib") };
                 let result = resolve_notify_flush_bytes();
                 // SAFETY: held mutex
                 unsafe { remove_env(NOTIFY_FLUSH_BYTES_ENV_VAR) };
@@ -2864,7 +2864,7 @@ mod tests {
             fn unknown_suffix_falls_back_to_default() {
                 let _guard = ENV_TEST_MUTEX.lock().unwrap();
                 // SAFETY: held mutex
-                unsafe { set_env(NOTIFY_FLUSH_BYTES_ENV_VAR, "8x") };
+                unsafe { env_set(NOTIFY_FLUSH_BYTES_ENV_VAR, "8x") };
                 let result = resolve_notify_flush_bytes();
                 // SAFETY: held mutex
                 unsafe { remove_env(NOTIFY_FLUSH_BYTES_ENV_VAR) };
@@ -2897,7 +2897,7 @@ mod tests {
             fn test_uses_env_when_in_range() {
                 let _guard = ENV_TEST_MUTEX.lock().unwrap();
                 // SAFETY: Holding ENV_TEST_MUTEX, no concurrent env access
-                unsafe { set_env(PEER_GC_INTERVAL_S_ENV_VAR, "120") };
+                unsafe { env_set(PEER_GC_INTERVAL_S_ENV_VAR, "120") };
                 let result = resolve_peer_gc_interval_s();
                 // SAFETY: Holding ENV_TEST_MUTEX, no concurrent env access
                 unsafe { remove_env(PEER_GC_INTERVAL_S_ENV_VAR) };
@@ -2908,7 +2908,7 @@ mod tests {
             fn test_clamps_to_floor() {
                 let _guard = ENV_TEST_MUTEX.lock().unwrap();
                 // SAFETY: Holding ENV_TEST_MUTEX, no concurrent env access
-                unsafe { set_env(PEER_GC_INTERVAL_S_ENV_VAR, "1") };
+                unsafe { env_set(PEER_GC_INTERVAL_S_ENV_VAR, "1") };
                 let result = resolve_peer_gc_interval_s();
                 // SAFETY: Holding ENV_TEST_MUTEX, no concurrent env access
                 unsafe { remove_env(PEER_GC_INTERVAL_S_ENV_VAR) };
@@ -2919,7 +2919,7 @@ mod tests {
             fn test_clamps_to_cap() {
                 let _guard = ENV_TEST_MUTEX.lock().unwrap();
                 // SAFETY: Holding ENV_TEST_MUTEX, no concurrent env access
-                unsafe { set_env(PEER_GC_INTERVAL_S_ENV_VAR, "999999") };
+                unsafe { env_set(PEER_GC_INTERVAL_S_ENV_VAR, "999999") };
                 let result = resolve_peer_gc_interval_s();
                 // SAFETY: Holding ENV_TEST_MUTEX, no concurrent env access
                 unsafe { remove_env(PEER_GC_INTERVAL_S_ENV_VAR) };
@@ -2930,7 +2930,7 @@ mod tests {
             fn test_invalid_value_falls_back_to_default() {
                 let _guard = ENV_TEST_MUTEX.lock().unwrap();
                 // SAFETY: Holding ENV_TEST_MUTEX, no concurrent env access
-                unsafe { set_env(PEER_GC_INTERVAL_S_ENV_VAR, "not-a-number") };
+                unsafe { env_set(PEER_GC_INTERVAL_S_ENV_VAR, "not-a-number") };
                 let result = resolve_peer_gc_interval_s();
                 // SAFETY: Holding ENV_TEST_MUTEX, no concurrent env access
                 unsafe { remove_env(PEER_GC_INTERVAL_S_ENV_VAR) };
@@ -2954,7 +2954,7 @@ mod tests {
                 let _g = ENV_TEST_MUTEX.lock().unwrap();
                 for raw in ["true", "TRUE", "True", "1", "yes", "YES", "on", "ON"] {
                     // SAFETY: holding ENV_TEST_MUTEX, no concurrent env access.
-                    unsafe { set_env(INLINE_PUSH_DAEMON_RELAY_ENV_VAR, raw) };
+                    unsafe { env_set(INLINE_PUSH_DAEMON_RELAY_ENV_VAR, raw) };
                     assert!(
                         resolve_inline_push_daemon_relay(),
                         "raw={raw} should enable relay",
@@ -2969,7 +2969,7 @@ mod tests {
                 let _g = ENV_TEST_MUTEX.lock().unwrap();
                 for raw in ["false", "FALSE", "0", "no", "off", "", "garbage", "  "] {
                     // SAFETY: holding ENV_TEST_MUTEX, no concurrent env access.
-                    unsafe { set_env(INLINE_PUSH_DAEMON_RELAY_ENV_VAR, raw) };
+                    unsafe { env_set(INLINE_PUSH_DAEMON_RELAY_ENV_VAR, raw) };
                     assert!(
                         !resolve_inline_push_daemon_relay(),
                         "raw={raw:?} must keep relay disabled",
@@ -3008,7 +3008,7 @@ mod tests {
             fn parses_valid_bytesize_64k() {
                 let _g = ENV_TEST_MUTEX.lock().unwrap();
                 // SAFETY: holding ENV_TEST_MUTEX, no concurrent env access.
-                unsafe { set_env(INLINE_PUSH_MAX_BYTES_PER_NOTIFY_ENV_VAR, "64k") };
+                unsafe { env_set(INLINE_PUSH_MAX_BYTES_PER_NOTIFY_ENV_VAR, "64k") };
                 let resolved = resolve_inline_push_max_bytes_per_notify();
                 // SAFETY: holding ENV_TEST_MUTEX, no concurrent env access.
                 unsafe { remove_env(INLINE_PUSH_MAX_BYTES_PER_NOTIFY_ENV_VAR) };
@@ -3020,7 +3020,7 @@ mod tests {
             fn clamps_low_value_to_floor() {
                 let _g = ENV_TEST_MUTEX.lock().unwrap();
                 // SAFETY: holding ENV_TEST_MUTEX, no concurrent env access.
-                unsafe { set_env(INLINE_PUSH_MAX_BYTES_PER_NOTIFY_ENV_VAR, "256") };
+                unsafe { env_set(INLINE_PUSH_MAX_BYTES_PER_NOTIFY_ENV_VAR, "256") };
                 let resolved = resolve_inline_push_max_bytes_per_notify();
                 // SAFETY: holding ENV_TEST_MUTEX, no concurrent env access.
                 unsafe { remove_env(INLINE_PUSH_MAX_BYTES_PER_NOTIFY_ENV_VAR) };
@@ -3031,7 +3031,7 @@ mod tests {
             fn clamps_high_value_to_ceiling() {
                 let _g = ENV_TEST_MUTEX.lock().unwrap();
                 // SAFETY: holding ENV_TEST_MUTEX, no concurrent env access.
-                unsafe { set_env(INLINE_PUSH_MAX_BYTES_PER_NOTIFY_ENV_VAR, "16m") };
+                unsafe { env_set(INLINE_PUSH_MAX_BYTES_PER_NOTIFY_ENV_VAR, "16m") };
                 let resolved = resolve_inline_push_max_bytes_per_notify();
                 // SAFETY: holding ENV_TEST_MUTEX, no concurrent env access.
                 unsafe { remove_env(INLINE_PUSH_MAX_BYTES_PER_NOTIFY_ENV_VAR) };
@@ -3042,7 +3042,7 @@ mod tests {
             fn unparseable_falls_back_to_default() {
                 let _g = ENV_TEST_MUTEX.lock().unwrap();
                 // SAFETY: holding ENV_TEST_MUTEX, no concurrent env access.
-                unsafe { set_env(INLINE_PUSH_MAX_BYTES_PER_NOTIFY_ENV_VAR, "garbage") };
+                unsafe { env_set(INLINE_PUSH_MAX_BYTES_PER_NOTIFY_ENV_VAR, "garbage") };
                 let resolved = resolve_inline_push_max_bytes_per_notify();
                 // SAFETY: holding ENV_TEST_MUTEX, no concurrent env access.
                 unsafe { remove_env(INLINE_PUSH_MAX_BYTES_PER_NOTIFY_ENV_VAR) };

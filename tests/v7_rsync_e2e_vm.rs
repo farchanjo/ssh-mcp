@@ -47,7 +47,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use ssh_mcp::adapters::rsync::sftp::comparator::Direction;
-use ssh_mcp::adapters::rsync::sftp::{SftpRsyncOpts, SftpRsyncTransport};
+use ssh_mcp::adapters::rsync::sftp::{PatternList, SftpRsyncOpts, SftpRsyncTransport};
 use ssh_mcp::adapters::rsync::types::{PreserveFlags, RsyncProgressEvent, RsyncTransportKind};
 use ssh_mcp::adapters::sftp::rsync_fs_impl::RusshRsyncSftpFs;
 use ssh_mcp::adapters::sftp::russh_sftp_adapter::SshHandleRegistry;
@@ -273,8 +273,8 @@ async fn rsync_sftp_round_trip_against_real_vm() {
         delete: false,
         dry_run: false,
         bwlimit_bps: None,
-        excludes: Vec::new(),
-        includes: Vec::new(),
+        excludes: PatternList::default(),
+        includes: PatternList::default(),
         file_list_limit: 1_000_000,
         direction: Direction::Push,
         preserve: PreserveFlags {
@@ -404,8 +404,8 @@ async fn rsync_sftp_idempotent_second_pass_skips_unchanged() {
         delete: false,
         dry_run: false,
         bwlimit_bps: None,
-        excludes: Vec::new(),
-        includes: Vec::new(),
+        excludes: PatternList::default(),
+        includes: PatternList::default(),
         file_list_limit: 1_000_000,
         direction: Direction::Push,
         preserve: PreserveFlags {

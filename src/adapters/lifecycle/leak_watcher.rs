@@ -281,23 +281,24 @@ fn run_scan_pass<C>(
     let kill_ms = u64::from(config.kill_after_s).saturating_mul(1_000);
     let mut still_active: HashSet<AlertKey> = HashSet::new();
     for entry in adapter.scan() {
-        if let Some(alert) = classify(&entry, warn_ms, kill_ms) {
-            // Apply the kill BEFORE publishing so an observer woken by
-            // the Kill notification always sees the resource already
-            // force-closed (raced on the Windows CI runner otherwise).
-            if alert.severity == LeakRiskSeverity::Kill {
-                let _ = adapter.force_close(alert.kind, &alert.resource_id);
-            }
-            // Publish to the active map BEFORE broadcasting so an
-            // observer woken by the notification always sees the
-            // matching entry in current_alerts(). Notifying first let
-            // a multi-threaded consumer read the map before the insert
-            // landed (observed on the Windows CI runner).
-            still_active.insert((alert.kind, alert.resource_id.clone()));
-            active.insert((alert.kind, alert.resource_id.clone()), alert.clone());
-            // best-effort send — slow consumers handle Lagged on recv.
-            let _ = tx.send(alert.clone());
+        let Some(alert) = classify(&entry, warn_ms, kill_ms) else {
+            continue;
+        };
+        // Apply the kill BEFORE publishing so an observer woken by
+        // the Kill notification always sees the resource already
+        // force-closed (raced on the Windows CI runner otherwise).
+        if alert.severity == LeakRiskSeverity::Kill {
+            let _ = adapter.force_close(alert.kind, &alert.resource_id);
         }
+        // Publish to the active map BEFORE broadcasting so an
+        // observer woken by the notification always sees the
+        // matching entry in current_alerts(). Notifying first let
+        // a multi-threaded consumer read the map before the insert
+        // landed (observed on the Windows CI runner).
+        still_active.insert((alert.kind, alert.resource_id.clone()));
+        active.insert((alert.kind, alert.resource_id.clone()), alert.clone());
+        // best-effort send — slow consumers handle Lagged on recv.
+        let _ = tx.send(alert.clone());
     }
     // Drop alerts that are no longer firing — e.g. a peer subscribed
     // (resource transitioned to `Observed`), or the resource closed.
