@@ -5,12 +5,24 @@ All notable changes to ssh-mcp are documented here.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [7.2.0] — 2026-12-07
 
-### Fixed
+Minor release. Session reuse safety: concurrent `ssh_connect(reuse=auto)` calls
+for one identity share a single SSH handshake, `ssh_run` keeps a session it
+reused, and the health probe is bounded end to end. **Fully backwards
+compatible with `[7.1.6]`** — no tool string, argument, response envelope,
+structured-content key, error code or env-var default changed; the `ssh_run`
+`DISCONNECTED` value now reflects whether the call created the session. The
+`[Cargo.toml]` package version is bumped from `7.1.6` to `7.2.0`;
+`[Cargo.lock]` is refreshed in lockstep.
+
+### Changed
 
 - **Concurrent `ssh_connect(reuse=auto)` calls for one `address` + `username` now share a single SSH handshake.** The first call registers the identity as in flight and is the leader; every call that arrives while it runs waits for its outcome and returns `REUSED` with the leader's session, or the leader's error, without probing or connecting again. A cancelled leader fails its waiters with `connect cancelled` and releases the identity; a completed flight leaves no entry. `reuse=force_new` still skips the flight and `reuse=suggest` still probes and lists per call (`src/application/connect_session.rs`, `src/ports/connect_flight.rs`, `src/adapters/connect_flight/mod.rs`, `src/composition/prod.rs`).
 - **`ssh_run` no longer disconnects a session it reused.** The disconnect step now runs only when the call created the session, so a `reuse=auto` hit leaves the session and its shells, commands, transfers and forwards open under the default `disconnect_after=true`. The response keeps its shape and reports `DISCONNECTED: false` (Markdown) and `"disconnected": false` (structured twin), with the `NEXT:` line naming the follow-up calls; a created session still disconnects (`src/infra/mcp/tool_router.rs`, `src/infra/mcp/render/execute.rs`).
+
+### Fixed
+
 - **The health probe is bounded end to end by the health-probe timeout.** One deadline now covers the channel open, the exec request and the output collection, so a silent peer no longer stalls `ssh_sessions` or `ssh_connect` reuse for the keepalive budget; a timeout counts as unhealthy and the session is purged through the existing path (`src/adapters/ssh/internal/client.rs`, `src/adapters/ssh/russh_adapter.rs`).
 
 ## [7.1.6] — 2026-11-30
