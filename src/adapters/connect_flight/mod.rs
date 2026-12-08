@@ -168,6 +168,7 @@ mod tests {
     use crate::ports::connect_flight::ConnectFlightPort;
     use chrono::Utc;
     use futures::poll;
+    use std::future::Future;
     use std::sync::Arc;
     use std::time::Duration;
 
@@ -194,52 +195,61 @@ mod tests {
         }
     }
 
-    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-    async fn leader_publishes_session_to_a_waiting_follower() {
-        let adapter = Arc::new(ConnectFlightAdapter::new());
-        let leader = adapter.begin(identity()).await;
-        let FlightBegin::Leader(guard) = leader else {
-            panic!("the first caller must lead");
-        };
-        let follow = adapter.begin(identity());
-        tokio::pin!(follow);
-        assert!(
-            poll!(follow.as_mut()).is_pending(),
-            "the follower must park while the leader is in flight"
-        );
-        assert_eq!(adapter.waiter_count(&identity()), 1);
-
-        guard.succeed(&session("sess-leader"));
-        match follow.await {
-            FlightBegin::Follower(Ok(reused)) => assert_eq!(reused.id.as_str(), "sess-leader"),
-            other => panic!("unexpected follower outcome: {other:?}"),
-        }
-        assert_eq!(adapter.waiter_count(&identity()), 0);
+    fn block_on<F: Future>(future: F) -> F::Output {
+        tokio::runtime::Builder::new_multi_thread()
+            .worker_threads(2)
+            .enable_all()
+            .build()
+            .unwrap_or_else(|err| panic!("runtime: {err}"))
+            .block_on(future)
     }
 
-    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-    async fn leader_publishes_error_to_every_follower() {
-        let adapter = Arc::new(ConnectFlightAdapter::new());
-        let leader = adapter.begin(identity()).await;
-        let FlightBegin::Leader(guard) = leader else {
-            panic!("the first caller must lead");
-        };
-        let first = adapter.begin(identity());
-        let second = adapter.begin(identity());
-        tokio::pin!(first);
-        tokio::pin!(second);
-        assert!(poll!(first.as_mut()).is_pending());
-        assert!(poll!(second.as_mut()).is_pending());
-
-        guard.fail(&DomainError::ConnectFailed("refused".to_string()));
-        for follower in [first.await, second.await] {
-            match follower {
-                FlightBegin::Follower(Err(err)) => {
-                    assert_eq!(err, DomainError::ConnectFailed("refused".to_string()));
-                }
+    #[test]
+    fn leader_publishes_session_to_a_waiting_follower() {
+        block_on(async {
+            let adapter = Arc::new(ConnectFlightAdapter::new());
+            let leader = adapter.begin(identity()).await;
+            let FlightBegin::Leader(guard) = leader else {
+                panic!("no leader")
+            };
+            let follow = adapter.begin(identity());
+            tokio::pin!(follow);
+            assert!(poll!(follow.as_mut()).is_pending());
+            assert_eq!(adapter.waiter_count(&identity()), 1);
+            guard.publish(Ok(&session("sess-leader")));
+            match follow.await {
+                FlightBegin::Follower(Ok(reused)) => assert_eq!(reused.id.as_str(), "sess-leader"),
                 other => panic!("unexpected follower outcome: {other:?}"),
             }
-        }
+            assert_eq!(adapter.waiter_count(&identity()), 0);
+        });
+    }
+
+    #[test]
+    fn leader_publishes_error_to_every_follower() {
+        block_on(async {
+            let adapter = Arc::new(ConnectFlightAdapter::new());
+            let leader = adapter.begin(identity()).await;
+            let FlightBegin::Leader(guard) = leader else {
+                panic!("the first caller must lead");
+            };
+            let first = adapter.begin(identity());
+            let second = adapter.begin(identity());
+            tokio::pin!(first);
+            tokio::pin!(second);
+            assert!(poll!(first.as_mut()).is_pending());
+            assert!(poll!(second.as_mut()).is_pending());
+
+            guard.publish(Err(&DomainError::ConnectFailed("refused".to_string())));
+            for follower in [first.await, second.await] {
+                match follower {
+                    FlightBegin::Follower(Err(err)) => {
+                        assert_eq!(err, DomainError::ConnectFailed("refused".to_string()));
+                    }
+                    other => panic!("unexpected follower outcome: {other:?}"),
+                }
+            }
+        });
     }
 
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -286,7 +296,7 @@ mod tests {
         let FlightBegin::Leader(guard) = leader else {
             panic!("the first caller must lead");
         };
-        guard.succeed(&session("sess-done"));
+        guard.publish(Ok(&session("sess-done")));
         assert!(adapter.flights.is_empty(), "a settled flight must not pin");
     }
 

@@ -675,7 +675,7 @@ flowchart LR
 
 ### Lock-free invariants
 
-`RsyncSession` carries the entire mutable state as atomics — `AtomicU8` for the status byte (CAS-driven transitions), `AtomicU64` for each of the 7 progress counters. The producer (transport reader task) calls `record_file_done` / `record_file_failed` / `record_file_deleted` with `Acquire` / `AcqRel` orderings; the consumer (`ssh_rsync_stats`) reads the same atomics with `Acquire` ordering, so a counter snapshot always sees a consistent set of writes. Zero `Mutex` on the hot path.
+`RsyncSession` carries the entire mutable state as atomics — `AtomicU8` for the status byte (CAS-driven transitions), `AtomicU64` for each of the 7 progress counters. The producer (transport reader task) reports one `FileOutcome` per file through `record` (`Done { bytes_transferred, bytes_skipped }` / `Deleted` / `Failed`, every increment `AcqRel`) and seeds the planner totals through `plan_totals(files, bytes)` (`Release` stores); the consumer (`ssh_rsync_stats`) reads the same atomics with `Acquire` ordering, so a counter snapshot always sees a consistent set of writes. Zero `Mutex` on the hot path.
 
 Both transports own per-session lanes via `tokio::sync::mpsc::channel(N)`, exactly like the channel-mux pattern from ADR 0004 — never holding a lock across an `.await`. The single documented exception is the `LaneState::{rx, join}` slot in both `wire/mod.rs` and `sftp/mod.rs`, wrapping a per-session `mpsc::Receiver` and `JoinHandle`. That mutex is per-lane, per-session, and is never held across an `.await` of another resource.
 

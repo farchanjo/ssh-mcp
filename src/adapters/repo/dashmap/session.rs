@@ -101,8 +101,7 @@ impl SessionRepository for DashMapSessionRepo {
         self.by_id.get_mut(id).map_or_else(
             || Err(DomainError::SessionNotFound(id.clone())),
             |mut entry| {
-                entry.set_last_health_check(at);
-                entry.set_healthy(healthy);
+                entry.health_probe(at, healthy);
                 Ok(())
             },
         )

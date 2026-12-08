@@ -27,6 +27,11 @@ test names: `get_or_mint`, `get_with_fingerprint`, `get_file`, `get_meta`,
 `get_command_output_render`, `get_command_output_structured`, and the
 `set_filter_*` test functions.
 
+Supersession (2026-12-08): ADR 0018 replaces `set_healthy` and
+`set_last_health_check` with one `health_probe(at, healthy)` in
+`src/domain/session.rs`; those two entries are no longer renamed as written.
+The rest of the list stands.
+
 A port rename changes port surface, so P-08 requires the decision before the
 code. No wire artifact changes: the methods are Rust API, not MCP arguments.
 
@@ -69,6 +74,9 @@ Chosen option: **Option A**.
   `set_shell` -> `shell`, `set_command` -> `command`, `set_tail` -> `tail`,
   `get_command_output_render` -> `command_output_render`,
   `get_command_output_structured` -> `command_output_structured`.
+- Superseded (2026-12-08) by ADR 0018: `set_healthy` -> `healthy` and
+  `set_last_health_check` -> `last_health_check` become one `health_probe`;
+  the session tests keep their names. The remaining renames stand.
 - Test functions that name a `set_*`/`get_*` method move with it, and the
   Gherkin scenario and `spec.md` acceptance citation move in the same commit.
 - Permanent exception: a method required by an external trait keeps the

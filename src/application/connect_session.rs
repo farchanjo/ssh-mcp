@@ -255,14 +255,14 @@ where
         let probed = match self.probe_for_policy(&req).await {
             Ok(probed) => probed,
             Err(err) => {
-                leader.fail(&err);
+                leader.publish(Err(&err));
                 return Err(err);
             }
         };
         if let Some(outcome) = decide_reuse(&probed, req.reuse, req.persistent, inactivity_timeout)
         {
             if let ConnectOutcome::Reused { session, .. } = &outcome {
-                leader.succeed(session);
+                leader.publish(Ok(session));
             }
             return Ok(outcome);
         }
@@ -270,9 +270,9 @@ where
             .create_new_connection(req, probed.replaced, inactivity_timeout)
             .await;
         match &result {
-            Ok(ConnectOutcome::Connected { session, .. }) => leader.succeed(session),
+            Ok(ConnectOutcome::Connected { session, .. }) => leader.publish(Ok(session)),
             Ok(ConnectOutcome::Reused { .. } | ConnectOutcome::Suggested { .. }) => {}
-            Err(err) => leader.fail(err),
+            Err(err) => leader.publish(Err(err)),
         }
         result
     }

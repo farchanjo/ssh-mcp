@@ -148,6 +148,28 @@ impl RsyncStatus {
     }
 }
 
+/// One per-file outcome the transport reports back to the aggregate.
+///
+/// Kept in the domain layer so a caller states the event instead of
+/// the counter arithmetic; [`RsyncSession::record`] owns the
+/// `AcqRel` increments.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FileOutcome {
+    /// The file completed. `bytes_transferred` / `bytes_skipped` are
+    /// the per-file deltas; both may be zero for a size+mtime skip
+    /// and the outcome still counts the file as done.
+    Done {
+        /// Bytes that crossed the wire for this file.
+        bytes_transferred: u64,
+        /// Bytes the delta algorithm avoided for this file.
+        bytes_skipped: u64,
+    },
+    /// The file was removed by `--delete`.
+    Deleted,
+    /// The file hit a per-file error (the sync continues).
+    Failed,
+}
+
 /// Active rsync sync session aggregate.
 ///
 /// Constructed by the use case layer (`RsyncSyncUseCase` — phase 5+);
@@ -182,9 +204,8 @@ pub struct RsyncSession {
 
 impl RsyncSession {
     /// Mint a fresh session in [`RsyncStatus::Pending`]. All counters
-    /// start at zero. Use [`Self::with_files_total`] /
-    /// [`Self::with_bytes_total`] to seed the planner totals once the
-    /// file-list phase finishes.
+    /// start at zero. Use [`Self::plan_totals`] to seed the planner
+    /// totals once the file-list phase finishes.
     #[must_use]
     pub const fn new(id: RsyncId, session_id: SessionId) -> Self {
         Self {
@@ -213,39 +234,42 @@ impl RsyncSession {
         &self.session_id
     }
 
-    /// Seed the planner's expected file count. Called at the end of
-    /// the file-list phase (phase 5+). Idempotent: subsequent calls
-    /// overwrite, so a re-probe on a retried session converges on the
-    /// new planner output.
-    pub fn with_files_total(&self, total: u64) {
-        self.files_total.store(total, Ordering::Release);
+    /// Seed the planner's expected file and byte totals. Called at
+    /// the end of the file-list phase (phase 5+). Idempotent:
+    /// subsequent calls overwrite, so a re-probe on a retried session
+    /// converges on the new planner output. Both stores are
+    /// `Release`, matching the `Acquire` loads in
+    /// [`Self::snapshot`].
+    pub fn plan_totals(&self, files: u64, bytes: u64) {
+        self.files_total.store(files, Ordering::Release);
+        self.bytes_total.store(bytes, Ordering::Release);
     }
 
-    /// Seed the planner's expected byte count.
-    pub fn with_bytes_total(&self, total: u64) {
-        self.bytes_total.store(total, Ordering::Release);
-    }
-
-    /// Increment `bytes_transferred` and `bytes_skipped` by
-    /// `delta_transferred` / `delta_skipped` respectively. Called from
-    /// the agent reader loop on each `FileDone` op. Saturating: a
-    /// pathologically wrong agent never wraps the counter past `u64::MAX`.
-    pub fn record_file_done(&self, delta_transferred: u64, delta_skipped: u64) {
-        self.bytes_transferred
-            .fetch_add(delta_transferred, Ordering::AcqRel);
-        self.bytes_skipped
-            .fetch_add(delta_skipped, Ordering::AcqRel);
-        self.files_done.fetch_add(1, Ordering::AcqRel);
-    }
-
-    /// Record a `--delete` op.
-    pub fn record_file_deleted(&self) {
-        self.files_deleted.fetch_add(1, Ordering::AcqRel);
-    }
-
-    /// Record a per-file failure (sync continues).
-    pub fn record_file_failed(&self) {
-        self.files_failed.fetch_add(1, Ordering::AcqRel);
+    /// Record one file outcome. `Done` adds the transferred and
+    /// skipped byte deltas and counts the file as done; `Deleted`
+    /// counts a `--delete` removal; `Failed` counts a per-file error.
+    /// Every increment is `AcqRel`. The increments wrap modulo
+    /// `u64::MAX + 1`: a pathologically wrong agent can wrap a
+    /// counter past `u64::MAX`.
+    pub fn record(&self, outcome: FileOutcome) {
+        match outcome {
+            FileOutcome::Done {
+                bytes_transferred,
+                bytes_skipped,
+            } => {
+                self.bytes_transferred
+                    .fetch_add(bytes_transferred, Ordering::AcqRel);
+                self.bytes_skipped
+                    .fetch_add(bytes_skipped, Ordering::AcqRel);
+                self.files_done.fetch_add(1, Ordering::AcqRel);
+            }
+            FileOutcome::Deleted => {
+                self.files_deleted.fetch_add(1, Ordering::AcqRel);
+            }
+            FileOutcome::Failed => {
+                self.files_failed.fetch_add(1, Ordering::AcqRel);
+            }
+        }
     }
 
     /// Read the current status byte and decode it. Fallback to
@@ -339,7 +363,7 @@ impl RsyncSession {
 
 #[cfg(test)]
 mod tests {
-    use super::{RsyncSession, RsyncStatus};
+    use super::{FileOutcome, RsyncSession, RsyncStatus};
     use crate::domain::ids::SessionId;
     use crate::domain::rsync_ids::RsyncId;
 
@@ -396,8 +420,7 @@ mod tests {
     #[test]
     fn with_files_and_bytes_total_publishes_to_snapshot() {
         let s = fresh();
-        s.with_files_total(100);
-        s.with_bytes_total(4_096_000);
+        s.plan_totals(100, 4_096_000);
         let stats = s.snapshot();
         assert_eq!(stats.files_total, 100);
         assert_eq!(stats.bytes_total, 4_096_000);
@@ -406,9 +429,18 @@ mod tests {
     #[test]
     fn record_file_done_accumulates_bytes_and_files() {
         let s = fresh();
-        s.record_file_done(1024, 0);
-        s.record_file_done(0, 4096);
-        s.record_file_done(2048, 1024);
+        s.record(FileOutcome::Done {
+            bytes_transferred: 1024,
+            bytes_skipped: 0,
+        });
+        s.record(FileOutcome::Done {
+            bytes_transferred: 0,
+            bytes_skipped: 4096,
+        });
+        s.record(FileOutcome::Done {
+            bytes_transferred: 2048,
+            bytes_skipped: 1024,
+        });
         let stats = s.snapshot();
         assert_eq!(stats.files_done, 3);
         assert_eq!(stats.bytes_transferred, 1024 + 0 + 2048);
@@ -418,15 +450,15 @@ mod tests {
     #[test]
     fn record_file_deleted_increments_counter() {
         let s = fresh();
-        s.record_file_deleted();
-        s.record_file_deleted();
+        s.record(FileOutcome::Deleted);
+        s.record(FileOutcome::Deleted);
         assert_eq!(s.snapshot().files_deleted, 2);
     }
 
     #[test]
     fn record_file_failed_increments_counter() {
         let s = fresh();
-        s.record_file_failed();
+        s.record(FileOutcome::Failed);
         assert_eq!(s.snapshot().files_failed, 1);
     }
 
@@ -490,12 +522,17 @@ mod tests {
     #[test]
     fn snapshot_observes_writes_published_via_record_helpers() {
         let s = fresh();
-        s.with_files_total(10);
-        s.with_bytes_total(1024);
-        s.record_file_done(256, 0);
-        s.record_file_done(0, 256);
-        s.record_file_deleted();
-        s.record_file_failed();
+        s.plan_totals(10, 1024);
+        s.record(FileOutcome::Done {
+            bytes_transferred: 256,
+            bytes_skipped: 0,
+        });
+        s.record(FileOutcome::Done {
+            bytes_transferred: 0,
+            bytes_skipped: 256,
+        });
+        s.record(FileOutcome::Deleted);
+        s.record(FileOutcome::Failed);
         let stats = s.snapshot();
         assert_eq!(stats.files_total, 10);
         assert_eq!(stats.files_done, 2);

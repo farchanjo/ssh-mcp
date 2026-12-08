@@ -24,7 +24,7 @@ use crate::adapters::rsync::types::{PreserveFlags, RsyncProgressEvent};
 use crate::domain::command::CommandRequest;
 use crate::domain::error::DomainError;
 use crate::domain::ids::SessionId;
-use crate::domain::rsync::{RsyncSession, RsyncStats, RsyncStatus};
+use crate::domain::rsync::{FileOutcome, RsyncSession, RsyncStats, RsyncStatus};
 use crate::domain::rsync_ids::RsyncId;
 use crate::ports::config::ConfigPort;
 use crate::ports::id_generator::IdGeneratorPort;
@@ -865,17 +865,22 @@ fn apply_counter_event(session: &RsyncSession, event: &RsyncProgressEvent) {
             bytes_planned,
             ..
         } => {
-            session.with_files_total(*files_planned);
-            session.with_bytes_total(*bytes_planned);
+            session.plan_totals(*files_planned, *bytes_planned);
             let _ = session.transition(RsyncStatus::Pending, RsyncStatus::Running);
         }
         RsyncProgressEvent::FileCompleted {
             bytes_transferred,
             bytes_skipped,
             ..
-        } => session.record_file_done(*bytes_transferred, *bytes_skipped),
-        RsyncProgressEvent::FileSkipped { .. } => session.record_file_done(0, 0),
-        RsyncProgressEvent::FileFailed { .. } => session.record_file_failed(),
+        } => session.record(FileOutcome::Done {
+            bytes_transferred: *bytes_transferred,
+            bytes_skipped: *bytes_skipped,
+        }),
+        RsyncProgressEvent::FileSkipped { .. } => session.record(FileOutcome::Done {
+            bytes_transferred: 0,
+            bytes_skipped: 0,
+        }),
+        RsyncProgressEvent::FileFailed { .. } => session.record(FileOutcome::Failed),
         RsyncProgressEvent::FileStarted { .. }
         | RsyncProgressEvent::FileProgress { .. }
         | RsyncProgressEvent::SyncProgress { .. }

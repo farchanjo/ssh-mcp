@@ -188,7 +188,7 @@ mod tests {
     use super::DashMapRsyncRepo;
     use crate::domain::error::DomainError;
     use crate::domain::ids::SessionId;
-    use crate::domain::rsync::RsyncSession;
+    use crate::domain::rsync::{FileOutcome, RsyncSession};
     use crate::domain::rsync_ids::RsyncId;
     use crate::ports::rsync_repo::RsyncRepository;
     use std::sync::Arc;
@@ -336,10 +336,13 @@ mod tests {
     async fn arc_sharing_lets_producer_and_reader_observe_same_counters() {
         let repo = DashMapRsyncRepo::new();
         let entity = fresh("rs-1", "s-1");
-        entity.with_files_total(7);
+        entity.plan_totals(7, 0);
         repo.insert(Arc::clone(&entity)).await.expect("insert");
         // Producer-side increments propagate through Arc sharing.
-        entity.record_file_done(1024, 256);
+        entity.record(FileOutcome::Done {
+            bytes_transferred: 1024,
+            bytes_skipped: 256,
+        });
         let via_repo = repo
             .get(&RsyncId::new("rs-1".to_string()))
             .await

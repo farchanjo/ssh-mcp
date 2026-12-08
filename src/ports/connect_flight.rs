@@ -6,8 +6,7 @@
 //!
 //! - [`FlightBegin::Leader`] carries a [`FlightLeader`] guard. The leader
 //!   probes, decides and connects, then publishes the persisted
-//!   [`SessionEntity`] with [`FlightLeader::succeed`] or the failure with
-//!   [`FlightLeader::fail`].
+//!   [`SessionEntity`] or the failure with [`FlightLeader::publish`].
 //! - [`FlightBegin::Follower`] carries the leader's already-settled outcome.
 //!   A follower never probes and never connects; it renders the leader's
 //!   session as a reuse, or returns the leader's error.
@@ -52,8 +51,8 @@ pub trait FlightOutcomeSink: fmt::Debug + Send + Sync {
     fn fail(&self, error: &DomainError);
 }
 
-/// Leader guard. Publishes through [`Self::succeed`] / [`Self::fail`];
-/// dropping it without a publication publishes
+/// Leader guard. Publishes through [`Self::publish`]; dropping it
+/// without a publication publishes
 /// `DomainError::ConnectFailed("connect cancelled")` and releases the slot.
 #[derive(Debug)]
 pub struct FlightLeader {
@@ -67,14 +66,13 @@ impl FlightLeader {
         Self { sink }
     }
 
-    /// Publish a successful session. A no-op once the outcome is set.
-    pub fn succeed(&self, session: &SessionEntity) {
-        self.sink.succeed(session);
-    }
-
-    /// Publish a failed outcome. A no-op once the outcome is set.
-    pub fn fail(&self, error: &DomainError) {
-        self.sink.fail(error);
+    /// Publish the leader's outcome: the session to every follower on
+    /// success, the error on failure. A no-op once the outcome is set.
+    pub fn publish(&self, outcome: Result<&SessionEntity, &DomainError>) {
+        match outcome {
+            Ok(session) => self.sink.succeed(session),
+            Err(error) => self.sink.fail(error),
+        }
     }
 }
 

@@ -10,8 +10,7 @@
 //!
 //! Because the aggregate carries `Atomic*` fields, repository values
 //! are stored behind [`Arc`] — clones share the same atomic counters
-//! so the producer's `record_file_done` is observed by the read-side
-//! snapshot.
+//! so the producer's `record` is observed by the read-side snapshot.
 
 use std::sync::Arc;
 
