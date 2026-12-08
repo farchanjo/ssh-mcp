@@ -136,3 +136,7 @@ F-04d and F-06a to F-06e in
 ## Acceptance
 
 Accepted by the owner on 2026-12-07.
+
+Reviewed: 2026-12-08
+
+Review note: re-read against master; the full-path and no-pub-use rule governed F-02 and 015, nothing supersedes it.

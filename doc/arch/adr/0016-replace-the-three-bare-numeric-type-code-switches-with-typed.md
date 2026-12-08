@@ -148,3 +148,7 @@ Related: D-05, D-08, D-12, P-02, P-04, ADR 0015. Program entry F-01 in
 ## Acceptance
 
 Accepted by the owner on 2026-12-07.
+
+Reviewed: 2026-12-08
+
+Review note: re-read against master; the three decoders are enums and switch.type-code is zero, the amendment shape holds.

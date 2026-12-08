@@ -142,10 +142,10 @@ roadmap. `now_ms` and `handle_registry` stay as unflagged code.
 `crate::adapters::subscription::flush_state::tests::mark_dirty_alone_is_pending_work`
 stay green; ADR 0019 lists all four residuals with reasons.
 
-### FR-005 No behavior or wire change and no new suppression
+### FR-005 Gate and catalogue unchanged
 
-No tool, argument, response line, structured key, status value, URI, error
-code or default moves. `make tools-export-check` exits 0 with no diff.
+See P-04, P-05 and `doc/arch/quality/verification-baseline.md`; the gate is
+the acceptance.
 
 **Acceptance.**
 `crate::infra::mcp::render::connection::tests::disconnect_render_emits_block`
@@ -159,24 +159,12 @@ the nine fakes left. The owned test name adds one `name.hard-to-describe`.
 No retired rule regresses.
 
 **Acceptance.**
-`cargo fmt --all -- --check`, `cargo check --all-features --all-targets`,
-`cargo clippy --all-features -- -D warnings`,
-`cargo nextest run --lib` and
-`cargo nextest run --tests --features test-fixtures` exit 0; full
-`speckit verify` is 0 failed and 0 unbound; the new
+The gate in `doc/arch/quality/verification-baseline.md` and the full `speckit verify` apply; the FR-001 to FR-005 proofs above are the feature evidence. the new
 `inline_lane_counter_tracks_opt_in_and_close_sync` binds FR-006.
 
 ## Security Requirements
 
-- **Data sensitivity/classification.** No new data class; the moved values are
-  a terminal status, a peer id and a session id.
-- **Authentication/authorization.** No change; the capability registry keeps
-  its semantics.
-- **Input validation.** Unchanged.
-- **Cryptography in transit/at rest.** Untouched.
-- **Logging/audit.** No log line changes.
-- **Error-handling information exposure.** No error path changes.
-
+The program baseline applies (`doc/arch/quality/verification-baseline.md`); two residuals own a `Release` store.
 ## Acceptance Scenarios
 
 Given the nine measured findings
@@ -217,13 +205,6 @@ Then  the repo has five fewer pass-through findings and the fakes remain
 ## Observability
 
 No metric, span or log line changes. Orderings are unchanged.
-
-## Crew
-
-- agent: spec-lead
-  skills: ssh-mcp-dev, system-internals, protocols
-- agent: implement-lead
-  skills: ssh-mcp-dev, rust-lints, rust-idioms, tokio-concurrency, testing
 
 ## Clarifications
 

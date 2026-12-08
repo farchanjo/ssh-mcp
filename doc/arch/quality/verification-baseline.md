@@ -77,3 +77,21 @@ first row are `readme.mermaid.missing`, `readme.index.missing`,
 | 008 | `v0.49.0` | 63 | the 68-error set less five landing-hygiene findings (`pin.cargo.lockfile-missing` and the four `readme.*` rules), leaving `fqcn.relative-super` 46, `branch.else` 6, `pin.ci.unpinned-action` 5, `pin.docker.unpinned-image` 2, and one each of `llms-txt.file.missing`, `fqcn.glob-import`, `crew.roster.dangling` and `ci.gitlab.missing` |
 
 Feature 001 predates the table and states its own baseline.
+
+## Program Security Baseline
+
+Every code-quality feature applies these, so its spec points here instead of
+restating them:
+
+- **Data sensitivity.** No new data class; the refactor moves the same values.
+- **Auth and authorization.** No change; no credential or permission boundary
+  moves.
+- **Input validation.** The same inputs and bounds apply; a wrapper may not
+  reject a value the primitive accepted.
+- **Cryptography.** Untouched; no key material moves through a new type.
+- **Logging and error exposure.** Rendered text is unchanged; a wrapper
+  renders the inner value or the render test moves in the same commit.
+- **Hot path.** Extracted state stays lock-free (P-02); a loom invariant is
+  added only when an atomic or `ArcSwap` changes shape.
+
+Feature-specific deviations are named in the feature spec.

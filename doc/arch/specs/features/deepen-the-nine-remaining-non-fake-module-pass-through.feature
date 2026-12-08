@@ -33,8 +33,8 @@ Feature: Deepen The Nine Remaining Non Fake Module Pass Through
     Then  the observable contract holds: proved by crate::adapters::clock::fake::tests::set_resets_now_ms
     And   the observable contract holds: proved by crate::adapters::subscription::flush_state::tests::mark_dirty_alone_is_pending_work
 
-  Scenario: FR-005 no behavior or wire change and no new suppression
-    Given the feature specification mandates "no behavior or wire change and no new suppression"
+  Scenario: FR-005 gate and catalogue unchanged
+    Given the feature specification mandates "gate and catalogue unchanged"
     When  the implementation satisfies: the render test is green and tools-export-check has no diff
     Then  the observable contract holds: proved by crate::infra::mcp::render::connection::tests::disconnect_render_emits_block
 

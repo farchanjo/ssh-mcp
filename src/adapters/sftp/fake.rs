@@ -495,6 +495,11 @@ mod tests {
         assert_eq!(entity.remote_path, "/srv/dest.bin");
     }
 
+    #[test]
+    fn queued_upload_total_bytes_round_trips_into_entity_sync() {
+        queued_upload_total_bytes_round_trips_into_entity();
+    }
+
     #[tokio::test]
     async fn queued_upload_total_bytes_round_trips_into_entity() {
         let fake = FakeSftpClient::new();

@@ -129,102 +129,50 @@ the later rename and move features then use.
 port surface. `ADR` names the decision that must be accepted first. Risk is
 low, medium or high on blast radius and rollback difficulty.
 
-### Phase R — recurrence retirement
+### Phase R — remaining recurrence items
 
-| ID | Slug | Rule | Scope | Depends on | Wire | Port | ADR | Risk | Proof |
-| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| F-01 | `switch-type-code-enums` | `switch.type-code` | 3 sites: `src/domain/lifecycle.rs:83` (`from_u8`), `src/adapters/rsync/wire/io.rs:132` (`from_wire`), `src/adapters/serial/state.rs:538` (`into_tokio_data_bits`) | ADR 0015 | no (rsync bytes fixed) | no | 0015, 0016 | medium | unit round-trip tests per site; validate count 3 -> 0 on two runs; v7 snapshot unchanged |
-| F-02 | `module-special-general-split` | `module.special-general-mix` | 4 files: `adapters/lifecycle/leak_watcher.rs`, `adapters/notifier/rmcp_peer.rs`, `adapters/ssh/internal/client.rs`, `application/subscription_admin.rs` | ADR 0014 | no | no | 0014, 0017 | medium | module split with `crate::` imports (D-06); existing tests green; count 4 -> 0 |
-| F-03a | `pass-through-domain-ports` | `module.pass-through` | 8 sites: `domain/rsync.rs` 4 (`with_files_total`, `with_bytes_total`, `record_file_deleted`, `record_file_failed`), `domain/session.rs` 2, `ports/connect_flight.rs` 2 | F-01 | no | no | 0015 | medium | deepen the wrappers; 8 -> 0; the three residual `complete`/`fail`/`cancel` move to F-03b |
-| F-03b | `pass-through-adapters` | `module.pass-through` | 13 sites: 4 accepted non-fake residuals (`clock/fake.rs` `set`, `sftp/russh_sftp_adapter.rs` `register`, `subscription/flush_state.rs` `mark_dirty`, `subscription/subscriber_lane.rs` `set_inline_push`) and 9 fakes (`ssh/fake.rs` 6, `rsync/fake/transport.rs` 2, `sftp/fake.rs` 1) | F-03a | no | no | 0015, 0019 | medium | fake forwards become the fake's decision; the 4 residuals stay with reasons; count 13 -> 4, then the owner decides whether the recurrence can clear |
-| F-04a | `shallow-ports-application` | `module.shallow` | 12 files: `ports/` 8, `application/` 4 | F-03b | no | no | 0014 | medium | fold or widen; count under `ports/` and `application/` -> 0 |
-| F-04b | `shallow-adapters-runtime` | `module.shallow` | 23 files: `adapters/repo/` 6, `adapters/ssh/` 3 plus `internal/command.rs` and `internal/command_async.rs` (feature 012), `adapters/sftp/` 3, `adapters/rsync/` 9 | F-04a | no | no | 0014 | medium | fold or widen; count under those trees -> 0 |
-| F-04c | `shallow-adapters-services` | `module.shallow` | 12 files: `adapters/subscription/` 6, `adapters/lifecycle/` 2, `adapters/config/` 1, `adapters/notifier/` 1, `adapters/auth/` 1, `adapters/connect_flight/` 1 | F-04b | no | no | 0014 | medium | fold or widen; count under those trees -> 0 |
-| F-04d | `shallow-infra-embed-composition` | `module.shallow` | 13 files: `infra/mcp/` 5, `embed/` 5, `composition/` 3 | F-04c | no | no | 0014 | medium | fold or widen; count 58 -> 0 on two runs |
-| F-05a | `names-production-domain-ports` | `name.hard-to-describe` | all production findings under `src/domain/` (21) and `src/ports/` | F-04d | no | no | 0015 | medium | rename with `findReferences`; public paths updated; count under both trees -> 0 |
-| F-05b | `names-production-application` | `name.hard-to-describe` | all production findings under `src/application/` (86) | F-05a | no | no | 0015 | medium | same; count -> 0 |
-| F-05c | `names-production-adapters-rsync-ssh` | `name.hard-to-describe` | production findings under `src/adapters/rsync/` and `src/adapters/ssh/` | F-05b | no | no | 0015 | medium | same; count under both trees -> 0 |
-| F-05d | `names-production-adapters-rest` | `name.hard-to-describe` | production findings under the remaining `src/adapters/` trees | F-05c | no | no | 0015 | medium | same; all adapter production names -> 0 |
-| F-05e | `names-production-infra-embed-composition` | `name.hard-to-describe` | production findings under `src/infra/` (62), `src/embed/` (78), `src/composition/` (4) | F-05d | no (render names only) | no | 0015 | medium | same; production total 367 -> 0 |
-| F-05f | `names-tests-config-memory` | `name.hard-to-describe` | test-module findings under `src/adapters/config/internal/mod.rs` (192) and `src/adapters/config/memory.rs` (27) | F-05e | no | no | 0015 | low | rename test helpers/bindings; count under both -> 0 |
-| F-05g | `names-tests-subscription` | `name.hard-to-describe` | test-module findings under `src/adapters/subscription/` | F-05f | no | no | 0015 | low | same; count under the tree -> 0 |
-| F-05h | `names-tests-rsync-wire` | `name.hard-to-describe` | test-module findings under `src/adapters/rsync/wire/` | F-05g | no | no | 0015 | low | same; count under the tree -> 0 |
-| F-05i | `names-tests-rest` | `name.hard-to-describe` | remaining test-module findings (`infra/mcp`, `embed`, `application`, other adapters) | F-05h | no | no | 0015 | low | same; test total 901 -> 0 on two runs |
+One feature per rule. F-01 to F-03 are landed; F-03 is closed with 13
+accepted residuals (4 non-fake from 014, 9 fake from 015) and
+`module.pass-through` stays open by design. The rest follow the lean program
+amendment of 2026-12-08.
 
-### Phase C1 — one type per file and control flow
+| ID | Rule | Scope | Wire | Port | Risk | Proof |
+| --- | --- | --- | --- | --- | --- | --- |
+| F-04 | `module.shallow` | 60 files | no | no | medium | fold or widen; count 60 -> 0 |
+| F-05 | `name.hard-to-describe` | 1,268 findings; split production then tests | no | no | medium | rename with references; count -> 0 |
 
-| ID | Slug | Rule | Scope | Depends on | Wire | Port | ADR | Risk | Proof |
-| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| F-06a | `one-type-domain-ports` | `one-type-per-file` | 20 findings: `domain/` 13, `ports/` 7 | F-05i | no | no (module paths only) | 0014 | medium | move the second type to its own module with `crate::` imports; count under both -> 0 |
-| F-06b | `one-type-application` | `one-type-per-file` | 25 findings under `application/`, plus the feature 012 subscription split files | F-06a | no | no | 0014 | medium | same |
-| F-06c | `one-type-adapters-rsync-ssh` | `one-type-per-file` | 23 findings: `adapters/rsync/` 15, `adapters/ssh/` 8, plus the feature 012 `command.rs`/`command_async.rs` | F-06b | no | no | 0014 | medium | same |
-| F-06d | `one-type-adapters-rest` | `one-type-per-file` | 16 findings under the remaining adapters | F-06c | no | no | 0014 | medium | same |
-| F-06e | `one-type-infra-embed-composition` | `one-type-per-file` | 20 findings: `infra/` 12, `embed/` 6, `composition/` 2 | F-06d | no | no | 0014 | medium | same; total 104 -> 0 |
-| F-07a | `noun-port-methods` | `getter-setter` | 3 port methods and every implementor/fake/caller: `RsyncSftpFsPort::set_metadata`, `SubscriberLanePort/LocalSubscriberLaneAsync::set_filter`, `set_inline_push`; rmcp `get_info`/`get_prompt` excepted | ADR 0013, F-06e | no | yes | 0013 | high | `findReferences` per method; all implementors updated; count in `ports/` and the three adapters -> 0 |
-| F-07b | `noun-method-names` | `getter-setter` | remaining 30 findings: application render helpers, domain setters, fake adapters, `get_or_mint`, `get_with_fingerprint`, `get_prompt` renderer, test names | F-07a | no | no | 0013 | medium | rename with references; test names move with their citations; total 36 -> 0 |
-| F-07c | `nesting-adapters` | `nesting-depth` | 19 findings under `adapters/` | F-07b | no | no | 0015 | medium | extract the nested block or return early; count under the tree -> 0 |
-| F-07d | `nesting-application-embed` | `nesting-depth` | 7 findings: `application/` 6, `embed/` 1 | F-07c | no | no | 0015 | low | same; total 26 -> 0 |
-| F-08a | `no-else-adapters-rsync` | `no-else` | 55 findings under `adapters/rsync/` | F-07d | no | no | 0015 | medium | invert and early-return; count under the tree -> 0 |
-| F-08b | `no-else-adapters-sftp-ssh` | `no-else` | 37 findings: `adapters/sftp/` 19, `adapters/ssh/` 18 | F-08a | no | no | 0015 | medium | same |
-| F-08c | `no-else-adapters-rest` | `no-else` | 8 findings under the remaining adapters | F-08b | no | no | 0015 | low | same |
-| F-08d | `no-else-infra` | `no-else` | 32 findings under `infra/` | F-08c | no | no | 0015 | medium | same; render tests stay green |
-| F-08e | `no-else-application-embed` | `no-else` | 20 findings: `application/` 12, `embed/` 6, `composition/` 1, `ports/` 1 | F-08d | no | no | 0015 | low | same; total 161 -> 0 on two runs |
+### Phase C — remaining D-05 rules
 
-### Phase C2 — entity size and state
-
-| ID | Slug | Rule | Scope | Depends on | Wire | Port | ADR | Risk | Proof |
-| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| F-09a | `use-cases-decomposition` | `small-entities` (`UseCases` 37 fields) | `composition/mod.rs`, `composition/prod.rs`, `composition/fixtures.rs`, every `UseCases<...>` site in `infra/mcp/` | ADR 0012, F-08e | no | no | 0012 | high | grouped sub-structs and accessors; compile-time wiring preserved; existing tests green; the 37-field finding gone |
-| F-09b | `small-entities-structs` | `small-entities` | struct-field findings (limit 7): `adapters/` 10, `application/` 10, `domain/` 8, `ports/` 3, `infra/` 2, `embed/` 2, `composition/` 1 | F-09a | no | no | 0012 | high | extract value objects; wire types follow ADR 0011 |
-| F-09c | `small-entities-impl-adapters` | `small-entities` | impl-block findings (limit 50 lines) under `adapters/` | F-09b | no | no | 0015 | high | split the impl along its responsibilities; count under the tree -> 0 |
-| F-09d | `small-entities-impl-rest` | `small-entities` | impl-block findings under `application/`, `infra/`, `domain/`, `embed/` | F-09c | no | no | 0015 | medium | same; total 174 -> 0 |
-| F-09e | `two-variables-adapters` | `two-instance-variables` | 46 findings under `adapters/` | F-09d | no | no | 0012 | high | extract the state that moves together; hot-path types stay lock-free |
-| F-09f | `two-variables-rest` | `two-instance-variables` | 19 findings: `infra/` 7, `application/` 4, `embed/` 4, `composition/` 3, `domain/` 1 | F-09e | no | no | 0012 | medium | same; total 65 -> 0 on two runs |
-
-### Phase C3 — wire value objects and collections
-
-| ID | Slug | Rule | Scope | Depends on | Wire | Port | ADR | Risk | Proof |
-| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| F-10a | `wire-args-connection-execute` | `wrap-primitives` | `infra/mcp/args/connection.rs`, `execute.rs` | ADR 0011, F-09f | yes | no | 0011 | high | transparent newtypes, no doc comment on the wrapper; `make tools-export-check` unchanged; snapshots unchanged |
-| F-10b | `wire-args-shell-sftp-forward` | `wrap-primitives` | `infra/mcp/args/shell.rs`, `sftp.rs`, `forward.rs` | F-10a | yes | no | 0011 | high | same |
-| F-10c | `wire-args-rsync-serial-subscription` | `wrap-primitives` | `infra/mcp/args/rsync.rs`, `serial.rs`, `subscription.rs`, `mod.rs` | F-10b | yes | no | 0011 | high | same |
-| F-10d | `wire-results` | `wrap-primitives` | `infra/mcp/results.rs` | F-10c | yes | no | 0011 | high | same; serializer output byte-identical |
-| F-10e | `wire-collections` | `first-class-collection` | 23 findings in `infra/mcp/args/` 3 and `infra/mcp/results.rs` 20 | F-10d | yes | no | 0011 | high | collection wrapper with `Deref`/`IntoIterator`; schema unchanged |
-| F-10f | `primitives-domain-ports` | `wrap-primitives` | public fields under `domain/` and `ports/` | F-10e | no | yes (port fields) | 0011 | high | value objects with `#[repr(transparent)]` where hot; count under both -> 0 |
-| F-10g | `primitives-application` | `wrap-primitives` | public fields under `application/` | F-10f | no | no | 0011 | medium | same; count under the tree -> 0 |
-| F-10h | `primitives-adapters-embed` | `wrap-primitives` | public fields under `adapters/` and `embed/`, plus the two `tool_router` collections | F-10g | no (rsync wire values fixed) | no | 0011 | high | same; total 545 + 36 -> 0 on two runs |
-
-### Phase C4 — names and unwrap in tests
-
-| ID | Slug | Rule | Scope | Depends on | Wire | Port | ADR | Risk | Proof |
-| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| F-11a | `abbreviations-domain-ports-application` | `no-abbreviation` | 107 findings: `domain/` 21, `application/` 86 | F-10h | no | no | 0015 | medium | rename bindings with references; count under both -> 0 |
-| F-11b | `abbreviations-subscription` | `no-abbreviation` | 190 findings under `adapters/subscription/` | F-11a | no | no | 0015 | medium | same |
-| F-11c | `abbreviations-rsync` | `no-abbreviation` | 165 findings under `adapters/rsync/` | F-11b | no (local bindings only) | no | 0015 | medium | same |
-| F-11d | `abbreviations-adapters-rest` | `no-abbreviation` | 83 findings: `adapters/config/` 29, `lifecycle/` 28, `ssh/` 10, `sftp/` 10, `serial/` 3, `clock/` 3 | F-11c | no | no | 0015 | medium | same |
-| F-11e | `abbreviations-embed` | `no-abbreviation` | 78 findings under `embed/` | F-11d | no | no | 0015 | medium | same |
-| F-11f | `abbreviations-infra-composition` | `no-abbreviation` | 66 findings: `infra/` 62, `composition/` 4 | F-11e | no | no | 0015 | medium | same; total 693 -> 0 on two runs |
-| F-12a | `unwrap-tests-config` | `bare-unwrap` (test) | 313 findings in `adapters/config/internal/mod.rs` and `memory.rs` test modules | F-11f | no | no | 0015 | medium | `-> Result<()>` plus `?`, or a local helper; count under both -> 0 |
-| F-12b | `unwrap-tests-subscription` | `bare-unwrap` (test) | test-module findings under `adapters/subscription/` | F-12a | no | no | 0015 | medium | same |
-| F-12c | `unwrap-tests-infra-mcp` | `bare-unwrap` (test) | 93 findings in `infra/mcp/tool_router.rs` tests | F-12b | no | no | 0015 | medium | same |
-| F-12d | `unwrap-tests-rsync-wire` | `bare-unwrap` (test) | test-module findings under `adapters/rsync/wire/` | F-12c | no | no | 0015 | medium | same |
-| F-12e | `unwrap-tests-rest` | `bare-unwrap` (test) | remaining test-module findings | F-12d | no | no | 0015 | medium | same; total 949 -> 0; the 2 production sites go in F-12a |
+| ID | Rule | Scope | Wire | Port | Risk | Proof |
+| --- | --- | --- | --- | --- | --- | --- |
+| F-06 | `one-type-per-file` | 110 | no | no | medium | move with `crate::` imports; 110 -> 0 |
+| F-07 | `getter-setter` + `nesting-depth` + `no-else` | 36 + 26 + 161 | no | port renames first | high | rename with references; flatten; 223 -> 0 |
+| F-08 | `small-entities` + `two-instance-variables` | 174 + 65 | no | no | high | extract value objects; 239 -> 0 |
+| F-09 | `wrap-primitives` + `first-class-collection` | 545 + 36; split wire then rest | yes | port fields | high | ADR 0011; `tools-export-check` unchanged |
+| F-10 | `no-abbreviation` | 693; split production then tests | no | no | medium | rename bindings; 693 -> 0 |
+| F-11 | `bare-unwrap` in tests | 947; split `src` then `tests` if needed | no | no | medium | `Result` conversion; 947 -> 0 |
 
 ## Recurrence retirement
 
 A recurrence item is retired only by evidence, never by suppression:
 
-1. The owning feature reaches zero findings for the rule in its slice.
-2. Two consecutive `speckit validate --offline` runs report zero for the rule
-   across the whole tree. The runs happen after the feature commit.
-3. `speckit missing --offline` no longer lists the item after the history
-   window rolls past the last firing run (50 runs).
+1. The owning feature retires the rule or records each justified residual.
+2. A cleared rule stays at zero for two consecutive `speckit validate
+   --offline` runs. A rule with residuals stays open by design (owner decision
+   of 2026-12-08) and is listed with its reasons.
+3. `speckit missing --offline --limit 500` shows no new `corpus-dup`,
+   `spec-gap`, `adr-review` or `context-rot` item caused by the feature.
 4. Every later feature re-runs `speckit validate --offline` and fixes its own
    regression of a retired rule before its commit. A regression reopens the
    item; the fix lands in the feature that caused it.
 
 `[constitution] suppress` is not used: a suppressed finding is demoted to
 `info`, not removed, so the count would not reach zero.
+
+**Residual policy.** A flagged forward that is the right design is recorded
+with its reason, not inlined to dodge the detector. The four non-fake
+residuals from 014 and the fake residuals from 015 stay; phase R closes with
+`module.pass-through` open by decision.
 
 ## Risks
 

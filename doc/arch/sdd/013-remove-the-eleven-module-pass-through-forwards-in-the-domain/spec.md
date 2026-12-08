@@ -157,24 +157,11 @@ retired rule regresses. `speckit missing --offline` drops the item after the
 50-run window.
 
 **Acceptance.**
-`cargo fmt --all -- --check`, `cargo check --all-features --all-targets`,
-`cargo clippy --all-features -- -D warnings`,
-`cargo nextest run --lib` and
-`cargo nextest run --tests --features test-fixtures` exit 0; full
-`speckit verify` is 0 failed and 0 unbound.
+The gate in `doc/arch/quality/verification-baseline.md` and the full `speckit verify` apply; the FR-001 to FR-004 proofs above are the Feature evidence..
 
 ## Security Requirements
 
-- **Data sensitivity/classification.** No new data class. The moved values are
-  rsync counters, health probe fields and a session reference; none is secret.
-- **Authentication/authorization.** No change. The flight guard keeps its
-  publication semantics and `Drop` still cancels.
-- **Input validation.** Unchanged; the methods took no untrusted input beyond
-  the counters.
-- **Cryptography in transit/at rest.** Untouched.
-- **Logging/audit.** No log line is added or removed.
-- **Error-handling information exposure.** The cancellation error is
-  unchanged.
+The program baseline applies (`doc/arch/quality/verification-baseline.md`); the counter orderings stay in the type.
 
 ## Acceptance Scenarios
 
@@ -212,13 +199,6 @@ Then  the rule is zero in the three files and retired rules stay zero (FR-005).
 ## Observability
 
 No metric, span or log line changes. The counter ordering is the same.
-
-## Crew
-
-- agent: spec-lead
-  skills: ssh-mcp-dev, system-internals, protocols
-- agent: implement-lead
-  skills: ssh-mcp-dev, rust-lints, rust-idioms, tokio-concurrency, testing
 
 ## Clarifications
 

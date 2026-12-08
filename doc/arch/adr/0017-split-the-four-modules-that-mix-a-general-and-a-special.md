@@ -128,3 +128,7 @@ in `doc/arch/quality/code-quality-roadmap.md`. The four sites are
   be three files now?
 - Does `command_async.rs` keep the PTY shell, or does the shell move to its
   own file?
+
+Reviewed: 2026-12-08
+
+Review note: re-read against master; the four splits landed, the PeerTable alias rule holds, nothing supersedes it.

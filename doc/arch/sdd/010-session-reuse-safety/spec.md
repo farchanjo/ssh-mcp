@@ -464,17 +464,6 @@ a probe that stops at the configured timeout instead of three keepalives.
 Conventions stay those of `doc/arch/observability/observability.md`; the
 document is updated only if a metric table row names the probe cadence.
 
-## Crew
-
-- agent: spec-lead
-  skills: ssh-mcp-dev, system-internals, protocols
-- agent: implement-lead
-  skills: ssh-mcp-dev, rust-lints, rust-idioms, tokio-concurrency, testing, ssh-transport, mcp-server, system-internals
-- agent: ops-lead
-  skills: ssh-mcp-dev, testing, rust-lints
-- agent: docs-lead
-  skills: ssh-mcp-dev, system-internals, mcp-server
-
 ## Clarifications
 
 Answered on 2026-12-07 from the feature worktree and the source lines cited

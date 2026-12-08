@@ -131,3 +131,7 @@ Related: P-01, P-08, D-05, D-08, D-12. Program entry F-09a in
 ## Acceptance
 
 Accepted by the owner on 2026-12-07.
+
+Reviewed: 2026-12-08
+
+Review note: re-read against master; the UseCases split is still roadmap F-08, the grouping and accessor decision stands.

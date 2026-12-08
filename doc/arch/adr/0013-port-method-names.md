@@ -139,3 +139,7 @@ Related: P-01, P-08, P-09, D-05, D-12. Program entries F-07a and F-07b in
 ## Acceptance
 
 Accepted by the owner on 2026-12-07.
+
+Reviewed: 2026-12-08
+
+Review note: re-read against master; ADR 0018 supersedes the two session-setter entries through health_probe, the rest stands.

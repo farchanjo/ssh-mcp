@@ -2,16 +2,7 @@
 
 ## Task Breakdown
 
-One census, four commits, one rule. Every task that changes Rust uses the LSP
-tool for symbols: `documentSymbol` before reading a file whole,
-`workspaceSymbol` with a query, `findReferences` on every deleted method.
-
-Rules for every task: no new `#[allow]`/`#[expect]` (ADR 0015); no behavior
-or wire change; orderings stay (`Acquire` read, `Release` store); a test's
-runtime flavor, worker count and `start_paused` do not change; a new sync
-proof uses the `_sync` wrapper convention. Build rules: `CARGO_BUILD_JOBS=4`;
-dev profile; no `-j`, no `--release`, no `nice`/`taskset`; nextest only.
-Every task that changes code proves with `make gates` before the next starts.
+Program task rules and build rules: see `doc/arch/sdd/013-remove-the-eleven-module-pass-through-forwards-in-the-domain/tasks.md`. This slice has one census, then four commits.
 
 - [x] **T001 Census the nine sites.**
   - **Files:** `plan.md` only.
@@ -91,3 +82,5 @@ Every task that changes code proves with `make gates` before the next starts.
 - T002, T003 and T004 are independent.
 - T005 follows the edits; T006 follows T005.
 - The nine fakes are a follow-up feature.
+
+Program task rules and build rules: see `doc/arch/sdd/013-remove-the-eleven-module-pass-through-forwards-in-the-domain/tasks.md`.

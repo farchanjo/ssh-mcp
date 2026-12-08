@@ -146,3 +146,7 @@ adapter is added.
   loom-aware (the upstream conflict recorded in `CI.md:77`).
 - Bad: probes stay serial, so a list of N silent peers still costs N
   timeouts (accepted risk AR-5).
+
+Reviewed: 2026-12-08
+
+Review note: re-read against master; the single-flight port and the ssh_run origin rule are in the tree, no later ADR supersedes them.

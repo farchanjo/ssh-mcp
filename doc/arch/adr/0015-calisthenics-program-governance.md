@@ -62,6 +62,25 @@ The owner accepted the program. Execution mode: feature by feature straight
 through, each landed and pushed; stop only for a new owner decision or a
 failure.
 
+### Amendment 2026-12-08 (lean program)
+
+The owner slimmed the program. This amendment supersedes rules 1, 5, 8 and 9
+above where they differ:
+
+- **One feature per rule.** A rule is one feature. Split only when it spans
+  unrelated layers or exceeds a one-sitting review; the per-file-group slices
+  stop.
+- **Lean corpus per feature.** No `## Crew` section. An ADR only for a
+  genuine cross-layer or port-surface decision; otherwise the decision lives
+  in `plan.md`. Shared program rules are referenced from this ADR, not
+  restated in every spec.
+- **Land gate.** Before every land, `speckit missing --offline --limit 500`
+  shows no new `corpus-dup`, `spec-gap`, `adr-review` or `context-rot` item
+  caused by the feature.
+- **Residual policy accepted.** A justified residual stays; a recurrence item
+  for a rule with residuals stays open by design. The owner decided on
+  2026-12-08 to continue with residuals rather than inline contracts.
+
 ### Program rules
 
 1. **One feature, one rule, one slice.** A feature owns exactly one rule and
@@ -149,3 +168,7 @@ is `doc/arch/quality/code-quality-roadmap.md`. Baseline: 6,237 findings on
   longer window?
 - May a feature use `#[expect(..., reason = ...)]` on a test module instead of
   converting the signature, or is the `Result` conversion mandatory?
+
+Reviewed: 2026-12-08
+
+Review note: re-read against master; the 2026-12-08 amendment now governs: one feature per rule, lean corpus, no new missing item before land, residuals accepted.

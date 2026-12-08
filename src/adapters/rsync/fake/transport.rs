@@ -278,6 +278,11 @@ mod tests {
         }
     }
 
+    #[test]
+    fn empty_queue_synthesises_default_outcome_sync() {
+        empty_queue_synthesises_default_outcome();
+    }
+
     #[tokio::test]
     async fn empty_queue_synthesises_default_outcome() {
         let fake = FakeRsyncTransport::new();

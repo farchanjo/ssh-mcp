@@ -844,6 +844,11 @@ mod tests {
         assert_eq!(err, DomainError::ConnectFailed("boom".to_string()));
     }
 
+    #[test]
+    fn calls_log_records_connect_disconnect_and_health_sync() {
+        calls_log_records_connect_disconnect_and_health();
+    }
+
     #[tokio::test]
     async fn calls_log_records_connect_disconnect_and_health() {
         let client = FakeSshClient::new();

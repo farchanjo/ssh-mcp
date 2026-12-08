@@ -161,3 +161,7 @@ F-10h. The `schemars` evidence was read from the locked 1.2.3 source.
   diff, or is the `//` comment mandatory for every wrapper?
 - Does `Option<Wrapper>` keep `skip_serializing_if` on every field, or does a
   wrapper over `Option<T>` replace it?
+
+Reviewed: 2026-12-08
+
+Review note: re-read against master; no wire value object has shipped yet, the transparent-newtype rule still governs F-09, nothing supersedes it.

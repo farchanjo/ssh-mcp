@@ -154,3 +154,7 @@ Reviewed: 2026-12-07
 Review note: re-examined against the current tree (`russh 0.65`,
 `russh-sftp 4`); no statement is superseded by ADR 0011-0016, which are
 code-quality records.
+
+Reviewed: 2026-12-08
+
+Review note: re-read against master; russh 0.65 and russh-sftp 4 still resolved, the host-certificate rejection stands, no later ADR supersedes it.

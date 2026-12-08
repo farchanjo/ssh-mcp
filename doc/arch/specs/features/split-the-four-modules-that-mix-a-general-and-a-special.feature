@@ -33,8 +33,8 @@ Feature: Split The Four Modules That Mix A General And A Special
     And   the observable contract holds: proved by crate::application::subscription_admin::query::tests::daemon_stats_aggregates_lane_counters
 
   @security
-  Scenario: FR-005 no behavior or wire change and no new suppression
-    Given the feature specification mandates "no behavior or wire change and no new suppression"
+  Scenario: FR-005 gate and wire unchanged
+    Given the feature specification mandates "gate and wire unchanged"
     When  the implementation satisfies: the render tests are green and tools-export-check has no diff
     Then  the observable contract holds: proved by crate::infra::mcp::render::connection::tests::disconnect_render_emits_block
     And   the observable contract holds: proved by crate::infra::mcp::render::connection::tests::list_sessions_render_appends_warn_line_for_each_alert

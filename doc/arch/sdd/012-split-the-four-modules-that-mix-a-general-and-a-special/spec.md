@@ -168,12 +168,10 @@ request/outcome DTOs, its use case and its tests; `query` carries `ListSubs*`,
 and `crate::application::subscription_admin::query::tests::daemon_stats_aggregates_lane_counters`
 stay green; every moved test keeps its name and assertions.
 
-### FR-005 No behavior or wire change and no new suppression
+### FR-005 Gate and wire unchanged
 
-The four slices keep every other test green. No tool name, argument, response
-line, structured key, status value, resource URI, error code or default moves.
-No `#[allow]`/`#[expect]` is added. `make tools-export-check` exits 0 with no
-diff.
+See P-04, P-05 and `doc/arch/quality/verification-baseline.md`; the four
+slices keep every other test green and the gate is the acceptance.
 
 **Acceptance.**
 `crate::infra::mcp::render::connection::tests::disconnect_render_emits_block`
@@ -199,21 +197,7 @@ is the sync proof that binds the scenario.
 
 ## Security Requirements
 
-- **Data sensitivity/classification.** No new data class. The moved types are
-  the leak alert (resource kind, id, age, severity), the peer id table and the
-  command buffers; none is secret.
-- **Authentication/authorization.** The SSH auth chain stays in `client.rs`
-  with the same order (password, key, agent). The split moves no credential
-  and changes no authorization check.
-- **Input validation.** Unchanged. The URI parser, the address parser and the
-  filter regex live where they lived; only the module path moves.
-- **Cryptography in transit/at rest.** Untouched. No key material crosses a
-  new boundary.
-- **Logging/audit.** The log call sites move with their function; the text is
-  unchanged. No new log line.
-- **Error-handling information exposure.** The error variants and their
-  `DETAIL` mapping move as they are; no message is reworded.
-
+The program baseline applies (`doc/arch/quality/verification-baseline.md`); the moves change paths, not data or checks.
 ## Acceptance Scenarios
 
 Given the alert vocabulary and the watcher
@@ -260,13 +244,6 @@ Then  the rule is zero on both runs and no other rule rose (FR-006).
 
 No metric, span or log line is added or removed. The moved functions keep
 their `tracing` call sites.
-
-## Crew
-
-- agent: spec-lead
-  skills: ssh-mcp-dev, system-internals, protocols
-- agent: implement-lead
-  skills: ssh-mcp-dev, rust-lints, rust-idioms, tokio-concurrency, testing, ssh-transport, mcp-server, system-internals
 
 ## Clarifications
 

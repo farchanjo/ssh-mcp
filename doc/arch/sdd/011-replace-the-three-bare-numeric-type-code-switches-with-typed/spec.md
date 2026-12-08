@@ -155,49 +155,11 @@ successes and their `tokio_serial` values.
 
 ### FR-004 No behavior or wire change
 
-The three modules keep every other test green. The rsync snapshot suite, the
-serial parsing tests and the exported tool catalogue are unchanged. No error
-variant, message, status line or default moves.
-
-**Acceptance.**
-`tests/v7_rsync_smoke.rs::transport_auto_routes_to_wire_when_rsync_v31_present`
-and `...::transport_auto_routes_to_sftp_when_rsync_missing` stay green;
-`make tools-export-check` exits 0 with no diff.
-
-### FR-005 The recurrence item retires
-
-`make gates` is green in the dev profile. `speckit validate --offline`
-reports zero `switch.type-code` findings, twice consecutively, and no other
-rule count rises. `speckit missing --offline` drops the item after the
-50-run window rolls past the last firing run.
-
-**Acceptance.**
-`cargo fmt --all -- --check`, `cargo check --all-features --all-targets`,
-`cargo clippy --all-features -- -D warnings`,
-`cargo nextest run --lib` and
-`cargo nextest run --tests --features test-fixtures` exit 0;
-`speckit validate --offline` exits 0 with the rule at zero.
+See feature 013 FR-004 (`doc/arch/sdd/013-remove-the-eleven-module-pass-through-forwards-in-the-domain/spec.md`); the three modules keep every other test green and the wire is unchanged.
 
 ## Security Requirements
 
-- **Data sensitivity/classification.** No new data class. The lifecycle tag
-  is internal state, the mplex tag is protocol metadata and the data-bits
-  value is configuration; none is secret.
-- **Authentication/authorization.** No new surface. The three decoders sit
-  behind the existing session, rsync and serial paths.
-- **Input validation.** The wire byte and the data-bits byte are the only
-  untrusted inputs. `from_wire` keeps a total function (unknown bytes
-  preserved) and `TryFrom` keeps the `5..=8` bound and the typed error. A
-  malformed frame cannot panic: the table lookup is bounded and the fallback
-  is `Unknown`.
-- **Cryptography in transit/at rest.** Untouched. The mplex tag is framing
-  inside the already-encrypted SSH channel; no key material moves.
-- **Logging/audit.** The unknown-tag log path keeps the preserved byte, so a
-  new peer tag is still diagnosable. No value here is sensitive.
-- **Error-handling information exposure.** `InvalidDataBits` keeps the byte
-  and its message. `Unknown(byte)` keeps the byte. Neither adds session or
-  credential detail.
-
+The program baseline applies (`doc/arch/quality/verification-baseline.md`); the only input is a decoded byte, and each decoder stays total.
 ## Acceptance Scenarios
 
 Given the four `LifecycleState` variants
@@ -242,13 +204,6 @@ No metric, span or log line is added. The three decoders are pure and
 synchronous. The unknown-tag warning keeps its current shape; the lifecycle
 state keeps its `snake_case` serde name in snapshots.
 
-## Crew
-
-- agent: spec-lead
-  skills: ssh-mcp-dev, system-internals, protocols
-- agent: implement-lead
-  skills: ssh-mcp-dev, rust-lints, rust-idioms, testing, ssh-transport, system-internals, protocols
-
 ## Clarifications
 
 Answered on 2026-12-08 from the feature worktree and the cited lines.
@@ -283,3 +238,5 @@ ADR 0015 forbids. `wire_table_round_trips_every_known_tag` pins
 counts the 18 `Some` slots, so a drifted length or a missing entry fails the
 test. The lifecycle table is `[_; 4]`; the data-bits decoder is a 9-slot
 `Option` table.
+
+Program context: `doc/arch/sdd/013-remove-the-eleven-module-pass-through-forwards-in-the-domain/spec.md`.
