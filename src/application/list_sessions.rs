@@ -330,6 +330,11 @@ mod tests {
 
     // --- Scenario 2 -----------------------------------------------------
 
+    #[test]
+    fn all_healthy_sessions_are_returned_newest_first_sync() {
+        all_healthy_sessions_are_returned_newest_first();
+    }
+
     #[tokio::test(flavor = "multi_thread")]
     async fn all_healthy_sessions_are_returned_newest_first() {
         let (uc, ssh, repo, _clock) = build_use_case();
@@ -352,6 +357,11 @@ mod tests {
     }
 
     // --- Scenario 3 -----------------------------------------------------
+
+    #[test]
+    fn probe_timeout_lands_in_removed_dead_sync() {
+        probe_timeout_lands_in_removed_dead();
+    }
 
     #[tokio::test(flavor = "multi_thread")]
     async fn probe_timeout_lands_in_removed_dead() {
@@ -397,6 +407,11 @@ mod tests {
     }
 
     // --- Scenario 4 -----------------------------------------------------
+
+    #[test]
+    fn mixed_healthy_and_dead_partitions_correctly_sync() {
+        mixed_healthy_and_dead_partitions_correctly();
+    }
 
     #[tokio::test(flavor = "multi_thread")]
     async fn mixed_healthy_and_dead_partitions_correctly() {

@@ -878,6 +878,11 @@ mod tests {
         assert_eq!(outcome.agent_id, agent);
     }
 
+    #[test]
+    fn agent_disconnect_closes_the_health_lane_too_sync() {
+        agent_disconnect_closes_the_health_lane_too();
+    }
+
     #[tokio::test(flavor = "multi_thread")]
     async fn agent_disconnect_closes_the_health_lane_too() {
         let h = build_harness();

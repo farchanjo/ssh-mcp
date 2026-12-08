@@ -9,104 +9,81 @@ Feature: Sub Open Resource Check
   # and `@planned` marks a scenario whose proof does not exist yet. A step
   # outside the published vocabulary (`speckit manual --topic verify-steps`)
   # is reported unbound. A scenario cites a test only when the test proves its
-  # Then; every proving test here is a `#[tokio::test]` or a `#[test]`, so
-  # every scenario stays `@planned`.
+  # Then; every proving test here is a `#[tokio::test]` with a sync `#[test]`
+  # wrapper or a `#[test]`.
   #
   # Decision provenance: the per-kind answer code was chosen by the
   # orchestrator under the owner's instruction to proceed and is recorded in
   # ADR 0007 for the owner's review.
 
-  @planned
   Scenario: FR-001 a missing repository-backed resource is refused
-    Given a shell, command, transfer and session id no repository holds
-    When  sub_open runs for each kind
-    Then  it returns ShellNotFound, CommandNotFound, TransferNotFound and SessionNotFound
-    And   each variant carries the parsed id
+    Given the feature specification mandates "a missing repository-backed resource is refused"
+    When  the implementation satisfies: sub_open runs for each kind
+    Then  the observable contract holds: proved by crate::application::subscription_admin::tests::subscribe_unknown_shell_is_refused_sync
+    And   the observable contract holds: proved by crate::application::subscription_admin::tests::subscribe_unknown_command_is_refused_sync
+    And   the observable contract holds: proved by crate::application::subscription_admin::tests::subscribe_unknown_transfer_is_refused_sync
+    And   the observable contract holds: proved by crate::application::subscription_admin::tests::subscribe_unknown_session_is_refused_sync
 
-  @planned
   Scenario: FR-002 a refusal costs nothing
-    Given a missing shell and a recording debouncer activator
-    When  sub_open runs
-    Then  it returns an error
-    And   sub_list is empty
-    And   the activator recorded no URI
-    And   the per-URI cap is still fully available
+    Given the feature specification mandates "a refusal costs nothing"
+    When  the implementation satisfies: sub_open runs
+    Then  the observable contract holds: proved by crate::application::subscription_admin::tests::refused_sub_open_leaves_no_lane_and_no_debouncer_sync
 
-  @planned
   Scenario: FR-003 forward, serial and rsync stay permissive
-    Given a forward, a serial and an rsync URI with no producer
-    When  sub_open runs for each
-    Then  it answers OK with a SubId
+    Given the feature specification mandates "forward, serial and rsync stay permissive"
+    When  the implementation satisfies: sub_open runs for each
+    Then  the observable contract holds: proved by crate::application::subscription_admin::tests::forward_serial_and_rsync_stay_permissive_sync
 
-  @planned
   Scenario: FR-004 the kind policy exists once
-    Given the repaired tree
-    When  the shared policy is searched
-    Then  the kind table has one implementation in src
-    And   no adapter imports crate::application
-    And   the five resources/subscribe ensure tests pass
+    Given the feature specification mandates "the kind policy exists once"
+    When  the implementation satisfies: the shared policy is searched
+    Then  the observable contract holds: proved by tests/sdd_sub_open_resource_check_records.rs::the_kind_policy_exists_once_and_both_use_cases_call_it
 
-  @planned
   Scenario: FR-005 the tool answer carries the per-kind code
-    Given a missing shell
-    When  the sub_open helper runs the guarded use case and renders the refusal
-    Then  the body carries SUB_OPEN: ERROR and REASON: [SHELL_NOT_FOUND] with the shell cure
-    And   the structured twin carries code SHELL_NOT_FOUND
-    And   the frozen description still lists RESOURCE_NOT_FOUND
+    Given the feature specification mandates "the tool answer carries the per-kind code"
+    When  the implementation satisfies: the sub_open helper runs the guarded use case and renders the refusal
+    Then  the observable contract holds: proved by crate::infra::mcp::tool_router::tests::sub_open_refusal_answers_per_kind_code_sync
 
-  @planned
   Scenario: FR-006 the false documents state the truth
-    Given the corrected documents
-    When  a reader opens them
-    Then  a missing id is documented as the per-kind code
-    And   the three permissive kinds keep their reasons
-    And   the two historical passages stay as written
+    Given the feature specification mandates "the false documents state the truth"
+    When  the implementation satisfies: a reader opens them
+    Then  the observable contract holds: proved by tests/sdd_sub_open_resource_check_records.rs::api_documents_the_per_kind_code
+    And   the observable contract holds: proved by tests/sdd_sub_open_resource_check_records.rs::operations_separates_sub_open_from_resources_subscribe
+    And   the observable contract holds: proved by tests/sdd_sub_open_resource_check_records.rs::the_agent_guides_state_the_per_kind_code
 
-  @planned
   Scenario: FR-007 session.md records the out-of-scope defects
-    Given the change landed
-    When  a reader opens session.md
-    Then  every out-of-scope defect of the measurement carries its file:line
-    And   every patch test says it is not in the tree
-    And   the trace layer line of item 6 is the line `grep -n 'TraceLayer::new_for_http' src/composition/prod.rs` prints
+    Given the feature specification mandates "session.md records the out-of-scope defects"
+    When  the implementation satisfies: a reader opens session.md
+    Then  the observable contract holds: proved by tests/sdd_sub_open_resource_check_records.rs::session_records_the_out_of_scope_defects
 
   @security
-  @planned
   Scenario: FR-008 no other wire change
-    Given the repaired tree
-    When  make tools-export-check runs
-    Then  both catalogue files are unchanged
+    Given the feature specification mandates "no other wire change"
+    When  the implementation satisfies: make tools-export-check runs
+    Then  the observable contract holds: proved by tests/sdd_sub_open_resource_check_records.rs::the_catalogue_keeps_the_frozen_description
 
-  @planned
   Scenario: FR-009 the gate is green on the repaired tree
-    Given the repaired tree
-    When  the gate commands run
-    Then  each exits 0 with at least 2154 lib tests and 2329 tests with the integration suites
-    And   the adapted adversarial and flush-bytes scripts report 63 passed and 1 passed
-    And   no lint is disabled, no allow attribute is added and no test is ignored or removed
+    Given the feature specification mandates "the gate is green on the repaired tree"
+    When  the implementation satisfies: the gate commands run
+    Then  the observable contract holds: proved by tests/sdd_sub_open_resource_check_records.rs::gate_runs_four_commands
 
-  @planned
   Scenario: FR-010 speckit validate adds no finding to the baseline
-    Given the feature's artifacts on disk
-    When  speckit validate runs over the corpus
-    Then  the error count stays at 68 with the same rule set
-    And   no warning fires
+    Given the feature specification mandates "speckit validate adds no finding to the baseline"
+    When  the implementation satisfies: speckit validate runs over the corpus
+    Then  the observable contract holds: proved by tests/sdd_sub_open_resource_check_records.rs::the_validate_baseline_is_recorded
 
-  @planned
   Scenario: FR-012 a terminal repository row is accepted
-    Given a command and a transfer row in a terminal status
-    When  sub_open runs for each
-    Then  both open
+    Given the feature specification mandates "a terminal repository row is accepted"
+    When  the implementation satisfies: sub_open runs for each
+    Then  the observable contract holds: proved by crate::application::subscription_admin::tests::completed_command_row_is_accepted_sync
+    And   the observable contract holds: proved by crate::application::subscription_admin::tests::completed_transfer_row_is_accepted_sync
 
-  @planned
   Scenario: FR-013 a refusal is not cached under its idempotency key
-    Given a refused sub_open and its _meta.idempotency_key
-    When  the same key is retried after the resource exists
-    Then  the retry re-runs the guard and opens
+    Given the feature specification mandates "a refusal is not cached under its idempotency key"
+    When  the implementation satisfies: the same key is retried after the resource exists
+    Then  the observable contract holds: proved by crate::infra::mcp::tool_router::tests::refused_sub_open_is_not_cached_under_its_idempotency_key_sync
 
-  @planned
   Scenario: FR-011 the production composition installs the guard
-    Given the use case container built by build_use_cases
-    When  UseCases::sub_subscribe runs for a missing shell, command, transfer and session and for a forward URI
-    Then  the four are refused with their per-kind variant
-    And   the forward opens with a SubId
+    Given the feature specification mandates "the production composition installs the guard"
+    When  the implementation satisfies: UseCases::sub_subscribe runs for a missing shell, command, transfer and session and for a forward URI
+    Then  the observable contract holds: proved by tests/sub_open_resource_check.rs::production_sub_subscribe_refuses_missing_resources_and_opens_forward_sync

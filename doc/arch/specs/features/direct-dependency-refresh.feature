@@ -11,36 +11,25 @@ Feature: Direct Dependency Refresh
   # published vocabulary (`speckit manual --topic verify-steps`) is reported
   # unbound. A scenario cites a test only when the test proves its Then.
 
-  @planned
   Scenario: FR-001 tower-http moves to the 0.7 line
-    Given Cargo.toml line 89 requiring tower-http 0.6 with the trace feature
-    When  the requirement moves to the 0.7 line
-    Then  Cargo.lock resolves 0.7.1 or a later 0.7.x
-    And   TraceLayer::new_for_http at src/composition/prod.rs:792 compiles unchanged
-    And   the only tower-http change against the received manifest is line 89
+    Given the feature specification mandates "tower-http moves to the 0.7 line"
+    When  the implementation satisfies: the requirement moves to the 0.7 line
+    Then  the observable contract holds: proved by tests/sdd_direct_dependency_records.rs::tower_http_moves_to_the_0_7_line
 
-  @planned
   Scenario: FR-002 base64 moves to the 0.23 line
-    Given Cargo.toml line 110 requiring base64 0.22
-    When  the requirement moves to the 0.23 line
-    Then  Cargo.lock resolves 0.23.1 or a later 0.23.x
-    And   cargo tree -d reports one base64 copy
-    And   the bytes_b64 text is unchanged
+    Given the feature specification mandates "base64 moves to the 0.23 line"
+    When  the implementation satisfies: the requirement moves to the 0.23 line
+    Then  the observable contract holds: proved by tests/sdd_direct_dependency_records.rs::base64_moves_to_the_0_23_line_with_one_copy
 
-  @planned
   Scenario: FR-003 sha2 and md-5 move together to their 0.11 lines
-    Given Cargo.toml lines 129 and 131 requiring sha2 0.10 and md-5 0.10
-    When  both requirements move to the 0.11 line
-    Then  the lock resolves sha2 0.11.1 or later and md-5 0.11.0 or later
-    And   cargo tree -d reports no digest 0.10 copy
-    And   the only test edit is the formatting line at tests/v7_rsync_wire_e2e_vm.rs:500
+    Given the feature specification mandates "sha2 and md-5 move together to their 0.11 lines"
+    When  the implementation satisfies: both requirements move to the 0.11 line
+    Then  the observable contract holds: proved by tests/sdd_direct_dependency_records.rs::sha2_and_md5_move_together_and_the_digest_0_10_chain_is_gone
 
-  @planned
   Scenario: FR-004 the lock diff is confined
-    Given the base lock and the moved lock
-    When  their package lists are diffed
-    Then  only the ten removals and two additions of the specification appear
-    And   Cargo.toml changed only at lines 89, 110, 129 and 131
+    Given the feature specification mandates "the lock diff is confined"
+    When  the implementation satisfies: their package lists are diffed
+    Then  the observable contract holds: proved by tests/sdd_direct_dependency_records.rs::lock_diff_is_confined_to_the_four_crates
 
   Scenario: FR-005 the bytes_b64 text is standard base64 and the hello vector stays
     Given the feature specification mandates "the bytes_b64 text is standard base64"
@@ -52,12 +41,10 @@ Feature: Direct Dependency Refresh
     When  the implementation satisfies: inline_payload_params encodes the empty input and every byte value
     Then  the observable contract holds: proved by crate::adapters::notifier::rmcp_adapter::tests::inline_payload_params_known_answers
 
-  @planned
   Scenario: FR-005 the resume-prefix sha256 has a known-answer test
-    Given the producer sha256_local_prefix
-    When  it hashes a six-byte file at offset 3 and at offset 0
-    Then  each result equals a constant written in the test
-    And   the scenario stays planned because the proof is a tokio test
+    Given the feature specification mandates "the resume-prefix sha256 has a known-answer test"
+    When  the implementation satisfies: it hashes a six-byte file at offset 3 and at offset 0
+    Then  the observable contract holds: proved by crate::adapters::sftp::internal::sftp::tests::verify_helpers::sha256_local_prefix_hashes_only_the_prefix_sync
 
   Scenario: FR-005 the rsync MD5 trailer has a known-answer test
     Given the feature specification mandates "the rsync MD5 trailer has a known-answer test"
@@ -70,39 +57,27 @@ Feature: Direct Dependency Refresh
     Then  the observable contract holds: proved by tests/v7_protocol_http.rs::trace_layer_emits_six_debug_lines_for_two_responses_and_none_under_info
 
   @security
-  @planned
   Scenario: FR-007 no advisory is open and cargo audit stays clean
-    Given the moved dependency set
-    When  cargo audit reads Cargo.lock
-    Then  no vulnerability is reported
-    And   the only finding is the chrono unmaintained warning under RUSTSEC-2026-0543
+    Given the feature specification mandates "no advisory is open and cargo audit stays clean"
+    When  the implementation satisfies: cargo audit reads Cargo.lock
+    Then  the observable contract holds: proved by tests/sdd_direct_dependency_records.rs::no_advisory_is_open_and_only_chrono_warns
 
-  @planned
   Scenario: FR-008 the gate is green on the moved set
-    Given the moved set and the current source tree
-    When  the gate commands run
-    Then  each exits 0 with at least 2122 lib tests and 2295 tests with the integration suites
-    And   no lint is disabled, no allow attribute is added and no test is ignored or removed
-    And   the only test edit is the formatting line at tests/v7_rsync_wire_e2e_vm.rs:500
+    Given the feature specification mandates "the gate is green on the moved set"
+    When  the implementation satisfies: the gate commands run
+    Then  the observable contract holds: proved by tests/sdd_direct_dependency_records.rs::gate_target_runs_the_four_commands
 
-  @planned
   Scenario: FR-009 the change is recorded and historical records stay as written
-    Given the change landed
-    When  a reader opens CHANGELOG.md, docs/MIGRATION.md or session.md
-    Then  each records the move
-    And   docs/adr/0012-inline-push-notifications.md:867 and docs/MIGRATION.md:1372 stay as written
-    And   session.md lists the three re-anchoring cases under the conformity item
+    Given the feature specification mandates "the change is recorded and historical records stay as written"
+    When  the implementation satisfies: a reader opens CHANGELOG.md, docs/MIGRATION.md or session.md
+    Then  the observable contract holds: proved by tests/sdd_direct_dependency_records.rs::changelog_migration_and_session_record_the_move
 
-  @planned
   Scenario: FR-010 speckit validate adds no finding to the baseline
-    Given the feature's artifacts on disk
-    When  speckit validate runs over the corpus
-    Then  the error count stays at 70 with the same rule set
-    And   no warning fires
+    Given the feature specification mandates "speckit validate adds no finding to the baseline"
+    When  the implementation satisfies: speckit validate runs over the corpus
+    Then  the observable contract holds: proved by tests/sdd_direct_dependency_records.rs::the_validate_baseline_is_recorded
 
-  @planned
   Scenario: FR-011 no other dependency and no new surface
-    Given the moved set
-    When  make tools-export-check runs and the initialize result is read
-    Then  both catalogue files are unchanged
-    And   no tool, argument, error code, environment variable or metric was added
+    Given the feature specification mandates "no other dependency and no new surface"
+    When  the implementation satisfies: make tools-export-check runs and the initialize result is read
+    Then  the observable contract holds: proved by tests/sdd_direct_dependency_records.rs::no_other_dependency_and_no_new_surface

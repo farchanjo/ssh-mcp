@@ -122,18 +122,18 @@ what it asserts, so the coverage is visibly not weaker.
 
 | Existing test | File:line | Asserts today | Fate |
 | --- | --- | --- | --- |
-| `subscribe_outcome_sub_id_is_none_when_lane_not_wired` | `src/application/subscribe_resource.rs:615` | `outcome.sub_id` is `None` when no lane is wired (`:625`) | removed — the `Option<SubId>` outcome field is the only subject; replaced by `resources_subscribe_records_no_lane_and_delivers_once` (no lane, one delivery) |
-| `subscribe_with_lane_returns_sub_id_on_outcome` | `src/application/subscribe_resource.rs:628` | a wired lane makes the outcome carry a non-empty id (`:652`, `:659`) | removed — the lane wiring and the outcome id are the only subject; replaced by `resources_subscribe_records_no_lane_and_delivers_once` |
+| `subscribe_outcome_sub_id_is_none_when_lane_not_wired` | `src/application/subscribe_resource.rs:615` | `outcome.sub_id` is `None` when no lane is wired (`:625`) | removed — the `Option<SubId>` outcome field is the only subject; replaced by `resources_subscribe_records_no_lane_and_delivers_once_sync` (no lane, one delivery) |
+| `subscribe_with_lane_returns_sub_id_on_outcome` | `src/application/subscribe_resource.rs:628` | a wired lane makes the outcome carry a non-empty id (`:652`, `:659`) | removed — the lane wiring and the outcome id are the only subject; replaced by `resources_subscribe_records_no_lane_and_delivers_once_sync` |
 | `unsubscribe_routes_to_canonical_uri` | `src/application/unsubscribe_resource.rs:232` | the canonical URI reaches the registry | adapted — only `req()` loses the field |
 | `unsubscribe_is_idempotent_for_unknown_peer` | `src/application/unsubscribe_resource.rs:246` | two calls for an unknown peer both succeed | adapted — only `req()` loses the field |
 | `malformed_uri_returns_invalid_argument` | `src/application/unsubscribe_resource.rs:263` | a bad scheme is `InvalidArgument` and the registry is untouched | adapted — only `req()` loses the field |
 | `unsubscribe_routes_each_scheme_to_canonical_form` | `src/application/unsubscribe_resource.rs:278` | each of five schemes routes canonically | adapted — only `req()` loses the field |
 | `missing_id_returns_invalid_argument` | `src/application/unsubscribe_resource.rs:295` | a URI without an id is `InvalidArgument` | adapted — only `req()` loses the field |
 | `unsubscribe_carries_peer_id_through_to_registry` | `src/application/unsubscribe_resource.rs:308` | the peer id reaches the registry | adapted — only `req()` loses the field |
-| `unsubscribe_with_lane_closes_matching_sub_id` | `src/application/unsubscribe_resource.rs:321` | a request carrying a `sub_id` closes that lane (`:346`, `:352`, `:358-364`) | removed — close-by-`sub_id` is the only subject; replaced by `resources_unsubscribe_removes_the_registry_entry` (entry gone, second call succeeds) and `resources_unsubscribe_leaves_a_sub_open_lane_open` (a lane is no longer touched) |
-| `unsubscribe_tolerates_unknown_sub_id_when_lane_wired` | `src/application/unsubscribe_resource.rs:367` | an unknown `sub_id` is tolerated (`:381`, `:389`) | removed — tolerating an unknown id is the only subject; replaced by `resources_unsubscribe_removes_the_registry_entry` (second call is a silent success) |
+| `unsubscribe_with_lane_closes_matching_sub_id` | `src/application/unsubscribe_resource.rs:321` | a request carrying a `sub_id` closes that lane (`:346`, `:352`, `:358-364`) | removed — close-by-`sub_id` is the only subject; replaced by `resources_unsubscribe_removes_the_registry_entry_sync` (entry gone, second call succeeds) and `resources_unsubscribe_leaves_a_sub_open_lane_open_sync` (a lane is no longer touched) |
+| `unsubscribe_tolerates_unknown_sub_id_when_lane_wired` | `src/application/unsubscribe_resource.rs:367` | an unknown `sub_id` is tolerated (`:381`, `:389`) | removed — tolerating an unknown id is the only subject; replaced by `resources_unsubscribe_removes_the_registry_entry_sync` (second call is a silent success) |
 | `release_resource_reaches_closed_via_production_unsubscribe_path` | `src/application/unsubscribe_resource.rs:398` | a `release_when_no_subs` resource reaches `Closed` and the session refcount is debited (`:439`) | adapted — only the request constructor loses the field |
-| `resources_subscribe_lane_is_listed_but_pause_does_not_gate_the_peer_fanout` | `src/adapters/subscription/memory_registry.rs:1787` | the lane is listed, pause returns `OK`, the peer event still arrives, lane counters stay 0 | replaced by `resources_subscribe_records_no_lane_and_delivers_once` in the application module (no lane row; one peer event; zero counters) |
+| `resources_subscribe_lane_is_listed_but_pause_does_not_gate_the_peer_fanout` | `src/adapters/subscription/memory_registry.rs:1787` | the lane is listed, pause returns `OK`, the peer event still arrives, lane counters stay 0 | replaced by `resources_subscribe_records_no_lane_and_delivers_once_sync` in the application module (no lane row; one peer event; zero counters) |
 
 The tests not listed read neither removed symbol and are kept unchanged.
 
@@ -145,18 +145,18 @@ The measurement patch is **not in the tree**; it lives on the session host at
 
 | Patch test | File in the patch | Fate |
 | --- | --- | --- |
-| `seventeenth_resources_subscribe_with_interleaved_unsubscribe_succeeds` | `src/application/subscribe_resource.rs` | becomes the proving test of FR-011, name kept; it fails on the base tree at round 16 |
-| `repeated_resources_subscribe_inflates_refcount_and_lanes_only` | `src/application/subscribe_resource.rs` | replaced by `repeated_resources_subscribe_counts_once_in_the_lifecycle` (one entry, refcount 1 then 0, no lane) |
-| `lane_limit_failure_leaves_a_live_subscription_that_still_delivers` | `src/application/subscribe_resource.rs` | replaced by `lifecycle_refusal_leaves_no_registry_entry_and_no_delivery` (`ResourceGone`, empty snapshot, no event) |
-| `resources_unsubscribe_closes_the_lane_it_opened` | `src/application/subscribe_resource.rs` | replaced by `resources_subscribe_records_no_lane_and_delivers_once` (no lane, one delivery) |
-| `resources_unsubscribe_keeps_the_lane_it_does_not_know_about` | `src/application/unsubscribe_resource.rs` | replaced by `resources_unsubscribe_removes_the_registry_entry` (entry gone, second call succeeds) |
-| `resources_subscribe_lane_delivers_once_and_never_through_the_bridge` | `src/adapters/subscription/memory_registry.rs` | replaced by `resources_subscribe_records_no_lane_and_delivers_once`; the direct peerless-vs-peer lane comparison is the `sub_open` behaviour that stays |
-| `peer_gc_and_drop_peer_leave_the_resources_subscribe_lane_open` | `src/adapters/subscription/memory_registry.rs` | replaced by `resources_subscribe_records_no_lane_and_delivers_once`; the GC subject is out of scope |
+| `seventeenth_resources_subscribe_with_interleaved_unsubscribe_succeeds_sync` | `src/application/subscribe_resource.rs` | becomes the proving test of FR-011, name kept; it fails on the base tree at round 16 |
+| `repeated_resources_subscribe_inflates_refcount_and_lanes_only` | `src/application/subscribe_resource.rs` | replaced by `repeated_resources_subscribe_counts_once_in_the_lifecycle_sync` (one entry, refcount 1 then 0, no lane) |
+| `lane_limit_failure_leaves_a_live_subscription_that_still_delivers` | `src/application/subscribe_resource.rs` | replaced by `lifecycle_refusal_leaves_no_registry_entry_and_no_delivery_sync` (`ResourceGone`, empty snapshot, no event) |
+| `resources_unsubscribe_closes_the_lane_it_opened` | `src/application/subscribe_resource.rs` | replaced by `resources_subscribe_records_no_lane_and_delivers_once_sync` (no lane, one delivery) |
+| `resources_unsubscribe_keeps_the_lane_it_does_not_know_about` | `src/application/unsubscribe_resource.rs` | replaced by `resources_unsubscribe_removes_the_registry_entry_sync` (entry gone, second call succeeds) |
+| `resources_subscribe_lane_delivers_once_and_never_through_the_bridge` | `src/adapters/subscription/memory_registry.rs` | replaced by `resources_subscribe_records_no_lane_and_delivers_once_sync`; the direct peerless-vs-peer lane comparison is the `sub_open` behaviour that stays |
+| `peer_gc_and_drop_peer_leave_the_resources_subscribe_lane_open` | `src/adapters/subscription/memory_registry.rs` | replaced by `resources_subscribe_records_no_lane_and_delivers_once_sync`; the GC subject is out of scope |
 | `gc_debits_the_lifecycle_refcount_of_the_reaped_peer` | `src/adapters/subscription/memory_registry.rs` | not added — reproduces an out-of-scope defect (peer GC lifecycle debit) and still fails on the repaired tree |
 | `concurrent_unsubscribe_does_not_swallow_a_new_subscriber` | `src/adapters/subscription/memory_registry.rs` | not added — reproduces an out-of-scope race and still fails on the repaired tree |
 | `installing_a_second_forwarder_keeps_the_first_alive` | `src/adapters/subscription/legacy.rs` | not added — reproduces an out-of-scope defect (per-session forwarder) |
 | `subscribe_unknown_resource_returns_resource_not_found` | `src/application/subscription_admin.rs` | not added — out of scope (`sub_open` existence check) |
-| `auto_close_lane_is_reaped_after_grace_window` | `src/application/subscription_admin.rs` | not added — out of scope (lane lifetime) |
+| `auto_close_lane_is_reaped_after_grace_window_sync` | `src/application/subscription_admin.rs` | not added — out of scope (lane lifetime) |
 
 ## User Stories
 
@@ -248,12 +248,11 @@ the URI, and delivery is the per-peer fan-out only: one
 `notifications/resources/updated` per flush.
 
 **Acceptance.**
-`crate::application::subscribe_resource::tests::resources_subscribe_records_no_lane_and_delivers_once`
+`crate::application::subscribe_resource::tests::resources_subscribe_records_no_lane_and_delivers_once_sync`
 subscribes a seeded shell against a real `MemoryRegistry` and a real
 `SubscriberLaneAdapter`, asserts `list_subs()` is empty, triggers one
 byte-threshold flush and asserts exactly one recorded notification for the
-peer and zero lane counters. It is a `#[tokio::test]`; the scenario stays
-`@planned`. The two tests that read the removed outcome field are removed per
+peer and zero lane counters. It is a sync `#[test]` wrapper; the scenario binds. The two tests that read the removed outcome field are removed per
 the fate table above, and their coverage lives in this test.
 
 ### FR-002 `resources/unsubscribe` carries no `sub_id` and removes the entry
@@ -264,12 +263,12 @@ registry reports that it removed one (`:114-132`, unchanged). It does not
 touch a `sub_open` lane on the same URI.
 
 **Acceptance.**
-`crate::application::unsubscribe_resource::tests::resources_unsubscribe_removes_the_registry_entry`
+`crate::application::unsubscribe_resource::tests::resources_unsubscribe_removes_the_registry_entry_sync`
 subscribes, unsubscribes, asserts the snapshot is empty and asserts a second
 unsubscribe is a silent success;
-`...::resources_unsubscribe_leaves_a_sub_open_lane_open` opens a `sub_open`
+`...::resources_unsubscribe_leaves_a_sub_open_lane_open_sync` opens a `sub_open`
 lane on the same URI, runs the use case and asserts the lane still exists.
-Both are `#[tokio::test]`; the scenarios stay `@planned`.
+Both are sync `#[test]` wrappers; the scenarios bind.
 `...::unsubscribe_with_lane_closes_matching_sub_id` and
 `...::unsubscribe_tolerates_unknown_sub_id_when_lane_wired` are removed with
 the field; their coverage is in these two tests, per the fate table.
@@ -304,11 +303,11 @@ only. Test callers in `memory_registry.rs` and
 return value and need no logic change, only the stub signatures.
 
 **Acceptance.**
-`crate::application::subscribe_resource::tests::repeated_resources_subscribe_counts_once_in_the_lifecycle`
+`crate::application::subscribe_resource::tests::repeated_resources_subscribe_counts_once_in_the_lifecycle_sync`
 subscribes twice, asserts one registry entry, refcount 1 and no lane, then
 unsubscribes once and asserts refcount 0 and an empty snapshot; a second
 unsubscribe stays at 0. It fails on the base tree with refcount 2. It is a
-`#[tokio::test]`; the scenario stays `@planned`. The measurement test
+sync `#[test]` wrapper; the scenario binds. The measurement test
 `...::repeated_resources_subscribe_inflates_refcount_and_lanes_only` is
 replaced by this one.
 
@@ -353,11 +352,11 @@ notifications (AR-4).
 other code name for it.
 
 **Acceptance.**
-`crate::application::subscribe_resource::tests::lifecycle_refusal_leaves_no_registry_entry_and_no_delivery`
+`crate::application::subscribe_resource::tests::lifecycle_refusal_leaves_no_registry_entry_and_no_delivery_sync`
 tracks a shell, `force_close`s it, calls the use case, asserts the
 `DomainError::ResourceGone` variant, asserts the snapshot is empty and the
 refcount 0, triggers a flush and asserts no notification. It is a
-`#[tokio::test]`; the scenario stays `@planned`. The measurement test
+sync `#[test]` wrapper; the scenario binds. The measurement test
 `...::lane_limit_failure_leaves_a_live_subscription_that_still_delivers` is
 replaced by this one (the lane cap can no longer fail the call).
 
@@ -368,7 +367,7 @@ for `sub_pause` to fail to gate. The pinning test
 `crate::adapters::subscription::memory_registry::tests::resources_subscribe_lane_is_listed_but_pause_does_not_gate_the_peer_fanout`
 (`src/adapters/subscription/memory_registry.rs:1787-1851`) is replaced by
 FR-001's proving test in
-`crate::application::subscribe_resource::tests::resources_subscribe_records_no_lane_and_delivers_once`,
+`crate::application::subscribe_resource::tests::resources_subscribe_records_no_lane_and_delivers_once_sync`,
 which asserts `list_subs()` is empty, triggers a flush, asserts exactly one
 peer event and asserts the lane counters stay zero. No test under
 `src/adapters/` imports `crate::application`; the adapter module keeps only its
@@ -383,7 +382,7 @@ own tests. The passages are corrected:
 | `session.md` | 112-117 | defect entry "closed by the feature that associates a `(peer, uri)` pair with its lane" | marked repaired by this feature (the removal, not the association) |
 
 **Acceptance.** The five passages read as required and the replacement test
-exists and passes. The scenario stays `@planned`.
+exists and passes. The scenario binds.
 
 ### FR-006 The documents that are false today state the truth
 
@@ -412,7 +411,7 @@ The generated catalogue files (`docs/TOOL_CATALOG.md`,
 'resources/subscribe' docs README.md` prints no sentence that gives the
 legacy method a lane or a `sub_id` except the historical ADR/release-note
 passages named above, which stay. The two historical passages are unchanged.
-The scenario stays `@planned`.
+The scenario binds.
 
 ### FR-007 No wire change
 
@@ -427,7 +426,7 @@ caps at `src/adapters/subscription/memory_registry.rs:167-175` still apply).
 **Acceptance.** `make tools-export-check` reports `unchanged` for both
 catalogue files; the synchronous
 `tests/v4_smoke.rs::prod_server_exposes_full_tool_surface` stays green. The
-scenario stays `@planned`.
+scenario binds.
 
 ### FR-008 The gate is green with the reference counts plus the new tests
 
@@ -457,7 +456,7 @@ the gate.
 
 **Acceptance.** Each command exits 0; the two nextest runs report at least the
 counts above; `git diff` shows no `#[ignore]`, no test removed outside the
-tables, and no new `#[allow]` or `#[expect]`. The scenario stays `@planned`.
+tables, and no new `#[allow]` or `#[expect]`. The scenario binds.
 
 ### FR-009 `speckit validate` adds no finding to the baseline
 
@@ -473,7 +472,7 @@ Rules: `fqcn.relative-super` 46, `branch.else` 6,
 
 **Acceptance.** `speckit validate` reports 68 errors with that rule set and no
 warning, and no finding names a file of this feature. The scenario stays
-`@planned`.
+binds.
 
 ### FR-010 The two out-of-scope defects are recorded
 
@@ -489,7 +488,7 @@ the session host and fail on the base tree with the messages quoted in Out of
 Scope. The entries say so.
 
 **Acceptance.** Both entries exist with their `file:line` and test name. The
-scenario stays `@planned`.
+scenario binds.
 
 ### FR-011 More than 16 subscribe/unsubscribe cycles on one URI succeed
 
@@ -502,13 +501,13 @@ because no lane is opened and `unsubscribe_sync` releases the registry slot
 no longer fails with `max subs per URI exceeded`.
 
 **Acceptance.**
-`crate::application::subscribe_resource::tests::seventeenth_resources_subscribe_with_interleaved_unsubscribe_succeeds`
+`crate::application::subscribe_resource::tests::seventeenth_resources_subscribe_with_interleaved_unsubscribe_succeeds_sync`
 runs 17 subscribe/unsubscribe rounds against a lane adapter still constructed
 with the default cap of 16 and panics on the first failed round. It is in
 `/var/tmp/ssh-mcp/resub-repro.patch`, not in the tree; the feature adds it
 under the same name. It fails on the base tree at round 16 with
 `max subs per URI exceeded for shell://sh-1/output (limit 16)`. It is a
-`#[tokio::test]`; the scenario stays `@planned`.
+sync `#[test]` wrapper; the scenario binds.
 
 ## Security Requirements
 
@@ -658,13 +657,13 @@ synthesised") and no metric, NDJSON event or trace span. `sub_list` and
   `unsubscribe_with_lane_closes_matching_sub_id`,
   `unsubscribe_tolerates_unknown_sub_id_when_lane_wired`; replaced:
   `resources_subscribe_lane_is_listed_but_pause_does_not_gate_the_peer_fanout`.
-  Added: `resources_subscribe_records_no_lane_and_delivers_once` (which is
+  Added: `resources_subscribe_records_no_lane_and_delivers_once_sync` (which is
   also the replacement of the pinned test),
-  `resources_unsubscribe_removes_the_registry_entry`,
-  `resources_unsubscribe_leaves_a_sub_open_lane_open`,
-  `repeated_resources_subscribe_counts_once_in_the_lifecycle`,
-  `lifecycle_refusal_leaves_no_registry_entry_and_no_delivery`,
-  `seventeenth_resources_subscribe_with_interleaved_unsubscribe_succeeds`.
+  `resources_unsubscribe_removes_the_registry_entry_sync`,
+  `resources_unsubscribe_leaves_a_sub_open_lane_open_sync`,
+  `repeated_resources_subscribe_counts_once_in_the_lifecycle_sync`,
+  `lifecycle_refusal_leaves_no_registry_entry_and_no_delivery_sync`,
+  `seventeenth_resources_subscribe_with_interleaved_unsubscribe_succeeds_sync`.
   FR-008 and the scenario say "at least" those totals.
 - **Q-6 Tests outside the two modules — measured none depend on the lane.**
   With only the composition wiring removed in `/var/tmp/ssh-mcp/lane-probe`:

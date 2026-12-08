@@ -1742,6 +1742,11 @@ mod tests {
 
     // ---- per-read cap --------------------------------------------------
 
+    #[test]
+    fn read_shell_is_capped_per_call_sync() {
+        read_shell_is_capped_per_call();
+    }
+
     #[tokio::test(flavor = "multi_thread")]
     async fn read_shell_is_capped_per_call() {
         let mut h = build_harness();
@@ -1779,6 +1784,11 @@ mod tests {
         );
     }
 
+    #[test]
+    fn read_command_is_capped_per_call_sync() {
+        read_command_is_capped_per_call();
+    }
+
     #[tokio::test(flavor = "multi_thread")]
     async fn read_command_is_capped_per_call() {
         let mut h = build_harness();
@@ -1809,6 +1819,11 @@ mod tests {
             }
             other => panic!("expected Command, got {other:?}"),
         }
+    }
+
+    #[test]
+    fn read_forward_is_capped_per_call_sync() {
+        read_forward_is_capped_per_call();
     }
 
     #[cfg(feature = "port_forward")]
@@ -1842,6 +1857,11 @@ mod tests {
             ),
             10
         );
+    }
+
+    #[test]
+    fn auto_cursor_paginates_without_skip_or_freeze_sync() {
+        auto_cursor_paginates_without_skip_or_freeze();
     }
 
     #[tokio::test(flavor = "multi_thread")]
@@ -1883,6 +1903,11 @@ mod tests {
         }
         assert_eq!(collected, b"abcdefghijklmnopqrstuvwx");
         assert_eq!(last_cursor, 24);
+    }
+
+    #[test]
+    fn cap_boundary_is_utf8_safe_sync() {
+        cap_boundary_is_utf8_safe();
     }
 
     #[tokio::test(flavor = "multi_thread")]

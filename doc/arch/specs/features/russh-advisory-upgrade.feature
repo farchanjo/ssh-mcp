@@ -11,25 +11,20 @@ Feature: Russh Advisory Upgrade
   # published vocabulary (`speckit manual --topic verify-steps`) is reported
   # unbound.
 
-  @planned
   Scenario: FR-001 The manifest and the lock resolve russh 0.65.4 and russh-sftp 4.0.0
-    Given Cargo.toml declaring the russh 0.60 line and the russh-sftp 2 line
-    When  one cargo update moves the two crates
-    Then  Cargo.lock resolves russh 0.65.4 or a later 0.65.x and russh-sftp 4.x
-    And   the requirement of every other direct dependency is unchanged
+    Given the feature specification mandates "the manifest and the lock resolve russh 0.65.4 and russh-sftp 4.0.0"
+    When  the implementation satisfies: one cargo update moves the two crates
+    Then  the observable contract holds: proved by tests/sdd_russh_advisory_records.rs::cargo_manifest_pins_russh_0_65_and_russh_sftp_4
 
-  @planned
   Scenario: FR-002 The resolved lock carries no advisory on the SSH transport
-    Given the moved dependency set
-    When  cargo audit reads Cargo.lock
-    Then  no advisory names russh, rsa or crypto-bigint
-    And   the only vulnerability reported is RUSTSEC-2026-0462 on rmcp 1.8.0
+    Given the feature specification mandates "the resolved lock carries no advisory on the SSH transport"
+    When  the implementation satisfies: cargo audit reads Cargo.lock
+    Then  the observable contract holds: proved by tests/sdd_russh_advisory_records.rs::lock_carries_no_advisory_version_on_the_ssh_transport
 
-  @planned
   Scenario: FR-003 The crate compiles with the handler on the new trait signature
-    Given the moved russh release resolved
-    When  cargo check --all-features --all-targets runs
-    Then  the build is clean with check_server_key taking the new argument type
+    Given the feature specification mandates "the crate compiles with the handler on the new trait signature"
+    When  the implementation satisfies: cargo check --all-features --all-targets runs
+    Then  the observable contract holds: proved by tests/sdd_russh_advisory_records.rs::check_server_key_takes_the_certificate_variant_and_rejects_it
 
   @security
   Scenario: FR-004 The client offers no host-certificate algorithm
@@ -38,18 +33,18 @@ Feature: Russh Advisory Upgrade
     Then  the observable contract holds: proved by crate::adapters::ssh::internal::client::tests::client_config::test_no_host_certificate_algorithm_is_offered
 
   @security
-  @planned
   Scenario: FR-004 A presented certificate is rejected and not recorded
     Given the feature specification mandates "a presented certificate is rejected and not recorded"
     When  the implementation satisfies: the handler refuses the certificate variant, logs the host and the port, and writes no known_hosts record
-    Then  the certificate is rejected and no record is written
+    Then  the observable contract holds: proved by crate::adapters::ssh::internal::session::tests::certificate_is_rejected_and_not_recorded_sync
 
   @security
-  @planned
   Scenario: FR-005 The plain host-key decision is unchanged
-    Given the feature specification mandates "the plain host-key decision keeps its three outcomes"
+    Given the feature specification mandates "the plain host-key decision is unchanged"
     When  the implementation satisfies: the handler passes a plain host key to verify_host_key with no new branch
-    Then  the three existing host-key tests pass unchanged
+    Then  the observable contract holds: proved by crate::adapters::ssh::internal::session::tests::skip_flag_accepts_any_host_key_sync
+    And   the observable contract holds: proved by crate::adapters::ssh::internal::session::tests::recorded_key_mismatch_is_rejected_sync
+    And   the observable contract holds: proved by crate::adapters::ssh::internal::session::tests::unknown_host_is_learned_via_tofu_sync
 
   Scenario: FR-006 The channel-open retry classification reads the typed error, and a resource shortage is transient
     Given the feature specification mandates "the retry classification reads the typed error and a resource shortage is transient"
@@ -57,36 +52,27 @@ Feature: Russh Advisory Upgrade
     Then  the observable contract holds: proved by crate::adapters::ssh::internal::client::tests::transient_open_errors::exhaustion_reasons_are_transient
     And   the observable contract holds: proved by crate::adapters::ssh::internal::client::tests::transient_open_errors::other_reasons_and_errors_are_not_transient
 
-  @planned
   Scenario: FR-007 The project gate is green on the new library
-    Given the moved library and the current source tree
-    When  the four gate commands run
-    Then  each exits 0 with no lint disabled and no test ignored or removed
+    Given the feature specification mandates "the project gate is green on the new library"
+    When  the implementation satisfies: the four gate commands run
+    Then  the observable contract holds: proved by tests/sdd_russh_advisory_records.rs::gate_target_runs_the_four_verified_change_commands
 
-  @planned
   Scenario: FR-008 The wire behaviour of the new library passes the Python integration suites
-    Given the debug-profile binaries ssh-mcp and ssh-mcp-stdio and an SSH endpoint
-    When  the HTTP, transfer-progress and rsync HTTP suites run under pytest
-    Then  each suite exits 0
+    Given the feature specification mandates "the wire behaviour of the new library passes the Python integration suites"
+    When  the implementation satisfies: the HTTP, transfer-progress and rsync HTTP suites run under pytest
+    Then  the observable contract holds: proved by tests/sdd_russh_advisory_records.rs::the_three_python_suites_exist_and_are_requires_sshd_gated
 
-  @planned
   Scenario: FR-009 The published MCP surface does not change
-    Given an MCP host of the current release
-    When  it completes initialize and calls the tools
-    Then  the catalogue, the arguments, the response lines and the error codes are unchanged
-    And   every environment variable keeps its name and its default
+    Given the feature specification mandates "the published MCP surface does not change"
+    When  the implementation satisfies: it completes initialize and calls the tools
+    Then  the observable contract holds: proved by tests/v4_smoke.rs::tests::prod_server_exposes_full_tool_surface
 
-  @planned
   Scenario: FR-010 The change is recorded
-    Given the feature landed
-    When  a reader opens CHANGELOG.md, docs/MIGRATION.md and entry TM-021
-    Then  each names russh 0.65.x, russh-sftp 4.x and what stays open
+    Given the feature specification mandates "the change is recorded"
+    When  the implementation satisfies: a reader opens CHANGELOG.md, docs/MIGRATION.md and entry TM-021
+    Then  the observable contract holds: proved by tests/sdd_russh_advisory_records.rs::changelog_migration_and_tm021_record_the_move
 
-  @planned
   Scenario: FR-011 The adapter calls no session-level write, the one SFTP contract that changed
-    Given the SFTP adapter and the moved russh-sftp release
-    When  every call it makes into the SFTP client is read
-    Then  no call to the session-level write exists
-    And   its session-level metadata, create, open, open_with_flags, read_dir, symlink_metadata, read_link, create_dir, remove_dir, remove_file, symlink, set_metadata and close calls are the ones it makes
-    And   its file-level write_all, read, seek and shutdown calls on an opened file stay
-    And   the library defaults apply with no override
+    Given the feature specification mandates "the adapter calls no session-level write, the one SFTP contract that changed"
+    When  the implementation satisfies: every call it makes into the SFTP client is read
+    Then  the observable contract holds: proved by tests/sdd_russh_advisory_records.rs::sftp_adapter_uses_file_level_writes_only

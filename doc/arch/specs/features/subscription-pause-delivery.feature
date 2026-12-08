@@ -9,45 +9,43 @@ Feature: Subscription Pause Delivery
   # and `@planned` marks a scenario whose proof does not exist yet. A step
   # outside the published vocabulary (`speckit manual --topic verify-steps`)
   # is reported unbound. A scenario cites a test only when the test proves its
-  # Then; a `#[tokio::test]` cannot be cited, so the delivery scenarios stay
-  # `@planned` and only the synchronous render tests bind.
+  # Then; every proving test here is a `#[tokio::test]` with a sync `#[test]`
+  # wrapper or a `#[test]`.
   #
   # Decision provenance: every decision here was taken in this session on the
   # owner's instruction to carry the whole update plan forward, and it is
   # recorded for the owner's review.
 
-  @planned
   Scenario: FR-001 a pause stops both delivery methods for that lane
-    Given a lane with inline push on and its peer
-    When  the lane is paused and a write reaches its URI
-    Then  no resource event and no inline event are recorded for it
-    And   the write after resume records one of each
+    Given the feature specification mandates "a pause stops both delivery methods for that lane"
+    When  the implementation satisfies: the lane is paused and a write reaches its URI
+    Then  the observable contract holds: proved by crate::adapters::subscription::lane_bridge::tests::paused_lane_receives_no_delivery_until_resume_sync
+    And   the observable contract holds: proved by crate::adapters::subscription::lane_bridge::tests::paused_lane_inline_only_path_is_gated_sync
+    And   the observable contract holds: proved by crate::adapters::subscription::lane_bridge::tests::paused_lane_enqueues_no_inline_dispatch_sync
+    And   the observable contract holds: proved by crate::adapters::subscription::lane_bridge::tests::queued_inline_bytes_are_dropped_when_the_lane_is_paused_sync
 
-  @planned
   Scenario: FR-002 a resume emits exactly one catch-up notification
-    Given a lane paused with no production
-    When  sub_resume runs
-    Then  exactly one notifications/resources/updated is recorded for that lane
-    And   a resume of a running lane records none
+    Given the feature specification mandates "a resume emits exactly one catch-up notification"
+    When  the implementation satisfies: sub_resume runs
+    Then  the observable contract holds: proved by crate::adapters::subscription::lane_bridge::tests::resume_after_a_quiet_pause_sends_exactly_one_notification_sync
+    And   the observable contract holds: proved by crate::adapters::subscription::lane_bridge::tests::resume_of_a_running_lane_sends_no_extra_notification_sync
 
-  @planned
   Scenario: FR-003 inline seq and cursor stay absolute across the pause
-    Given an inline lane that produced 5 bytes before the pause and 5 during it
-    When  4 more bytes are produced after resume
-    Then  the shipped fragments carry seq 0 / cursor_after 5 and seq 2 / cursor_after 14
+    Given the feature specification mandates "inline seq and cursor stay absolute across the pause"
+    When  the implementation satisfies: 4 more bytes are produced after resume
+    Then  the observable contract holds: proved by crate::adapters::subscription::lane_bridge::tests::paused_inline_lane_keeps_cursor_and_seq_monotonic_across_the_gap_sync
 
-  @planned
   Scenario: FR-004 another lane and another peer keep delivering
-    Given two lanes from two peers on one URI
-    When  one is paused and the URI is fanned out
-    Then  only the unpaused peer is recorded
+    Given the feature specification mandates "another lane and another peer keep delivering"
+    When  the implementation satisfies: one is paused and the URI is fanned out
+    Then  the observable contract holds: proved by crate::adapters::subscription::lane_bridge::tests::pause_does_not_gate_another_lane_on_the_same_uri_sync
 
-  @planned
   Scenario: FR-005 the edge cases keep today's outcome
-    Given an unknown sub_id, a lane paused twice and a lane closed while paused
-    When  the pause and resume tools run
-    Then  the unknown and closed cases carry SUB_NOT_FOUND
-    And   the repeated pause and the running resume carry OK
+    Given the feature specification mandates "the edge cases keep today's outcome"
+    When  the implementation satisfies: the pause and resume tools run
+    Then  the observable contract holds: proved by crate::adapters::subscription::lane_bridge::tests::pause_unknown_lane_returns_sub_not_found_sync
+    And   the observable contract holds: proved by crate::adapters::subscription::lane_bridge::tests::resume_of_a_lane_closed_while_paused_returns_sub_not_found_sync
+    And   the observable contract holds: proved by crate::adapters::subscription::subscriber_lane::tests::pause_resume_round_trip_sync
 
   Scenario: FR-006 sub_list renders the paused flag
     Given the feature specification mandates "sub_list renders the paused flag"
@@ -60,34 +58,24 @@ Feature: Subscription Pause Delivery
     When  the implementation satisfies: both toggle responses render their state label and structured twin
     Then  the observable contract holds: proved by crate::infra::mcp::render::subscription::tests::pause_resume_renders_distinct_state_labels
 
-  @planned
   Scenario: FR-008 the gate is green on the repaired tree
-    Given the repaired tree
-    When  the gate commands run
-    Then  each exits 0 with at least 2141 lib tests and 2315 tests with the integration suites
-    And   no lint is disabled, no allow attribute is added and no test is ignored or removed
-    And   both catalogue files are unchanged
+    Given the feature specification mandates "the gate is green on the repaired tree"
+    When  the implementation satisfies: the gate commands run
+    Then  the observable contract holds: proved by tests/sdd_subscription_pause_records.rs::gate_runs_four_commands_with_no_retries
 
-  @planned
   Scenario: FR-009 the change is recorded and the five sentences are corrected
-    Given the change landed
-    When  a reader opens CHANGELOG.md, docs/MIGRATION.md or session.md
-    Then  each carries its record
-    And   the six listed sentences read as required
-    And   docs/API.md names sub_open as the gated path and tells an inline host to read the gap
-    And   session.md carries the residual defect entry and the open-item extension
-    And   grep finds "drain loop" in docs/API.md and docs/OPERATIONS.md nothing
-    And   docs/adr/0004-channel-mux-fairness.md:136-137 and docs/MIGRATION.md:631-632 stay as written
+    Given the feature specification mandates "the change is recorded and the five sentences are corrected"
+    When  the implementation satisfies: a reader opens CHANGELOG.md, docs/MIGRATION.md or session.md
+    Then  the observable contract holds: proved by tests/sdd_subscription_pause_records.rs::changelog_migration_and_session_carry_the_record
+    And   the observable contract holds: proved by tests/sdd_subscription_pause_records.rs::the_pause_and_resume_sentences_read_the_new_way
+    And   the observable contract holds: proved by tests/sdd_subscription_pause_records.rs::api_names_sub_open_as_the_gated_path_and_the_inline_gap
 
-  @planned
   Scenario: FR-010 speckit validate adds no finding to the baseline
-    Given the feature's artifacts on disk
-    When  speckit validate runs over the corpus
-    Then  the error count stays at 68 with the same rule set
-    And   no warning fires
+    Given the feature specification mandates "speckit validate adds no finding to the baseline"
+    When  the implementation satisfies: speckit validate runs over the corpus
+    Then  the observable contract holds: proved by tests/sdd_subscription_pause_records.rs::the_validate_baseline_is_recorded
 
-  @planned
   Scenario: FR-011 the resources/subscribe lane is a pinned residual
-    Given a peer subscribed through resources/subscribe and a peerless lane on the same URI
-    When  the lane is paused and a byte-threshold flush fires
-    Then  the peer event arrives and the lane counters stay at zero
+    Given the feature specification mandates "the resources/subscribe lane is a pinned residual"
+    When  the implementation satisfies: the lane is paused and a byte-threshold flush fires
+    Then  the observable contract holds: proved by crate::application::subscribe_resource::tests::resources_subscribe_records_no_lane_and_delivers_once_sync

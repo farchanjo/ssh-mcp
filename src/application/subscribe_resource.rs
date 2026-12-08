@@ -692,6 +692,11 @@ mod tests {
         );
     }
 
+    #[test]
+    fn resources_subscribe_records_no_lane_and_delivers_once_sync() {
+        resources_subscribe_records_no_lane_and_delivers_once();
+    }
+
     #[tokio::test(flavor = "multi_thread")]
     async fn resources_subscribe_records_no_lane_and_delivers_once() {
         let h = resub_harness(16);
@@ -726,6 +731,11 @@ mod tests {
             "exactly one notification, not a duplicate"
         );
         assert!(h.lanes.list_subs().is_empty());
+    }
+
+    #[test]
+    fn repeated_resources_subscribe_counts_once_in_the_lifecycle_sync() {
+        repeated_resources_subscribe_counts_once_in_the_lifecycle();
     }
 
     #[tokio::test(flavor = "multi_thread")]
@@ -771,6 +781,11 @@ mod tests {
         );
     }
 
+    #[test]
+    fn lifecycle_refusal_leaves_no_registry_entry_and_no_delivery_sync() {
+        lifecycle_refusal_leaves_no_registry_entry_and_no_delivery();
+    }
+
     #[tokio::test(flavor = "multi_thread")]
     async fn lifecycle_refusal_leaves_no_registry_entry_and_no_delivery() {
         let h = resub_harness(16);
@@ -803,6 +818,11 @@ mod tests {
         );
         tokio::time::sleep(Duration::from_millis(100)).await;
         assert!(h.notifier.events.lock().unwrap().is_empty());
+    }
+
+    #[test]
+    fn seventeenth_resources_subscribe_with_interleaved_unsubscribe_succeeds_sync() {
+        seventeenth_resources_subscribe_with_interleaved_unsubscribe_succeeds();
     }
 
     #[tokio::test(flavor = "multi_thread")]

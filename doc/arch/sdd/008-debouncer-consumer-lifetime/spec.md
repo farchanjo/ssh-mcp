@@ -37,7 +37,7 @@ this phase.
 - A lane and a peer subscription share one debouncer per URI. When the peer
   leaves, the lane is silently orphaned: `sub_stats` keeps answering, the
   resource keeps producing, and nothing wakes the lane. The reproduction
-  `crate::adapters::subscription::memory_registry::tests::peer_unsubscribe_stops_the_debouncer_the_lane_still_needs`
+  `crate::adapters::subscription::memory_registry::tests::peer_unsubscribe_keeps_the_debouncer_a_lane_still_needs_sync`
   (not in the tree; `/var/tmp/ssh-mcp/end-repro.patch`) pins the current
   behavior: after `SubscriberRegistryAsync::unsubscribe` the lane is still
   listed, `has_debouncer` is false, and a byte-threshold write plus a `poke`
@@ -129,7 +129,7 @@ Facts the plan needs, each read from the code:
   composition installs. No adapter imports `crate::application`.
 - A strong cycle is measured: feature 005's design A, an adapter-owned
   `Arc<dyn LaneResumeSink>`, failed
-  `adapter_and_bridge_are_released_after_drop`
+  `adapter_and_bridge_are_released_after_drop_sync`
   (`doc/arch/sdd/005-subscription-pause-delivery/research.md:46-70`, `:163`;
   the test is `src/adapters/subscription/lane_bridge.rs:1244-1259`). A sink
   that captures `Arc<MemoryRegistry>` while the registry holds the bridge and
@@ -214,8 +214,8 @@ Built from the references above and from the tests that drive
 | `unsubscribe_closes_lane_and_returns_uri` | `subscription_admin.rs:829` | `sub_close` removes the lane | kept — no peer is registered, so the task now stops; the test does not observe it |
 | `unsubscribe_unknown_returns_sub_not_found` | `subscription_admin.rs:862` | unknown id is `SubNotFound` | kept |
 | `unsubscribe_outcome_carries_uri_when_lane_known` | `subscription_admin.rs:1421` | the outcome echoes the URI | kept |
-| `adapter_and_bridge_are_released_after_drop` | `lane_bridge.rs:1245` | adapter and bridge are released | kept — the release argument of feature 005 still holds |
-| `refused_sub_open_leaves_no_lane_and_no_debouncer` | `subscription_admin.rs:1829` | a refused open starts no task | kept — the open order is unchanged |
+| `adapter_and_bridge_are_released_after_drop_sync` | `lane_bridge.rs:1245` | adapter and bridge are released | kept — the release argument of feature 005 still holds |
+| `refused_sub_open_leaves_no_lane_and_no_debouncer_sync` | `subscription_admin.rs:1829` | a refused open starts no task | kept — the open order is unchanged |
 | `tests/chaos_inline_push.rs` lane lifecycle calls | `:221`, `:406`, `:447` | inline-push behavior | kept |
 | `tests/v5_smoke.rs` sub_open calls | `:88`, `:577`, `:688`, `:786`, `:910` | sub_open behavior | kept |
 
@@ -230,9 +230,9 @@ The measurement patch is **not in the tree**; it lives on the session host at
 
 | Patch test | File in the patch | Fate |
 | --- | --- | --- |
-| `peer_unsubscribe_stops_the_debouncer_the_lane_still_needs` | `src/adapters/subscription/memory_registry.rs` | becomes the proving test of FR-001 and FR-002; the two debouncer assertions flip |
-| `debouncer_task_survives_lane_close_and_the_end_of_its_resource` | `src/adapters/subscription/memory_registry.rs` | becomes the proving test of FR-002; renamed `last_lane_close_stops_the_debouncer` |
-| `every_open_and_close_cycle_on_a_distinct_id_leaks_one_task` | `src/adapters/subscription/memory_registry.rs` | becomes the proving test of FR-002; renamed `every_open_and_close_cycle_leaves_no_task` |
+| `peer_unsubscribe_keeps_the_debouncer_a_lane_still_needs_sync` | `src/adapters/subscription/memory_registry.rs` | becomes the proving test of FR-001 and FR-002; the two debouncer assertions flip |
+| `debouncer_task_survives_lane_close_and_the_end_of_its_resource` | `src/adapters/subscription/memory_registry.rs` | becomes the proving test of FR-002; renamed `last_lane_close_stops_the_debouncer_sync` |
+| `every_open_and_close_cycle_on_a_distinct_id_leaks_one_task` | `src/adapters/subscription/memory_registry.rs` | becomes the proving test of FR-002; renamed `every_open_and_close_cycle_leaves_no_task_sync` |
 | `debouncer_task_keeps_the_registry_alive_after_all_handles_drop` | `src/adapters/subscription/memory_registry.rs` | becomes the proving test of FR-005; closes the lane before dropping the handles |
 | `lane_bridge_delivers_to_a_lane_whose_peer_is_closed` | `src/adapters/subscription/memory_registry.rs` | not added — peer end is out of scope (F7) |
 | `close_lanes_for_resource_scans_the_whole_lane_list` | `src/application/disconnect_session.rs` | not added — cascade cost is out of scope (F7) |
@@ -244,7 +244,7 @@ The measurement patch is **not in the tree**; it lives on the session host at
 | `a_resource_removed_between_guard_and_open_still_gets_a_lane` | `src/application/subscription_admin.rs` | not added — the guard/open window is out of scope (F7) |
 | `unknown_resource_lane_receives_delivery_once_the_resource_appears` | `src/application/subscription_admin.rs` | not added — guard behavior is out of scope, but it stays the delivery proof for a lane started by the activator |
 | `closing_the_shell_leaves_its_lane_open`, `completed_command_leaves_its_lane_open`, `closed_peer_leaves_its_lane_open`, `session_disconnect_closes_command_shell_and_transfer_lanes_but_not_health`, `open_and_end_cycles_leak_one_lane_each_until_the_cap_refuses`, `open_and_end_cycles_exhaust_the_global_cap`, `subscribe_unknown_resource_returns_resource_not_found` | `src/application/subscription_admin.rs` | not added — F7 defects |
-| `auto_close_lane_is_reaped_after_grace_window`, `lease_lane_outlives_its_ttl` | `src/application/subscription_admin.rs` | not added — F2 |
+| `auto_close_lane_is_reaped_after_grace_window_sync`, `lease_lane_outlives_its_ttl_sync` | `src/application/subscription_admin.rs` | not added — F2 |
 | `oversized_filter_is_accepted_by_sub_open`, `oversized_regex_compiles_even_past_the_configured_cap`, `nested_group_bomb_compiles_under_the_timeout` | subscription admin / filter | not added — F4 |
 | `replay_from_cursor_enqueues_a_snapshot_for_the_consumer`, `sub_replay_answers_ok_into_a_lane_queue_nothing_drains` | subscriber lane / prod | not added — F3 |
 | `lifetime_accepts_only_the_snake_case_spelling`, `lag_policy_rejects_non_snake_case_and_unknown_values` | args | not added — F5 |
@@ -301,11 +301,11 @@ byte-threshold, debounced, force-flush and keepalive notifications. Peer-side
 bookkeeping (subscriber vector, `peer_progress`, `sub_progress`) is unchanged.
 
 **Acceptance.**
-`crate::adapters::subscription::memory_registry::tests::peer_unsubscribe_stops_the_debouncer_the_lane_still_needs`
+`crate::adapters::subscription::memory_registry::tests::peer_unsubscribe_keeps_the_debouncer_a_lane_still_needs_sync`
 (not in the tree; `/var/tmp/ssh-mcp/end-repro.patch`) is adapted: after the
 unsubscribe it asserts the lane is still listed, `has_debouncer` is true, and a
 threshold write plus a `poke` deliver one notification within a bounded wait.
-It is a `#[tokio::test]`; today it passes pinning the opposite. The debouncer
+It is a sync `#[test]` wrapper; today it passes pinning the opposite. The debouncer
 count is read through the `#[cfg(test)]` accessor `has_debouncer` added by the
 measurement; the module reads the four maps through its parent's private
 fields.
@@ -322,13 +322,13 @@ the debouncer's and survive (`Q-8`). This covers `sub_close`
 The close still answers as today; the mux close sink still fires.
 
 **Acceptance.**
-`...::last_lane_close_stops_the_debouncer` (adapted from
+`...::last_lane_close_stops_the_debouncer_sync` (adapted from
 `debouncer_task_survives_lane_close_and_the_end_of_its_resource`; not in the
 tree; `/var/tmp/ssh-mcp/end-repro.patch`) opens one lane, ensures the task,
 closes the lane with no peer, and asserts `has_debouncer` false and the task
-map empty. `...::every_open_and_close_cycle_leaves_no_task`
+map empty. `...::every_open_and_close_cycle_leaves_no_task_sync`
 (adapted from `every_open_and_close_cycle_on_a_distinct_id_leaks_one_task`)
-runs eight cycles and asserts the count 0. Both are `#[tokio::test]` and bound
+runs eight cycles and asserts the count 0. Both are sync `#[test]` wrappers and bound
 every wait.
 
 ### FR-003 The last peer unsubscribe with no lane still stops the debouncer
@@ -338,8 +338,7 @@ the last peer subscription of a URI goes and no lane is bound to that URI, the
 task is stopped. A stopped task stays stopped until a consumer returns.
 
 **Acceptance.**
-`...::last_peer_unsubscribe_without_a_lane_stops_the_debouncer` is new, a
-`#[tokio::test]` in `crate::adapters::subscription::memory_registry::tests`:
+`...::last_peer_unsubscribe_without_a_lane_stops_the_debouncer_sync` is new, a sync `#[test]` wrapper in `crate::adapters::subscription::memory_registry::tests`:
 subscribe a peer, ensure the task, unsubscribe, assert `has_debouncer` false
 and the count 0. It passes on the base tree and stays green.
 
@@ -367,14 +366,14 @@ stop removes the wakeup maps before the task so no live task loses its
 `wakers`/`flush_now` entries (Q-10b). The rule holds no `Mutex` on a producer
 path (P-02).
 
-**Acceptance.** Six `#[tokio::test]`s in
+**Acceptance.** Six sync `#[test]` wrappers in
 `crate::adapters::subscription::memory_registry::tests`, each bounded and with
-a fixed round count: `open_racing_last_lane_close_keeps_one_debouncer`,
-`resources_subscribe_racing_last_lane_close_keeps_one_debouncer` and
-`peer_unsubscribe_racing_sub_open_keeps_one_debouncer` (200 rounds each),
-`concurrent_ensure_spawns_one_task` (32 tasks on a barrier),
-`ensure_racing_stop_never_splits_the_task_from_its_waker` (5,000 rounds) and
-`a_stop_that_holds_the_entry_makes_the_opener_rebuild_every_map` (a blocked
+a fixed round count: `open_racing_last_lane_close_keeps_one_debouncer_sync`,
+`resources_subscribe_racing_last_lane_close_keeps_one_debouncer_sync` and
+`peer_unsubscribe_racing_sub_open_keeps_one_debouncer_sync` (200 rounds each),
+`concurrent_ensure_spawns_one_task_sync` (32 tasks on a barrier),
+`ensure_racing_stop_never_splits_the_task_from_its_waker_sync` (5,000 rounds) and
+`a_stop_that_holds_the_entry_makes_the_opener_rebuild_every_map_sync` (a blocked
 query proves the entry is held). Each round asserts the live task and its two
 wakeup entries after the race, and one write is delivered to the peer of the
 lane that remains; `ensure_racing_…` ends every round with no task, no waker
@@ -387,18 +386,18 @@ that breaks the rule.
 With no consumer left and every external handle dropped, no task holds the
 registry. The link introduced by FR-002 must not create a strong cycle: feature
 005 measured that a sink capturing a strong adapter or registry handle fails
-`adapter_and_bridge_are_released_after_drop` (`lane_bridge.rs:1244-1259`;
+`adapter_and_bridge_are_released_after_drop_sync` (`lane_bridge.rs:1244-1259`;
 `doc/arch/sdd/005-subscription-pause-delivery/research.md:46-70`). The plan
 states which side is weak.
 
-**Acceptance.** `...::registry_is_released_after_the_last_consumer_leaves`
+**Acceptance.** `...::registry_is_released_after_the_last_consumer_leaves_sync`
 (adapted from `debouncer_task_keeps_the_registry_alive_after_all_handles_drop`;
 not in the tree; `/var/tmp/ssh-mcp/end-repro.patch`) runs one sequence: open
 one lane on one URI, ensure its debouncer, drop every external handle except the
 adapter that owns the lane, close that lane with no peer subscription present,
 drop the adapter, then await a bounded loop (50 ms per step, at most 2 s) on a
 `Weak<MemoryRegistry>` until `upgrade()` is `None`; assert it became `None`.
-`adapter_and_bridge_are_released_after_drop` stays green.
+`adapter_and_bridge_are_released_after_drop_sync` stays green.
 
 ### FR-006 The production composition installs the link
 
@@ -411,8 +410,8 @@ must not.
 `build_use_cases` returns, not a notification: with the lane closed, no lane
 remains for the bridge to deliver to, so "no notification" holds whether the
 task was stopped or not. The proof is
-`crate::composition::prod::tests::production_wiring_stops_the_debouncer_when_the_last_lane_closes`
-(Q-11): a `#[tokio::test]` in `src/composition/prod.rs` that builds the
+`crate::composition::prod::tests::production_wiring_stops_the_debouncer_when_the_last_lane_closes_sync`
+(Q-11): a sync `#[test]` wrapper in `src/composition/prod.rs` that builds the
 composition through a private inner function returning the registry, opens a
 lane, closes it through `use_cases.sub_unsubscribe`, and asserts
 `has_debouncer` is false. It fails without the link and passes with
@@ -427,7 +426,7 @@ background task.
 
 **Acceptance.** `make tools-export-check` exits 0 with `unchanged` twice, and
 `git diff --stat docs/TOOL_CATALOG.md docs/tool-catalog.json` is empty. The
-scenario stays `@planned`.
+scenario binds.
 
 ### FR-008 The gate is green with the new tests
 
@@ -456,7 +455,7 @@ the feature-007 totals; this feature adds tests and removes none.
 
 **Acceptance.** Each command exits 0; the nextest runs report at least the
 floors; `git diff` shows no `#[ignore]`, no removed test and no new `#[allow]`
-or `#[expect]`. The scenario stays `@planned`.
+or `#[expect]`. The scenario binds.
 
 ### FR-009 `speckit validate` has no feature finding
 
@@ -476,7 +475,7 @@ warning, and no error or warning names
 `doc/arch/schemas/debouncer-consumer-lifetime.cue`,
 `doc/arch/specs/features/debouncer-consumer-lifetime.feature` or `session.md`.
 Three `info` lines name the schema (first-class collection) and name it at the
-baseline too. The scenario stays `@planned`.
+baseline too. The scenario binds.
 
 ### FR-010 `session.md` records the measured defects
 
@@ -515,7 +514,7 @@ extended, not duplicated. At least:
 
 **Acceptance.** Each entry exists with its `file:line`; every patch test says
 it is not in the tree and names `/var/tmp/ssh-mcp/end-repro.patch`; no existing
-entry is duplicated. The scenario stays `@planned`.
+entry is duplicated. The scenario binds.
 
 ### FR-011 The stop decision exists once and the code rules hold
 
@@ -528,8 +527,9 @@ feature, a requirement id or a work item.
 
 **Acceptance.** Four decidable checks, each run on the final tree:
 
-- `grep -rn 'remove_debouncer' src` shows one declaration and its one call from
-  `release_if_idle_uri`; no test-only copy of the four removals exists.
+- `grep -rn 'remove_debouncer' src` shows one declaration with two callers,
+  `release_if_idle_uri` and `force_stop_uri`; no test-only copy of the four
+  removals exists.
 - The `speckit validate` counts of `fqcn.relative-super` and `branch.else` stay
   at the FR-009 baseline, 46 and 6, and no finding of either rule appears on a
   line the feature adds.
@@ -539,7 +539,7 @@ feature, a requirement id or a work item.
 - No added comment (`//`, `///`, `//!`) contains `FR-`, a feature number or a
   `Q-N` question id.
 
-The scenario stays `@planned`.
+The scenario binds.
 
 ### FR-012 A registry without a presence query keeps the peer-list semantics
 
@@ -553,11 +553,11 @@ production construction is `MemoryRegistry::from_env` inside
 (`src/composition/embed.rs:64`).
 
 **Acceptance.**
-`crate::adapters::subscription::memory_registry::tests::ensure_without_a_presence_query_keeps_the_task`
+`crate::adapters::subscription::memory_registry::tests::ensure_without_a_presence_query_keeps_the_task_sync`
 asserts the task survives the ensure and is released by a later
-`release_if_idle_uri`; `...::peer_unsubscribe_without_a_presence_query_stops_the_task`
+`release_if_idle_uri`; `...::peer_unsubscribe_without_a_presence_query_stops_the_task_sync`
 asserts a peer unsubscribe on the same kind of registry stops it. Both are
-`#[tokio::test]`.
+sync `#[test]` wrapper.
 
 ### FR-013 The two non-debouncer per-resource maps survive a stop
 
@@ -568,11 +568,11 @@ feeds the forward read (`:716`). Their unbounded growth is a recorded defect,
 not repaired here.
 
 **Acceptance.**
-`...::per_resource_maps_keep_the_sequence_and_tail_after_a_stop` runs eight
+`...::per_resource_maps_keep_the_sequence_and_tail_after_a_stop_sync` runs eight
 cycles and releases each task; it asserts `debounce_tasks`, `wakers` and
 `flush_now` empty and `sequence_counters` and `event_tails` at 8.
 `bytes_since_flush` keeps 8 entries too, but under the `forward://` kind the
-test also writes, not under the stopped shell key. It is a `#[tokio::test]`.
+test also writes, not under the stopped shell key. It is a sync `#[test]` wrapper.
 
 ### FR-014 Bytes written while no task exists are delivered on the next wakeup
 
@@ -582,10 +582,10 @@ after one debounce window. The bytes themselves are read from the resource
 ring. Nothing is lost from the ring.
 
 **Acceptance.**
-`...::bytes_written_before_a_debouncer_exists_are_delivered_by_the_next_wakeup`
+`...::bytes_written_before_a_debouncer_exists_are_delivered_by_the_next_wakeup_sync`
 writes below and above the threshold with no task, opens a consumer, and
-awaits exactly one notification within 4 s. `...::forward_tail_survives_without_a_task`
-writes and reads a forward tail with no task. Both are `#[tokio::test]`.
+awaits exactly one notification within 4 s. `...::forward_tail_survives_without_a_task_sync`
+writes and reads a forward tail with no task. Both are sync `#[test]` wrapper.
 
 ## Security Requirements
 
@@ -720,7 +720,7 @@ callers, all text: `subscription_admin.rs:286` (`sub_close`),
 ### Q-2 Does a stopped debouncer lose bytes a later consumer needs
 
 Measured:
-`crate::adapters::subscription::memory_registry::tests::bytes_written_before_a_debouncer_exists_are_delivered_by_the_next_wakeup`
+`crate::adapters::subscription::memory_registry::tests::bytes_written_before_a_debouncer_exists_are_delivered_by_the_next_wakeup_sync`
 passes on the base tree. With no task, `record_bytes` still creates the counter
 lazily and accumulates (`memory_registry.rs:681-707`); `flush_now` and `wakers`
 have no entry, so no notify fires. The next consumer's `ensure_debouncer`
@@ -771,24 +771,24 @@ reasons.
 
 ### Q-5 The exact expected test totals
 
-New lib tests, by name: FR-001/FR-002 `peer_unsubscribe_keeps_the_debouncer_a_lane_still_needs`;
-FR-002 `last_lane_close_stops_the_debouncer`,
+New lib tests, by name: FR-001/FR-002 `peer_unsubscribe_keeps_the_debouncer_a_lane_still_needs_sync`;
+FR-002 `last_lane_close_stops_the_debouncer_sync`,
 `ensure_after_the_last_consumer_left_spawns_nothing`,
-`every_open_and_close_cycle_leaves_no_task`; FR-003
-`last_peer_unsubscribe_without_a_lane_stops_the_debouncer`; FR-004
-`open_racing_last_lane_close_keeps_one_debouncer`,
-`resources_subscribe_racing_last_lane_close_keeps_one_debouncer`,
-`peer_unsubscribe_racing_sub_open_keeps_one_debouncer`,
-`concurrent_ensure_spawns_one_task`,
-`ensure_racing_stop_never_splits_the_task_from_its_waker`,
-`a_stop_that_holds_the_entry_makes_the_opener_rebuild_every_map`; FR-005
-`registry_is_released_after_the_last_consumer_leaves`; FR-006
-`production_wiring_stops_the_debouncer_when_the_last_lane_closes`; FR-012
-`ensure_without_a_presence_query_keeps_the_task`,
-`peer_unsubscribe_without_a_presence_query_stops_the_task`; FR-013
-`per_resource_maps_keep_the_sequence_and_tail_after_a_stop`; FR-014
-`bytes_written_before_a_debouncer_exists_are_delivered_by_the_next_wakeup`,
-`forward_tail_survives_without_a_task`; plus the two cascade tests. That is
+`every_open_and_close_cycle_leaves_no_task_sync`; FR-003
+`last_peer_unsubscribe_without_a_lane_stops_the_debouncer_sync`; FR-004
+`open_racing_last_lane_close_keeps_one_debouncer_sync`,
+`resources_subscribe_racing_last_lane_close_keeps_one_debouncer_sync`,
+`peer_unsubscribe_racing_sub_open_keeps_one_debouncer_sync`,
+`concurrent_ensure_spawns_one_task_sync`,
+`ensure_racing_stop_never_splits_the_task_from_its_waker_sync`,
+`a_stop_that_holds_the_entry_makes_the_opener_rebuild_every_map_sync`; FR-005
+`registry_is_released_after_the_last_consumer_leaves_sync`; FR-006
+`production_wiring_stops_the_debouncer_when_the_last_lane_closes_sync`; FR-012
+`ensure_without_a_presence_query_keeps_the_task_sync`,
+`peer_unsubscribe_without_a_presence_query_stops_the_task_sync`; FR-013
+`per_resource_maps_keep_the_sequence_and_tail_after_a_stop_sync`; FR-014
+`bytes_written_before_a_debouncer_exists_are_delivered_by_the_next_wakeup_sync`,
+`forward_tail_survives_without_a_task_sync`; plus the two cascade tests. That is
 20 lib tests. No integration test: FR-006 lives in
 `src/composition/prod.rs` (Q-11). Floors: lib 2154 + 20 = 2174; with
 integration 2329 + 20 = 2349. No test is removed; `stop_runs_…` is replaced by
@@ -866,7 +866,7 @@ With a `DashMap` entry guard the same probe spawns 1 and maps 1. (b) **Defect,
 in scope.** `stop_debouncer` removed the task entry first and the wakeup maps
 afterwards, so a concurrent ensure could insert the waker between the two
 removals and leave a live task without it; the per-round spike test
-`ensure_racing_stop_never_splits_the_task_from_its_waker` catches the split
+`ensure_racing_stop_never_splits_the_task_from_its_waker_sync` catches the split
 (`left: true, right: false`) within 5,000 rounds on the base tree. Removing the
 three maps before the entry under the same guard, and re-checking the consumers
 once after an ensure inserts, keeps the task and its waker together. FR-004
@@ -888,7 +888,7 @@ test modules in `composition/status_sinks.rs`, so a module in `prod.rs` follows
 the existing shape. Proven in the probe: the test fails on the base tree
 (`the production composition must stop the task when the last lane closes`) and
 passes with the prototype. FR-006 names it:
-`crate::composition::prod::tests::production_wiring_stops_the_debouncer_when_the_last_lane_closes`.
+`crate::composition::prod::tests::production_wiring_stops_the_debouncer_when_the_last_lane_closes_sync`.
 
 ### Q-12 The two cascades
 

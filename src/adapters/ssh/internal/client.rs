@@ -1692,6 +1692,11 @@ mod tests {
             }))
         }
 
+        #[test]
+        fn command_completion_delivers_the_pending_bytes_then_closes_the_lane_sync() {
+            command_completion_delivers_the_pending_bytes_then_closes_the_lane();
+        }
+
         #[tokio::test(flavor = "multi_thread")]
         async fn command_completion_delivers_the_pending_bytes_then_closes_the_lane() {
             let fixture = install().await;
@@ -1706,6 +1711,11 @@ mod tests {
                 1,
                 "exactly one final notification"
             );
+        }
+
+        #[test]
+        fn command_cancel_delivers_the_pending_bytes_then_closes_the_lane_sync() {
+            command_cancel_delivers_the_pending_bytes_then_closes_the_lane();
         }
 
         #[tokio::test(flavor = "multi_thread")]

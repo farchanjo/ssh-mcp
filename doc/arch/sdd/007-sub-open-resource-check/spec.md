@@ -171,7 +171,7 @@ no signature change is required; only its module may move.
 | `subscribe_to_forward_uri_always_succeeds` | `src/application/subscribe_resource.rs:545` | a forward URI is permissive | kept — proves the permissive arm |
 | `subscribe_to_known_shell_succeeds_and_records_call`, `subscribe_to_known_command_succeeds`, `subscribe_to_known_transfer_succeeds`, `subscribe_to_known_session_succeeds` | `:461`, `:493`, `:519`, `:532` | seeded kinds pass | kept |
 | `malformed_uri_returns_invalid_argument`, `cursor_query_in_uri_is_stripped_from_canonical` | `:558`, `:571` | parse behavior unchanged | kept |
-| `resources_subscribe_records_no_lane_and_delivers_once`, `repeated_resources_subscribe_counts_once_in_the_lifecycle`, `lifecycle_refusal_leaves_no_registry_entry_and_no_delivery`, `seventeenth_resources_subscribe_with_interleaved_unsubscribe_succeeds` | `:696`, `:732`, `:775`, `:809` | feature-006 behavior | kept — the guard runs before the registry and does not change a seeded call |
+| `resources_subscribe_records_no_lane_and_delivers_once_sync`, `repeated_resources_subscribe_counts_once_in_the_lifecycle_sync`, `lifecycle_refusal_leaves_no_registry_entry_and_no_delivery_sync`, `seventeenth_resources_subscribe_with_interleaved_unsubscribe_succeeds_sync` | `:696`, `:732`, `:775`, `:809` | feature-006 behavior | kept — the guard runs before the registry and does not change a seeded call |
 | `subscription_admin` unit tests of `sub_open` | `src/application/subscription_admin.rs:702-1573` | lane behavior on synthetic ids | kept — the guard is installed only by the production composition, so `new` stays permissive (Q-1) |
 | `tests/v5_smoke.rs` sub_open tests | `:90`, `:583`, `:690`, `:788`, `:912` | inline-push and split behavior on synthetic ids | kept — it builds `SubscribeUseCase::new` directly (Q-1) |
 | `tests/chaos_inline_push.rs` | `:250`, `:411`, `:463`, `:465` | inline-push concurrency on synthetic ids | kept — it builds `SubscribeUseCase::new` directly (Q-1) |
@@ -195,8 +195,8 @@ The measurement patch is **not in the tree**; it lives on the session host at
 
 | Patch test | File in the patch | Fate |
 | --- | --- | --- |
-| `subscribe_unknown_resource_returns_resource_not_found` | `src/application/subscription_admin.rs` | becomes the proving test of FR-001; renamed `subscribe_unknown_shell_is_refused` because the code is `SHELL_NOT_FOUND` |
-| `unknown_resource_lane_still_consumes_a_cap_slot_and_a_stats_row` | `src/application/subscription_admin.rs` | replaced by `refused_sub_open_leaves_no_lane_and_no_debouncer` (one refusal, empty `list_subs`, no stats row, no activator call) |
+| `subscribe_unknown_resource_returns_resource_not_found` | `src/application/subscription_admin.rs` | becomes the proving test of FR-001; renamed `subscribe_unknown_shell_is_refused_sync` because the code is `SHELL_NOT_FOUND` |
+| `unknown_resource_lane_still_consumes_a_cap_slot_and_a_stats_row` | `src/application/subscription_admin.rs` | replaced by `refused_sub_open_leaves_no_lane_and_no_debouncer_sync` (one refusal, empty `list_subs`, no stats row, no activator call) |
 | `unknown_resource_lane_receives_delivery_once_the_resource_appears` | `src/application/subscription_admin.rs` | replaced by `refused_then_created_resource_can_be_subscribed` (refusal, create, open, one delivery) |
 | `closing_the_shell_leaves_its_lane_open` | `src/application/subscription_admin.rs` | not added — out-of-scope F7 |
 | `completed_command_leaves_its_lane_open` | `src/application/subscription_admin.rs` | not added — out-of-scope F7 |
@@ -204,8 +204,8 @@ The measurement patch is **not in the tree**; it lives on the session host at
 | `closed_peer_leaves_its_lane_open` | `src/application/subscription_admin.rs` | not added — out-of-scope F7 |
 | `open_and_end_cycles_leak_one_lane_each_until_the_cap_refuses` | `src/application/subscription_admin.rs` | not added — out-of-scope F7 |
 | `open_and_end_cycles_exhaust_the_global_cap` | `src/application/subscription_admin.rs` | not added — out-of-scope F7 |
-| `auto_close_lane_is_reaped_after_grace_window` | `src/application/subscription_admin.rs` | not added — out-of-scope F2 |
-| `lease_lane_outlives_its_ttl` | `src/application/subscription_admin.rs` | not added — out-of-scope F2 |
+| `auto_close_lane_is_reaped_after_grace_window_sync` | `src/application/subscription_admin.rs` | not added — out-of-scope F2 |
+| `lease_lane_outlives_its_ttl_sync` | `src/application/subscription_admin.rs` | not added — out-of-scope F2 |
 | `oversized_filter_is_accepted_by_sub_open` | `src/application/subscription_admin.rs` | not added — out-of-scope F4; its URI changes to `forward://big-filter/events` so it still opens |
 | `replay_from_cursor_enqueues_a_snapshot_for_the_consumer` | `src/adapters/subscription/subscriber_lane.rs` | not added — out-of-scope F3; adapter-level, no service |
 | `sub_replay_answers_ok_into_a_lane_queue_nothing_drains` | `src/composition/prod.rs` | not added — out-of-scope F3; its URI changes to `forward://replay-probe/events` |
@@ -302,12 +302,12 @@ declared at `src/domain/error.rs:17-31` and are the ones
 `SubscribeResourceUseCase` already returns (`src/application/subscribe_resource.rs:192-233`).
 The id in the variant is the parsed id, not the URI.
 
-**Acceptance.** Four `#[tokio::test]`s in
+**Acceptance.** Four sync `#[test]` wrappers in
 `crate::application::subscription_admin::tests` build the guarded use case over
-real `DashMap` repositories: `subscribe_unknown_shell_is_refused` (asserts
-`ShellNotFound`), `subscribe_unknown_command_is_refused`
-(`CommandNotFound`), `subscribe_unknown_transfer_is_refused`
-(`TransferNotFound`) and `subscribe_unknown_session_is_refused`
+real `DashMap` repositories: `subscribe_unknown_shell_is_refused_sync` (asserts
+`ShellNotFound`), `subscribe_unknown_command_is_refused_sync`
+(`CommandNotFound`), `subscribe_unknown_transfer_is_refused_sync`
+(`TransferNotFound`) and `subscribe_unknown_session_is_refused_sync`
 (`SessionNotFound`). Each asserts the variant and the carried id. They fail on
 the base tree with `Ok(SubscribeOutcome { … })`
 (`subscribe_unknown_resource_returns_resource_not_found`, not in the tree;
@@ -324,11 +324,11 @@ or global reservation is taken (`src/adapters/subscription/subscriber_lane.rs:81
 (`src/adapters/subscription/memory_registry.rs:371-410`).
 
 **Acceptance.**
-`crate::application::subscription_admin::tests::refused_sub_open_leaves_no_lane_and_no_debouncer`
+`crate::application::subscription_admin::tests::refused_sub_open_leaves_no_lane_and_no_debouncer_sync`
 uses a real `SubscriberLaneAdapter` and a `DebouncerActivator` stub that
 records URIs; it asserts the error, `list_subs().is_empty()`, no recorded URI
 and that the per-URI cap is still fully available (the same URI opens after
-the resource is seeded). It is a `#[tokio::test]`. Replaces
+the resource is seeded). It is a sync `#[test]` wrapper. Replaces
 `unknown_resource_lane_still_consumes_a_cap_slot_and_a_stats_row` (not in the
 tree; `/var/tmp/ssh-mcp/sub-repro.patch`).
 
@@ -341,9 +341,9 @@ for the reasons at `src/application/subscribe_resource.rs:175-188`. A guarded
 producer ever wrote the id.
 
 **Acceptance.**
-`crate::application::subscription_admin::tests::forward_serial_and_rsync_stay_permissive`
+`crate::application::subscription_admin::tests::forward_serial_and_rsync_stay_permissive_sync`
 runs the guarded use case for the three schemes and asserts one lane each. It
-is a `#[tokio::test]`. `subscribe_to_forward_uri_always_succeeds`
+is a sync `#[test]` wrapper. `subscribe_to_forward_uri_always_succeeds`
 (`src/application/subscribe_resource.rs:545`) stays green for the shared
 policy.
 
@@ -382,14 +382,14 @@ Choosing the per-kind code instead of a new `RESOURCE_NOT_FOUND` is recorded in
 ADR 0007 as a decision registered for the owner's review, with the alternative.
 
 **Acceptance.**
-`crate::infra::mcp::tool_router::tests::sub_open_refusal_answers_per_kind_code`
+`crate::infra::mcp::tool_router::tests::sub_open_refusal_answers_per_kind_code_sync`
 is the proving test. It builds the guarded use case over real `DashMap`
 repositories, calls the same helper `sub_open` calls,
 `run_sub_subscribe` (`src/infra/mcp/tool_router.rs:1301-1322`), for the four
 missing ids, and asserts the returned `CallToolResult` is an error, that its
 first line is `SUB_OPEN: ERROR`, that `REASON: [<CODE>]` and `DETAIL: <cure>;
 <id>` are the table rows, and that the structured twin carries the same
-`code`. It is a `#[tokio::test]` and fails on the base tree with
+`code`. It is a sync `#[test]` wrapper and fails on the base tree with
 `Ok(CallToolResult { … })`.
 
 The plain `#[test]`
@@ -434,7 +434,7 @@ None of them is a release-history section except the MIGRATION line above.
 The generated catalogue files stay unchanged (FR-008).
 
 **Acceptance.** The ten edits read as required; every cited line was read from
-the file in the same step. The scenario stays `@planned`.
+the file in the same step. The scenario binds.
 
 ### FR-007 `session.md` records the out-of-scope defects and the stale item is corrected
 
@@ -485,7 +485,7 @@ them), with the import at `:27`, while the corpus cites `:786` at
 marked not in the tree; item 6 names the line
 `grep -n 'TraceLayer::new_for_http' src/composition/prod.rs` prints, the
 import at `:27`, and the three corpus citations at `:58`, `:104` and `:181`.
-The scenario stays `@planned`.
+The scenario binds.
 
 ### FR-008 No other wire change
 
@@ -496,7 +496,7 @@ catalogue files, and the two catalogue files are byte-identical.
 
 **Acceptance.** `make tools-export-check` exits 0 with `unchanged` twice;
 `git diff --stat docs/TOOL_CATALOG.md docs/tool-catalog.json` is empty. The
-scenario stays `@planned`.
+scenario binds.
 
 ### FR-009 The gate is green with the reference counts plus the new tests
 
@@ -530,7 +530,7 @@ is not a gate command: it already fails on the unchanged tree
 
 **Acceptance.** Each command exits 0; the two nextest runs report at least the
 floors; `git diff` shows no `#[ignore]`, no removed test outside the tables,
-and no new `#[allow]` or `#[expect]`. The scenario stays `@planned`.
+and no new `#[allow]` or `#[expect]`. The scenario binds.
 
 ### FR-010 `speckit validate` adds no finding to the baseline
 
@@ -545,7 +545,7 @@ no warning. Rules: `fqcn.relative-super` 46, `branch.else` 6,
 
 **Acceptance.** `speckit validate` reports 68 errors with that rule set and no
 warning, and no finding names a file of this feature or `session.md`. The
-scenario stays `@planned`.
+scenario binds.
 
 ### FR-011 The production composition installs the guard
 
@@ -559,10 +559,10 @@ builder would keep every one of them green while production still accepted
 missing ids.
 
 **Acceptance.**
-`tests/sub_open_resource_check.rs::production_sub_subscribe_refuses_missing_resources_and_opens_forward`
+`tests/sub_open_resource_check.rs::production_sub_subscribe_refuses_missing_resources_and_opens_forward_sync`
 calls `ssh_mcp::composition::prod::build_use_cases()`, takes
 `use_cases.sub_subscribe`, and asserts the four refusals with their variants
-and one `forward://f/events` success with a `SubId`. It is a `#[tokio::test]`
+and one `forward://f/events` success with a `SubId`. It is a sync `#[test]` wrapper
 and fails on the base tree because all five calls return `Ok`. Where the test
 lives (integration file versus a `#[cfg(test)] mod tests` in
 `src/composition/prod.rs`, which has none today) is Q-7; both routes add the
@@ -581,11 +581,11 @@ therefore present and accepted: a completed command and a completed transfer
 both open, and so does a shell row whose close has not removed it yet.
 
 **Acceptance.**
-`crate::application::subscription_admin::tests::completed_command_row_is_accepted`
-and `...::completed_transfer_row_is_accepted` seed a row through the real
+`crate::application::subscription_admin::tests::completed_command_row_is_accepted_sync`
+and `...::completed_transfer_row_is_accepted_sync` seed a row through the real
 `DashMap` repository, set `Completed` through `update`, run the guarded use
-case and assert it opens. Both are `#[tokio::test]` and both pass on the base
-tree, pinning the meaning. The scenario stays `@planned`.
+case and assert it opens. Both are sync `#[test]` wrappers and both pass on the base
+tree, pinning the meaning. The scenario binds.
 
 ### FR-013 A refusal is not stored under its idempotency key
 
@@ -597,12 +597,12 @@ results whose `is_error` is not `Some(true)`
 sees the resource once it exists; it does not replay the cached refusal.
 
 **Acceptance.**
-`crate::infra::mcp::tool_router::tests::refused_sub_open_is_not_cached_under_its_idempotency_key`
+`crate::infra::mcp::tool_router::tests::refused_sub_open_is_not_cached_under_its_idempotency_key_sync`
 drives `with_idempotency_keyed` (`:452-476`) around `run_sub_subscribe` with
 `KeyOutcome::Present("k")`: first call refused, the shell is seeded, the second
-call with the same key and fingerprint succeeds. It is a `#[tokio::test]`; it
+call with the same key and fingerprint succeeds. It is a sync `#[test]` wrapper; it
 needs the new builder, so it is added with the implementation. The scenario
-stays `@planned`.
+stays binds.
 
 ## Security Requirements
 
@@ -783,7 +783,7 @@ A refusal is a `CallToolResult` with `is_error: Some(true)`
 (`src/infra/mcp/helpers/structured.rs:105-111`). `run_claimed` publishes to the
 cache only when `response.is_error != Some(true)`
 (`src/infra/mcp/tool_router.rs:519-533`). Probe test
-`crate::infra::mcp::tool_router::tests::refused_sub_open_is_not_cached_under_its_idempotency_key`
+`crate::infra::mcp::tool_router::tests::refused_sub_open_is_not_cached_under_its_idempotency_key_sync`
 drives `with_idempotency_keyed` (`:452-476`) with `KeyOutcome::Present("k")`
 around `run_sub_subscribe`: first call refused, the shell is seeded, the second
 call with the same key and fingerprint succeeds. Answer: a refusal is not
@@ -840,15 +840,15 @@ adapter, or the probe's cold-path dyn port. Registered as a plan decision.
 
 ### Q-6 Exact totals
 
-No test is removed. Tests added: FR-001 four (`subscribe_unknown_shell_is_refused`,
-`subscribe_unknown_command_is_refused`, `subscribe_unknown_transfer_is_refused`,
-`subscribe_unknown_session_is_refused`), FR-002 two
-(`refused_sub_open_leaves_no_lane_and_no_debouncer`,
+No test is removed. Tests added: FR-001 four (`subscribe_unknown_shell_is_refused_sync`,
+`subscribe_unknown_command_is_refused_sync`, `subscribe_unknown_transfer_is_refused_sync`,
+`subscribe_unknown_session_is_refused_sync`), FR-002 two
+(`refused_sub_open_leaves_no_lane_and_no_debouncer_sync`,
 `refused_then_created_resource_can_be_subscribed`), FR-003 one
-(`forward_serial_and_rsync_stay_permissive`), FR-005 two
-(`sub_open_refusal_answers_per_kind_code`,
+(`forward_serial_and_rsync_stay_permissive_sync`), FR-005 two
+(`sub_open_refusal_answers_per_kind_code_sync`,
 `sub_open_refusal_renders_per_kind_code`), FR-011 one integration
-(`production_sub_subscribe_refuses_missing_resources_and_opens_forward`).
+(`production_sub_subscribe_refuses_missing_resources_and_opens_forward_sync`).
 
 Arithmetic: lib `2142 + 12 = 2154` (four FR-001, two FR-002, one FR-003, two
 FR-005, one FR-013 and two FR-012 tests); with integration `2316 + 13 = 2329`
@@ -896,8 +896,8 @@ The guard is a repository `get`. Rows are removed only by an explicit
 `remove` (disconnect, close, cancel); the command, transfer and shell TTLs at
 `src/ports/config.rs:35`, `:38`, `:41` have no consumer, so a terminal row
 stays until the resource is removed. Probe tests
-`crate::application::subscription_admin::tests::completed_command_row_is_accepted`
-and `...::completed_transfer_row_is_accepted` set a terminal status through the
+`crate::application::subscription_admin::tests::completed_command_row_is_accepted_sync`
+and `...::completed_transfer_row_is_accepted_sync` set a terminal status through the
 real `DashMap` repositories and the guarded use case still opens; both pass.
 "Exists" therefore means "the row is present", terminal or not.
 

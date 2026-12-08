@@ -1771,6 +1771,11 @@ mod tests {
         )
     }
 
+    #[test]
+    fn subscribe_unknown_shell_is_refused_sync() {
+        subscribe_unknown_shell_is_refused();
+    }
+
     #[tokio::test(flavor = "multi_thread")]
     async fn subscribe_unknown_shell_is_refused() {
         let (shells, commands, transfers, sessions) = repos();
@@ -1780,6 +1785,11 @@ mod tests {
             err,
             DomainError::ShellNotFound(ShellId::new("missing".to_string()))
         );
+    }
+
+    #[test]
+    fn subscribe_unknown_command_is_refused_sync() {
+        subscribe_unknown_command_is_refused();
     }
 
     #[tokio::test(flavor = "multi_thread")]
@@ -1796,6 +1806,11 @@ mod tests {
         );
     }
 
+    #[test]
+    fn subscribe_unknown_transfer_is_refused_sync() {
+        subscribe_unknown_transfer_is_refused();
+    }
+
     #[tokio::test(flavor = "multi_thread")]
     async fn subscribe_unknown_transfer_is_refused() {
         let (shells, commands, transfers, sessions) = repos();
@@ -1810,6 +1825,11 @@ mod tests {
         );
     }
 
+    #[test]
+    fn subscribe_unknown_session_is_refused_sync() {
+        subscribe_unknown_session_is_refused();
+    }
+
     #[tokio::test(flavor = "multi_thread")]
     async fn subscribe_unknown_session_is_refused() {
         let (shells, commands, transfers, sessions) = repos();
@@ -1822,6 +1842,11 @@ mod tests {
             err,
             DomainError::SessionNotFound(SessionId::new("missing".to_string()))
         );
+    }
+
+    #[test]
+    fn refused_sub_open_leaves_no_lane_and_no_debouncer_sync() {
+        refused_sub_open_leaves_no_lane_and_no_debouncer();
     }
 
     #[tokio::test(flavor = "multi_thread")]
@@ -1868,6 +1893,11 @@ mod tests {
         assert!(uc.execute(req("shell://later/output")).await.is_ok());
     }
 
+    #[test]
+    fn forward_serial_and_rsync_stay_permissive_sync() {
+        forward_serial_and_rsync_stay_permissive();
+    }
+
     #[tokio::test(flavor = "multi_thread")]
     async fn forward_serial_and_rsync_stay_permissive() {
         let adapter = lane_admin_concrete();
@@ -1882,6 +1912,11 @@ mod tests {
             uc.execute(req(uri)).await.unwrap();
         }
         assert_eq!(adapter.list_subs().len(), 3);
+    }
+
+    #[test]
+    fn completed_command_row_is_accepted_sync() {
+        completed_command_row_is_accepted();
     }
 
     #[tokio::test(flavor = "multi_thread")]
@@ -1912,6 +1947,11 @@ mod tests {
         ));
         let uc = SubscribeUseCase::new(lane_admin()).with_resource_guard(guard);
         uc.execute(req("command://c-done/output")).await.unwrap();
+    }
+
+    #[test]
+    fn completed_transfer_row_is_accepted_sync() {
+        completed_transfer_row_is_accepted();
     }
 
     #[tokio::test(flavor = "multi_thread")]
@@ -1996,6 +2036,11 @@ mod tests {
         }
     }
 
+    #[test]
+    fn auto_close_lane_is_reaped_after_grace_window_sync() {
+        auto_close_lane_is_reaped_after_grace_window();
+    }
+
     #[tokio::test(flavor = "multi_thread")]
     async fn auto_close_lane_is_reaped_after_grace_window() {
         let adapter = lane_admin_concrete();
@@ -2009,6 +2054,11 @@ mod tests {
             .await
             .unwrap();
         wait_gone(&adapter, &outcome.sub_id).await;
+    }
+
+    #[test]
+    fn lease_lane_outlives_its_ttl_sync() {
+        lease_lane_outlives_its_ttl();
     }
 
     #[tokio::test(flavor = "multi_thread")]
@@ -2026,6 +2076,11 @@ mod tests {
             .await
             .unwrap();
         wait_gone(&adapter, &outcome.sub_id).await;
+    }
+
+    #[test]
+    fn auto_close_activity_extends_the_grace_window_sync() {
+        auto_close_activity_extends_the_grace_window();
     }
 
     #[tokio::test(flavor = "multi_thread")]
@@ -2050,6 +2105,11 @@ mod tests {
         wait_gone(&adapter, &outcome.sub_id).await;
     }
 
+    #[test]
+    fn auto_close_zero_grace_closes_on_the_first_tick_sync() {
+        auto_close_zero_grace_closes_on_the_first_tick();
+    }
+
     #[tokio::test(flavor = "multi_thread")]
     async fn auto_close_zero_grace_closes_on_the_first_tick() {
         let adapter = lane_admin_concrete();
@@ -2063,6 +2123,11 @@ mod tests {
             .await
             .unwrap();
         wait_gone(&adapter, &outcome.sub_id).await;
+    }
+
+    #[test]
+    fn lease_zero_ttl_closes_on_the_first_tick_sync() {
+        lease_zero_ttl_closes_on_the_first_tick();
     }
 
     #[tokio::test(flavor = "multi_thread")]
@@ -2080,6 +2145,11 @@ mod tests {
         wait_gone(&adapter, &outcome.sub_id).await;
     }
 
+    #[test]
+    fn manual_lane_is_never_reaped_sync() {
+        manual_lane_is_never_reaped();
+    }
+
     #[tokio::test(flavor = "multi_thread")]
     async fn manual_lane_is_never_reaped() {
         let adapter = lane_admin_concrete();
@@ -2094,6 +2164,11 @@ mod tests {
             .unwrap();
         tokio::time::sleep(std::time::Duration::from_millis(600)).await;
         assert!(adapter.stats_snapshot(&outcome.sub_id).is_some());
+    }
+
+    #[test]
+    fn close_after_expiry_returns_sub_not_found_sync() {
+        close_after_expiry_returns_sub_not_found();
     }
 
     #[tokio::test(flavor = "multi_thread")]

@@ -161,6 +161,11 @@ mod tests {
         }
     }
 
+    #[test]
+    fn skip_flag_accepts_any_host_key_sync() {
+        assert!(skip_flag_accepts_any_host_key().is_ok());
+    }
+
     #[tokio::test]
     async fn skip_flag_accepts_any_host_key() -> Result<(), Box<dyn std::error::Error>> {
         let dir = tempdir()?;
@@ -172,6 +177,11 @@ mod tests {
         let accepted = handler.verify_host_key(key.public_key()) || handler.skip_verification;
         assert!(accepted);
         Ok(())
+    }
+
+    #[test]
+    fn recorded_key_mismatch_is_rejected_sync() {
+        assert!(recorded_key_mismatch_is_rejected().is_ok());
     }
 
     #[tokio::test]
@@ -197,6 +207,11 @@ mod tests {
         Ok(())
     }
 
+    #[test]
+    fn unknown_host_is_learned_via_tofu_sync() {
+        assert!(unknown_host_is_learned_via_tofu().is_ok());
+    }
+
     #[tokio::test]
     async fn unknown_host_is_learned_via_tofu() -> Result<(), Box<dyn std::error::Error>> {
         let dir = tempdir()?;
@@ -213,6 +228,11 @@ mod tests {
         let accepted_again = handler.verify_host_key(key.public_key());
         assert!(accepted_again);
         Ok(())
+    }
+
+    #[test]
+    fn certificate_is_rejected_and_not_recorded_sync() {
+        assert!(certificate_is_rejected_and_not_recorded().is_ok());
     }
 
     #[tokio::test]

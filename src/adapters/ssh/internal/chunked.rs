@@ -480,6 +480,11 @@ mod tests {
         assert_eq!(buf.slice_from(0, 0), bytes);
     }
 
+    #[test]
+    fn chunked_append_copies_only_the_new_chunk_sync() {
+        chunked_append_copies_only_the_new_chunk();
+    }
+
     #[tokio::test]
     async fn chunked_append_copies_only_the_new_chunk() {
         let cap = 10 * 1024 * 1024_usize;
@@ -496,6 +501,11 @@ mod tests {
             "append copied {} bytes for {produced} produced",
             buf.copied_bytes(),
         );
+    }
+
+    #[test]
+    fn chunked_eviction_keeps_the_cap_sync() {
+        chunked_eviction_keeps_the_cap();
     }
 
     #[tokio::test]

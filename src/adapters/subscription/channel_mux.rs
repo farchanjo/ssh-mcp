@@ -573,6 +573,11 @@ mod tests {
         }
     }
 
+    #[test]
+    fn replay_reaches_the_consumer_sync() {
+        replay_reaches_the_consumer();
+    }
+
     #[tokio::test(flavor = "multi_thread")]
     async fn replay_reaches_the_consumer() {
         // The mux drain spawned by `register_lane` must keep up with
@@ -692,6 +697,11 @@ mod tests {
             .expect("the newly registered lane was starved")
             .expect("outbound closed");
         assert_eq!(received.0.as_str(), "busy");
+    }
+
+    #[test]
+    fn no_composition_task_outlives_the_composition_sync() {
+        no_composition_task_outlives_the_composition();
     }
 
     #[tokio::test(flavor = "multi_thread")]

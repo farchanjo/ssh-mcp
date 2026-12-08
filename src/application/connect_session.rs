@@ -1125,6 +1125,11 @@ mod tests {
 
     // --- 010 FR-001..FR-004, FR-009: single-flight auto connects ---------
 
+    #[test]
+    fn concurrent_auto_connects_share_one_handshake_sync() {
+        concurrent_auto_connects_share_one_handshake();
+    }
+
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
     async fn concurrent_auto_connects_share_one_handshake() {
         let (uc, ssh, repo, _clock, flight) = build_use_case();
@@ -1169,6 +1174,11 @@ mod tests {
         assert_eq!(repo.list().await.expect("list").len(), 1);
     }
 
+    #[test]
+    fn auto_connect_during_a_flight_never_probes_sync() {
+        auto_connect_during_a_flight_never_probes();
+    }
+
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
     async fn auto_connect_during_a_flight_never_probes() {
         let (uc, ssh, _repo, _clock, flight) = build_use_case();
@@ -1195,6 +1205,11 @@ mod tests {
             .filter(|call| matches!(call, FakeSshCall::HealthCheck { .. }))
             .count();
         assert_eq!(probes, 0, "the follower must not probe");
+    }
+
+    #[test]
+    fn follower_returns_reused_with_the_leader_session_sync() {
+        follower_returns_reused_with_the_leader_session();
     }
 
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -1238,6 +1253,11 @@ mod tests {
         assert_eq!(repo.list().await.expect("list").len(), 1);
     }
 
+    #[test]
+    fn leader_failure_reaches_every_follower_sync() {
+        leader_failure_reaches_every_follower();
+    }
+
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
     async fn leader_failure_reaches_every_follower() {
         let (uc, ssh, repo, _clock, flight) = build_use_case();
@@ -1265,6 +1285,11 @@ mod tests {
         assert!(repo.list().await.expect("list").is_empty());
     }
 
+    #[test]
+    fn a_later_connect_after_a_failed_flight_connects_normally_sync() {
+        a_later_connect_after_a_failed_flight_connects_normally();
+    }
+
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
     async fn a_later_connect_after_a_failed_flight_connects_normally() {
         let (uc, ssh, repo, _clock, _flight) = build_use_case();
@@ -1287,6 +1312,11 @@ mod tests {
             .filter(|call| matches!(call, FakeSshCall::Connect { .. }))
             .count();
         assert_eq!(connects, 2, "the retry is a fresh handshake");
+    }
+
+    #[test]
+    fn force_new_concurrent_calls_create_two_sessions_sync() {
+        force_new_concurrent_calls_create_two_sessions();
     }
 
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -1318,6 +1348,11 @@ mod tests {
         assert_eq!(repo.list().await.expect("list").len(), 2);
     }
 
+    #[test]
+    fn suggest_concurrent_calls_do_not_join_a_flight_sync() {
+        suggest_concurrent_calls_do_not_join_a_flight();
+    }
+
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
     async fn suggest_concurrent_calls_do_not_join_a_flight() {
         let (uc, ssh, repo, _clock, _flight) = build_use_case();
@@ -1342,6 +1377,11 @@ mod tests {
             ConnectOutcome::Connected { .. }
         ));
         assert_eq!(repo.list().await.expect("list").len(), 2);
+    }
+
+    #[test]
+    fn probe_timeout_purges_the_session_sync() {
+        probe_timeout_purges_the_session();
     }
 
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

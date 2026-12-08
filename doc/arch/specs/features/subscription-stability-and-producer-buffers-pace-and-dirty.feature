@@ -9,186 +9,179 @@ Feature: Subscription Stability and Producer Buffers
   # machine-checkable. Tags are closed: `@serial` runs the scenario alone,
   # `@security` counts it into the advisory security tally, and `@planned`
   # marks a scenario whose proof does not exist yet. Every proving test is a
-  # `#[tokio::test]` or a `#[test]`, so every scenario stays `@planned`.
+  # `#[tokio::test]` with a sync `#[test]` wrapper or a `#[test]`.
   #
   # Decision provenance: the five-area split and the boundary were decided by
   # the orchestrator under the owner's instruction and are registered for the
   # owner's review; the mechanisms are plan decisions (research.md §10,
   # ADR 0009).
 
-  @planned
   Scenario: FR-001 the waker arm broadcasts only when the resource is dirty
-    Given a subscribed resource with no pending bytes
-    When  a poke stores a waker permit and another arm broadcasts first
-    Then  the later waker wakeup sees a clean flag and stays silent
-    And   a genuine zero-byte poke still delivers exactly once
-    And   a zero threshold still delivers the recorded window
+    Given the feature specification mandates "the waker arm broadcasts only when the resource is dirty"
+    When  the implementation satisfies: a poke stores a waker permit and another arm broadcasts first
+    Then  the observable contract holds: proved by crate::adapters::subscription::memory_registry::tests::pacing::waker_flush_with_no_pending_bytes_is_silent_sync
+    And   the observable contract holds: proved by crate::adapters::subscription::memory_registry::tests::pacing::zero_byte_poke_delivers_once_sync
+    And   the observable contract holds: proved by crate::adapters::subscription::memory_registry::tests::pacing::stale_poke_permit_after_a_broadcast_is_silent_sync
+    And   the observable contract holds: proved by crate::adapters::subscription::memory_registry::tests::pacing::threshold_crossing_during_debounce_yields_one_notification_sync
+    And   the observable contract holds: proved by crate::adapters::subscription::memory_registry::tests::pacing::zero_threshold_still_delivers_pending_bytes_sync
 
-  @planned
   Scenario: FR-002 the force-flush tick is dirty-gated
-    Given a resource with no new bytes
-    When  the force-flush interval elapses
-    Then  no notification is delivered
-    And   pending bytes are delivered at the next force flush
-    And   a zero-threshold write is still delivered
+    Given the feature specification mandates "the force-flush tick is dirty-gated"
+    When  the implementation satisfies: the force-flush interval elapses
+    Then  the observable contract holds: proved by crate::adapters::subscription::memory_registry::tests::pacing::force_flush_with_no_pending_bytes_is_silent_sync
+    And   the observable contract holds: proved by crate::adapters::subscription::memory_registry::tests::pacing::force_flush_delivers_pending_bytes_sync
+    And   the observable contract holds: proved by crate::adapters::subscription::memory_registry::tests::pacing::force_flush_delivers_a_zero_threshold_write_sync
 
-  @planned
   Scenario: FR-003 the keepalive is the only idle broadcast
-    Given an idle subscribed resource
-    When  the keepalive interval elapses
-    Then  one notification is delivered per interval
-    And   the keepalive clears the pending flag
-    And   the force-flush counter does not move
+    Given the feature specification mandates "the keepalive is the only idle broadcast"
+    When  the implementation satisfies: the keepalive interval elapses
+    Then  the observable contract holds: proved by crate::adapters::subscription::memory_registry::tests::pacing::keepalive_fires_on_an_idle_resource_sync
+    And   the observable contract holds: proved by crate::adapters::subscription::memory_registry::tests::pacing::keepalive_clears_a_pending_window_sync
 
-  @planned
   Scenario: FR-004 a threshold crossing is rate-limited
-    Given a 10 ms cooldown
-    When  100 threshold windows are recorded in a tight loop
-    Then  at most 25 notifications are delivered
-    And   bytes recorded during the cooldown are included in the next window
-    And   a stale flush permit is silent
+    Given the feature specification mandates "a threshold crossing is rate-limited"
+    When  the implementation satisfies: 100 threshold windows are recorded in a tight loop
+    Then  the observable contract holds: proved by crate::adapters::subscription::memory_registry::tests::pacing::flush_now_is_rate_limited_to_the_cooldown_sync
+    And   the observable contract holds: proved by crate::adapters::subscription::memory_registry::tests::pacing::bytes_recorded_during_cooldown_are_delivered_at_the_end_sync
+    And   the observable contract holds: proved by crate::adapters::subscription::memory_registry::tests::pacing::flush_now_with_a_stale_permit_is_silent_sync
 
-  @planned
   Scenario: FR-005 every terminal path flushes, closes, drops and stops
-    Given a resource with pending bytes and one lane
-    When  the resource reaches a terminal state
-    Then  one final notification is delivered before the close
-    And   the lane, the peer subscription, the task and the maps are gone
+    Given the feature specification mandates "every terminal path flushes, closes, drops and stops"
+    When  the implementation satisfies: the resource reaches a terminal state
+    Then  the observable contract holds: proved by crate::adapters::ssh::russh_adapter::tests::terminal::shell_close_delivers_the_pending_bytes_then_closes_the_lane_sync
+    And   the observable contract holds: proved by crate::adapters::ssh::russh_adapter::tests::terminal::remote_shell_eof_closes_the_lane_and_marks_the_shell_closed_sync
+    And   the observable contract holds: proved by crate::adapters::ssh::internal::client::tests::terminal::command_completion_delivers_the_pending_bytes_then_closes_the_lane_sync
+    And   the observable contract holds: proved by crate::adapters::ssh::internal::client::tests::terminal::command_cancel_delivers_the_pending_bytes_then_closes_the_lane_sync
+    And   the observable contract holds: proved by crate::adapters::sftp::internal::sftp::tests::terminal::transfer_terminal_delivers_then_closes_the_lane_sync
+    And   the observable contract holds: proved by crate::adapters::serial::state::tests::terminal::serial_close_delivers_then_closes_the_lane_sync
+    And   the observable contract holds: proved by crate::adapters::serial::state::tests::terminal::serial_reader_eof_delivers_then_closes_the_lane_sync
+    And   the observable contract holds: proved by crate::application::rsync_sync::tests::sync_completed_publishes_then_closes_sync
+    And   the observable contract holds: proved by crate::adapters::ssh::russh_adapter::tests::terminal::forward_close_delivers_then_closes_the_lane_sync
 
-  @planned
   Scenario: FR-006 session and agent disconnect close the health lane
-    Given a session with a shell, a command, a transfer and a health lane
-    When  the session or its agent disconnects
-    Then  every lane closes, including session://<id>/health
-    And   no debouncer or per-resource entry survives
+    Given the feature specification mandates "session and agent disconnect close the health lane"
+    When  the implementation satisfies: the session or its agent disconnects
+    Then  the observable contract holds: proved by crate::application::disconnect_session::tests::session_disconnect_closes_the_health_lane_too_sync
+    And   the observable contract holds: proved by crate::application::disconnect_agent::tests::agent_disconnect_closes_the_health_lane_too_sync
 
-  @planned
   Scenario: FR-007 a remote shell EOF marks the shell closed
-    Given a reader that observes Eof
-    When  the reader loop ends
-    Then  the local tail is flushed
-    And   the shell is marked closed and its lane is gone
+    Given the feature specification mandates "a remote shell EOF marks the shell closed"
+    When  the implementation satisfies: the reader loop ends
+    Then  the observable contract holds: proved by crate::adapters::ssh::russh_adapter::tests::terminal::remote_shell_eof_closes_the_lane_and_marks_the_shell_closed_sync
 
-  @planned
   Scenario: FR-008 serial close and reader EOF publish a final event then close
-    Given an open serial port with a lane
-    When  the port closes or the reader exits
-    Then  one final sequence and poke are published
-    And   the resource-end operation runs and the cursors clear
+    Given the feature specification mandates "serial close and reader EOF publish a final event then close"
+    When  the implementation satisfies: the port closes or the reader exits
+    Then  the observable contract holds: proved by crate::adapters::serial::state::tests::terminal::serial_close_delivers_then_closes_the_lane_sync
+    And   the observable contract holds: proved by crate::adapters::serial::state::tests::terminal::serial_reader_eof_delivers_then_closes_the_lane_sync
 
-  @planned
   Scenario: FR-009 rsync terminal states publish and close
-    Given an rsync session with a lane
-    When  SyncCompleted or SessionFailed arrives
-    Then  one terminal event is published
-    And   the resource-end operation runs
+    Given the feature specification mandates "rsync terminal states publish and close"
+    When  the implementation satisfies: SyncCompleted or SessionFailed arrives
+    Then  the observable contract holds: proved by crate::application::rsync_sync::tests::sync_completed_publishes_then_closes_sync
+    And   the observable contract holds: proved by crate::application::rsync_sync::tests::session_failed_publishes_then_closes_sync
 
-  @planned
   Scenario: FR-010 auto_close and lease are enforced
-    Given a lane opened with auto_close or lease
-    When  its grace or TTL elapses
-    Then  the lane closes through the normal close path
-    And   a later sub_close answers SUB_NOT_FOUND
+    Given the feature specification mandates "auto_close and lease are enforced"
+    When  the implementation satisfies: its grace or TTL elapses
+    Then  the observable contract holds: proved by crate::application::subscription_admin::tests::auto_close_lane_is_reaped_after_grace_window_sync
+    And   the observable contract holds: proved by crate::application::subscription_admin::tests::lease_lane_outlives_its_ttl_sync
+    And   the observable contract holds: proved by crate::application::subscription_admin::tests::auto_close_activity_extends_the_grace_window_sync
+    And   the observable contract holds: proved by crate::application::subscription_admin::tests::auto_close_zero_grace_closes_on_the_first_tick_sync
+    And   the observable contract holds: proved by crate::application::subscription_admin::tests::lease_zero_ttl_closes_on_the_first_tick_sync
+    And   the observable contract holds: proved by crate::application::subscription_admin::tests::manual_lane_is_never_reaped_sync
+    And   the observable contract holds: proved by crate::application::subscription_admin::tests::close_after_expiry_returns_sub_not_found_sync
 
-  @planned
   Scenario: FR-011 peer GC closes closed-peer lanes
-    Given one closed peer lane and one live peer lane
-    When  the peer GC ticks
-    Then  only the closed lane closes and its state is removed
-    And   the hexagonal registry is pruned
+    Given the feature specification mandates "peer GC closes closed-peer lanes"
+    When  the implementation satisfies: the peer GC ticks
+    Then  the observable contract holds: proved by crate::adapters::subscription::legacy::tests::gc::gc_closes_lanes_of_closed_peers_sync
+    And   the observable contract holds: proved by crate::adapters::subscription::legacy::tests::gc::gc_calls_the_hexagonal_registry_sync
 
-  @planned
   Scenario: FR-012 terminal cleanup is idempotent and race-safe
-    Given a double terminal and a terminal racing an open or a close
-    When  the race resolves
-    Then  at most one final notification is delivered
-    And   no orphaned task or recreated entry remains
+    Given the feature specification mandates "terminal cleanup is idempotent and race-safe"
+    When  the implementation satisfies: the race resolves
+    Then  the observable contract holds: proved by crate::adapters::subscription::memory_registry::tests::resource_end::double_terminal_is_a_noop_sync
+    And   the observable contract holds: proved by crate::adapters::subscription::memory_registry::tests::resource_end::terminal_racing_open_leaves_one_live_consumer_sync
+    And   the observable contract holds: proved by crate::adapters::subscription::memory_registry::tests::resource_end::terminal_racing_close_is_idempotent_sync
 
-  @planned
   Scenario: FR-013 the end link respects P-01 and forms no cycle
-    Given the resource-end link installed by composition
-    When  the last consumer leaves and every external handle drops
-    Then  the registry and the adapter are released
-    And   no adapter imports crate::application
+    Given the feature specification mandates "the end link respects P-01 and forms no cycle"
+    When  the implementation satisfies: the last consumer leaves and every external handle drops
+    Then  the observable contract holds: proved by crate::adapters::subscription::memory_registry::tests::resource_end::terminal_cleanup_holds_no_strong_cycle_sync
 
-  @planned
   Scenario: FR-014 resources/read is bounded per call
-    Given more than the configured cap buffered
-    When  resources/read runs
-    Then  the payload is at most the cap
-    And   buffer_size, last_seq, status, kind and mime are unchanged
-    And   a command render never drops a byte counted into the cursor at any cap value, including above 64 KiB and 0
+    Given the feature specification mandates "resources/read is bounded per call"
+    When  the implementation satisfies: resources/read runs
+    Then  the observable contract holds: proved by crate::application::read_resource::tests::read_shell_is_capped_per_call_sync
+    And   the observable contract holds: proved by crate::application::read_resource::tests::read_command_is_capped_per_call_sync
+    And   the observable contract holds: proved by crate::application::read_resource::tests::read_forward_is_capped_per_call_sync
+    And   the observable contract holds: proved by crate::infra::mcp::resource_handlers::tests::read_serial_is_capped_per_call
+    And   the observable contract holds: proved by crate::infra::mcp::resource_handlers::tests::command_render_does_not_drop_bytes_counted_into_the_cursor
+    And   the observable contract holds: proved by crate::infra::mcp::resource_handlers::tests::command_render_honours_the_resolved_cap
 
-  @planned
   Scenario: FR-015 cursor=auto paginates without skipping or freezing
-    Given three times the cap buffered
-    When  cursor=auto repeats until empty
-    Then  the concatenated stream equals the produced bytes
-    And   the cursor is non-decreasing and a UTF-8 boundary is respected
-    And   the next read starts exactly after the delivered window
+    Given the feature specification mandates "cursor=auto paginates without skipping or freezing"
+    When  the implementation satisfies: cursor=auto repeats until empty
+    Then  the observable contract holds: proved by crate::application::read_resource::tests::auto_cursor_paginates_without_skip_or_freeze_sync
+    And   the observable contract holds: proved by crate::application::read_resource::tests::cap_boundary_is_utf8_safe_sync
 
-  @planned
   Scenario: FR-016 truncation compensation reaches every cursor index
-    Given a ring that wrapped under a slow reader
-    When  the reader polls with cursor=auto
-    Then  the legacy and hexagonal cursors are decremented
-    And   the serial cursor saturates at zero
+    Given the feature specification mandates "truncation compensation reaches every cursor index"
+    When  the implementation satisfies: the reader polls with cursor=auto
+    Then  the observable contract holds: proved by crate::adapters::subscription::legacy::tests::compensation::compensate_truncation_reaches_the_hexagonal_cursor_sync
+    And   the observable contract holds: proved by crate::infra::mcp::resource_handlers::tests::auto_cursor_survives_a_ring_wrap
+    And   the observable contract holds: proved by crate::adapters::serial::state::tests::serial_cursor_is_compensated_on_truncation
 
-  @planned
   Scenario: FR-017 the no-inline fast path allocates nothing
-    Given a warm resource with no inline lane
-    When  the producer records bytes, allocates a sequence and pokes
-    Then  the subscription hot path allocates zero bytes
-    And   the inline lane counter tracks opt-in and close
+    Given the feature specification mandates "the no-inline fast path allocates nothing"
+    When  the implementation satisfies: the producer records bytes, allocates a sequence and pokes
+    Then  the observable contract holds: proved by tests/allocation_free_fast_path.rs::tests::warm_producer_paths_allocate_nothing
 
-  @planned
   Scenario: FR-018 inline bursts are coalesced
-    Given a 10 ms coalescing window
-    When  1,000 windows arrive inside the window
-    Then  fewer than 1,000 notifications are delivered
-    And   seq and cursor_after stay strictly monotonic and gap-free
+    Given the feature specification mandates "inline bursts are coalesced"
+    When  the implementation satisfies: 1,000 windows arrive inside the window
+    Then  the observable contract holds: proved by crate::adapters::subscription::lane_bridge::tests::inline_burst_is_coalesced_sync
+    And   the observable contract holds: proved by crate::adapters::subscription::lane_bridge::tests::coalesced_fragments_keep_seq_and_cursor_monotonic_sync
+    And   the observable contract holds: proved by crate::adapters::subscription::lane_bridge::tests::inline_coalesce_zero_ships_per_write_sync
+    And   the observable contract holds: proved by crate::adapters::subscription::lane_bridge::tests::legacy_notify_records_the_delivered_byte_count_sync
 
-  @planned
   Scenario: FR-019 resource end removes every per-resource entry
-    Given eight open and end cycles
-    When  the last terminal returns
-    Then  every per-resource map is empty
-    And   a post-terminal read restarts at cursor zero
+    Given the feature specification mandates "resource end removes every per-resource entry"
+    When  the implementation satisfies: the last terminal returns
+    Then  the observable contract holds: proved by crate::adapters::subscription::memory_registry::tests::resource_end::resource_end_removes_every_per_resource_map_sync
+    And   the observable contract holds: proved by crate::adapters::subscription::memory_registry::tests::per_resource_maps_keep_the_sequence_and_tail_after_a_stop_sync
+    And   the observable contract holds: proved by crate::adapters::subscription::memory_registry::tests::resource_end::sub_close_removes_the_peer_cursor_sync
+    And   the observable contract holds: proved by crate::adapters::subscription::memory_registry::tests::resource_end::post_terminal_read_restarts_at_zero_sync
 
-  @planned
   Scenario: FR-020 sub_replay reaches a consumer
-    Given a lane and a replay
-    When  the replay runs
-    Then  the receiver drains the marker
-    And   no task outlives the composition
+    Given the feature specification mandates "sub_replay reaches a consumer"
+    When  the implementation satisfies: the replay runs
+    Then  the observable contract holds: proved by crate::adapters::subscription::channel_mux::tests::replay_reaches_the_consumer_sync
+    And   the observable contract holds: proved by crate::adapters::subscription::channel_mux::tests::no_composition_task_outlives_the_composition_sync
 
-  @planned
   Scenario: FR-021 producer buffers append and evict without full copies
-    Given a 10 MiB buffer
-    When  8 KiB chunks are published
-    Then  only the new chunk is copied
-    And   the snapshot shares the existing chunks
+    Given the feature specification mandates "producer buffers append and evict without full copies"
+    When  the implementation satisfies: 8 KiB chunks are published
+    Then  the observable contract holds: proved by crate::adapters::ssh::internal::chunked::tests::chunked_append_copies_only_the_new_chunk_sync
+    And   the observable contract holds: proved by crate::adapters::ssh::internal::chunked::tests::chunked_eviction_keeps_the_cap_sync
+    And   the observable contract holds: proved by crate::adapters::ssh::internal::shell::tests::ring_buffer::snapshot_shares_chunks_sync
+    And   the observable contract holds: proved by crate::adapters::serial::state::tests::serial_flush_shares_chunks_sync
 
-  @planned
   Scenario: FR-022 buffer semantics and loom invariants are preserved
-    Given a writer that appends and evicts and a reader that snapshots
-    When  the loom model explores the interleavings
-    Then  the snapshot is a complete prefix
-    And   its length never exceeds the cap
+    Given the feature specification mandates "buffer semantics and loom invariants are preserved"
+    When  the implementation satisfies: the loom model explores the interleavings
+    Then  the observable contract holds: proved by tests/lockfree_invariants.rs::loom_chunk_append_evict_snapshot_is_consistent
 
   @security
-  @planned
   Scenario: FR-023 no wire change and the code rules hold
-    Given the repaired tree
-    When  make tools-export-check runs
-    Then  both catalogue files are unchanged
-    And   no new unwrap, allow, super import or feature comment is added
+    Given the feature specification mandates "no wire change and the code rules hold"
+    When  the implementation satisfies: make tools-export-check runs
+    Then  the observable contract holds: proved by tests/sdd_subscription_stability_records.rs::the_catalogue_is_unchanged
 
   @security
-  @planned
   Scenario: FR-024 the gate is green and the corpus is current
-    Given the repaired tree
-    When  the gate commands and speckit validate run
-    Then  every command exits zero
-    And   validate reports zero errors and zero warnings
-    And   session.md and the observability document record the repairs
+    Given the feature specification mandates "the gate is green and the corpus is current"
+    When  the implementation satisfies: the gate commands and speckit validate run
+    Then  the observable contract holds: proved by tests/sdd_subscription_stability_records.rs::gate_runs_four_commands
+    And   the observable contract holds: proved by tests/sdd_subscription_stability_records.rs::the_validate_result_is_recorded

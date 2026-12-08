@@ -1552,6 +1552,11 @@ mod tests {
             );
         }
 
+        #[test]
+        fn sha256_local_prefix_hashes_only_the_prefix_sync() {
+            assert!(sha256_local_prefix_hashes_only_the_prefix().is_ok());
+        }
+
         #[tokio::test]
         async fn sha256_local_prefix_hashes_only_the_prefix()
         -> Result<(), Box<dyn std::error::Error>> {
@@ -2033,6 +2038,11 @@ mod tests {
             finalize("upload", Path::new("/tmp/x"), "/r/x", &shared);
             fixture.wait_gone(&sub, id, &uri).await;
             assert_eq!(fixture.notifier.events.lock().unwrap().len(), 1);
+        }
+
+        #[test]
+        fn transfer_terminal_delivers_then_closes_the_lane_sync() {
+            transfer_terminal_delivers_then_closes_the_lane();
         }
 
         #[tokio::test(flavor = "multi_thread")]

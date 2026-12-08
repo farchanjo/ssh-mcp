@@ -236,7 +236,7 @@ The new vectors go through the producer, not through a direct call to
 `base64`, `sha2` or `md5`: a direct call pins the dependency, not the wire
 output. The `bytes_b64` vector is a synchronous `#[test]` in the existing test
 module; the MD5 vector is a synchronous `#[test]` in `hash.rs::tests`; the
-sha256 producer is async, so its vector is a `#[tokio::test]`.
+sha256 producer is async, so its vector has a sync `#[test]` wrapper.
 
 **Acceptance.** The named tests stay green with their assertions unchanged, and
 the three missing vectors exist with constants written in the test. A constant
@@ -335,12 +335,7 @@ re-anchoring cases under the conformity item.
 
 ### FR-010 `speckit validate` adds no finding to the baseline
 
-The baseline measured before this feature is exit 6 with 70 errors and no
-warning: `fqcn.relative-super` 46, `branch.else` 8, `pin.ci.unpinned-action` 5,
-`pin.docker.unpinned-image` 2, and one each of `readme.mermaid.missing`,
-`readme.index.missing`, `readme.image.missing`, `readme.arch-link.missing`,
-`pin.cargo.lockfile-missing`, `llms-txt.file.missing`, `fqcn.glob-import`,
-`crew.roster.dangling` and `ci.gitlab.missing`.
+The baseline is the one recorded in `doc/arch/sdd/002-rmcp-sdk-upgrade/spec.md` FR-014: exit 6, 70 errors, the same rule set, no warning.
 
 **Acceptance.** `speckit validate` reports 70 errors with that rule set and no
 warning, and no finding names a file of this feature.
@@ -437,8 +432,8 @@ And   `session.md` lists the three re-anchoring cases under the conformity item
 
 Given the feature's artifacts on disk
 When  `speckit validate` runs over the corpus
-Then  the error count stays at 70 with the same rule set and no warning fires
-(FR-010).
+Then  the FR-010 baseline of `doc/arch/sdd/002-rmcp-sdk-upgrade/spec.md` FR-014
+holds: 70 errors, the same rule set, no warning (FR-010).
 
 Given the moved set
 When  `make tools-export-check` runs and the `initialize` result is read
@@ -524,7 +519,7 @@ and invisible under the default `info` filter. Conventions stay those of
   `bytes_b64` vector is a synchronous `#[test]` in
   `crate::adapters::notifier::rmcp_adapter::tests`; the MD5 vector is a
   synchronous `#[test]` in `crate::adapters::rsync::wire::hash::tests`; the
-  sha256 vector is a `#[tokio::test]` in
+  sha256 vector has a sync `#[test]` wrapper in
   `crate::adapters::sftp::internal::sftp::tests::verify_helpers` because
-  `sha256_local_prefix` is async. The sha256 scenario therefore stays
-  `@planned`.
+  `sha256_local_prefix` is async. The sha256 scenario therefore cites the
+  wrapper and binds.

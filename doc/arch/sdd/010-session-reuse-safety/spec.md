@@ -139,11 +139,11 @@ already reuses across agents and only ranks matches
 (`connect_session.rs:394-403`).
 
 **Acceptance.**
-`crate::application::connect_session::tests::concurrent_auto_connects_share_one_handshake`
+`crate::application::connect_session::tests::concurrent_auto_connects_share_one_handshake_sync`
 runs two `execute` calls with `reuse=Auto` against one fake SSH client whose
 `connect` waits on a barrier, and asserts the fake recorded exactly one
 `Connect` call and that both outcomes name the same session id.
-`...::auto_connect_during_a_flight_never_probes` asserts the follower's
+`...::auto_connect_during_a_flight_never_probes_sync` asserts the follower's
 `health_check` count is zero.
 
 ### FR-002 A follower returns the leader's session as `Reused`
@@ -154,7 +154,7 @@ exactly like a normal reuse (`connect_session.rs:418-428`). The follower does
 not mint an id and does not insert a row.
 
 **Acceptance.**
-`crate::application::connect_session::tests::follower_returns_reused_with_the_leader_session`
+`crate::application::connect_session::tests::follower_returns_reused_with_the_leader_session_sync`
 asserts the follower outcome is `Reused` with the leader's id, the repository
 holds one row, and the follower's `persistent` value is the one it requested.
 
@@ -165,10 +165,10 @@ released so the next caller probes normally. A leader cancelled mid-flight
 also releases the slot.
 
 **Acceptance.**
-`crate::application::connect_session::tests::leader_failure_reaches_every_follower`
+`crate::application::connect_session::tests::leader_failure_reaches_every_follower_sync`
 queues one connect error, runs two concurrent calls and asserts both return
 `ConnectFailed` and the repository is empty.
-`...::a_later_connect_after_a_failed_flight_connects_normally` runs a third
+`...::a_later_connect_after_a_failed_flight_connects_normally_sync` runs a third
 call and asserts one `Connect` call.
 `crate::adapters::connect_flight::tests::a_dropped_leader_releases_the_slot`
 drops the leader guard and asserts the next `begin` is a leader.
@@ -180,8 +180,8 @@ two sessions. `suggest` returns its `Suggested` list per call and never waits
 on a flight. Both policies keep their existing tests green unchanged.
 
 **Acceptance.**
-`crate::application::connect_session::tests::force_new_concurrent_calls_create_two_sessions`
-and `...::suggest_concurrent_calls_do_not_join_a_flight` assert the pre-feature
+`crate::application::connect_session::tests::force_new_concurrent_calls_create_two_sessions_sync`
+and `...::suggest_concurrent_calls_do_not_join_a_flight_sync` assert the pre-feature
 behavior. The existing `identity_match_with_suggest_yields_suggested_with_matches`
 and `identity_match_with_force_new_skips_lookup_and_connects` stay green.
 
@@ -218,11 +218,11 @@ A `Reused` outcome leaves the session, its shells, commands, transfers and
 forwards untouched.
 
 **Acceptance.**
-`crate::infra::mcp::tool_router::tests::run_reused_session_stays_connected`
+`crate::infra::mcp::tool_router::tests::run_reused_session_stays_connected_sync`
 seeds a healthy session for an identity, calls `ssh_run` with default
 `disconnect_after`, and asserts the session still exists and the fake recorded
 no `Disconnect`.
-`...::run_created_session_disconnects` asserts a fresh identity is connected
+`...::run_created_session_disconnects_sync` asserts a fresh identity is connected
 and then disconnected.
 
 ### FR-007 `DISCONNECTED` reflects the real outcome and the wire shape is fixed
@@ -261,9 +261,9 @@ disconnected and removed, and counted in `replaced` / `removed_dead`. The
 existing purge tests stay green.
 
 **Acceptance.**
-`crate::application::connect_session::tests::probe_timeout_purges_the_session`
+`crate::application::connect_session::tests::probe_timeout_purges_the_session_sync`
 queues a `Timeout` probe and asserts the session is removed and `replaced` is
-one. `crate::application::list_sessions::tests::probe_timeout_lands_in_removed_dead`
+one. `crate::application::list_sessions::tests::probe_timeout_lands_in_removed_dead_sync`
 asserts the list outcome.
 
 ### FR-010 Health probes stay serial
@@ -272,8 +272,8 @@ asserts the list outcome.
 and their newest-first ordering. No task is spawned per probe.
 
 **Acceptance.**
-`crate::application::list_sessions::tests::all_healthy_sessions_are_returned_newest_first`
-and `...::mixed_healthy_and_dead_partitions_correctly` stay green.
+`crate::application::list_sessions::tests::all_healthy_sessions_are_returned_newest_first_sync`
+and `...::mixed_healthy_and_dead_partitions_correctly_sync` stay green.
 
 ### FR-011 ADR 0010 records the decision before code
 

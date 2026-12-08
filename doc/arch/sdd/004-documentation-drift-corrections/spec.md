@@ -113,7 +113,7 @@ Corrected sentence, replacing the last sentence of the bullet:
 > A stale `Cargo.lock` needs no manual step: cargo re-resolves it on the next invocation, and the result is identical to the repository lock.
 
 **Acceptance.** `grep -n 'cargo update -p russh -p russh-sftp' docs/MIGRATION.md`
-prints nothing; `grep -c 'needs no manual step' docs/MIGRATION.md` returns 2.
+prints nothing; `grep -c 'needs no manual step' docs/MIGRATION.md` returns 3.
 
 ### FR-002 `INTERNAL_ERROR` is reachable on `resources/*`
 
@@ -358,7 +358,7 @@ the three artifacts.
 Given `docs/MIGRATION.md` line 882
 When  the stale-lock sentence is read
 Then  it says no manual step is needed and names no `cargo update` command
-And   `grep -c 'needs no manual step'` returns 2 (FR-001).
+And   `grep -c 'needs no manual step'` returns 3 (FR-001).
 
 Given `docs/OPERATIONS.md` line 409
 When  the `INTERNAL_ERROR` bullet is read

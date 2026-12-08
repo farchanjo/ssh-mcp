@@ -862,6 +862,11 @@ mod tests {
         assert_eq!(peer_cursor(&peer, uri), 25);
     }
 
+    #[test]
+    fn serial_flush_shares_chunks_sync() {
+        serial_flush_shares_chunks();
+    }
+
     #[tokio::test(flavor = "multi_thread")]
     async fn serial_flush_shares_chunks() {
         let (state, _write_rx) = build_port_state(&SerialConfig::new("/dev/null", 9_600));
@@ -983,6 +988,11 @@ mod tests {
             clear_peer_cursors_for(&uri);
         }
 
+        #[test]
+        fn serial_close_delivers_then_closes_the_lane_sync() {
+            serial_close_delivers_then_closes_the_lane();
+        }
+
         #[tokio::test(flavor = "multi_thread")]
         async fn serial_close_delivers_then_closes_the_lane() {
             let fixture = install().await;
@@ -991,6 +1001,11 @@ mod tests {
             let _ = advance_peer_cursor(&peer, &state.uri(), 9);
             assert!(close_port(&state.id));
             assert_terminal(&fixture, &state, &peer);
+        }
+
+        #[test]
+        fn serial_reader_eof_delivers_then_closes_the_lane_sync() {
+            serial_reader_eof_delivers_then_closes_the_lane();
         }
 
         #[tokio::test(flavor = "multi_thread")]

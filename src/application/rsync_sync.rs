@@ -1375,6 +1375,11 @@ mod tests {
         (session, rsync_id, Arc::new(RecordingEndSink::default()))
     }
 
+    #[test]
+    fn sync_completed_publishes_then_closes_sync() {
+        sync_completed_publishes_then_closes();
+    }
+
     #[tokio::test(flavor = "multi_thread")]
     async fn sync_completed_publishes_then_closes() {
         use super::{RsyncProgressEvent, RsyncStatus, apply_terminal_event};
@@ -1408,6 +1413,11 @@ mod tests {
                 .unwrap_or_else(|poisoned| poisoned.into_inner()),
             0
         );
+    }
+
+    #[test]
+    fn session_failed_publishes_then_closes_sync() {
+        session_failed_publishes_then_closes();
     }
 
     #[tokio::test(flavor = "multi_thread")]

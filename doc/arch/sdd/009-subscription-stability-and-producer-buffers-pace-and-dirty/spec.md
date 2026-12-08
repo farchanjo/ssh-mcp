@@ -211,25 +211,25 @@ After the debounce sleep, the `waker` arm takes that snapshot. A genuine
 served sees `dirty == false && bytes == 0` and stays silent.
 
 **Acceptance.**
-`crate::adapters::subscription::memory_registry::tests::waker_flush_with_no_pending_bytes_is_silent`
+`crate::adapters::subscription::memory_registry::tests::pacing::waker_flush_with_no_pending_bytes_is_silent_sync`
 subscribes a peer, sends one `poke` and then immediately records a
 threshold-sized window so the biased `flush_now` arm broadcasts first and
 clears the flag; the stored `waker` permit wakes after the debounce, sees
 `dirty == false && bytes == 0` and must stay silent. The test asserts exactly
 one notification in 1.5 s, not zero.
-`...::zero_byte_poke_delivers_once` sends one `poke` while no other arm can
+`...::zero_byte_poke_delivers_once_sync` sends one `poke` while no other arm can
 run and asserts exactly one notification.
-`...::stale_poke_permit_after_a_broadcast_is_silent` stores a `waker` permit,
+`...::stale_poke_permit_after_a_broadcast_is_silent_sync` stores a `waker` permit,
 lets a keepalive (50 ms) broadcast and clear the flag, waits past the debounce
 and asserts the later `waker` wakeup delivers nothing.
-`...::threshold_crossing_during_debounce_yields_one_notification` records one
+`...::threshold_crossing_during_debounce_yields_one_notification_sync` records one
 threshold-sized window, immediately records a `poke`, and asserts exactly one
 notification for the URI after 1.5 s.
-`...::zero_threshold_still_delivers_pending_bytes` sets
+`...::zero_threshold_still_delivers_pending_bytes_sync` sets
 `SSH_NOTIFY_FLUSH_BYTES = 0`, records bytes, pokes and asserts one delivery
 whose `bytes_added` is the recorded count. The legacy twin lives in
 `crate::adapters::subscription::legacy::tests` with the same names. All are
-`#[tokio::test]` and bound every wait.
+sync `#[test]` wrappers and bound every wait.
 
 ### FR-002 The force-flush tick broadcasts only when the resource is dirty
 
@@ -238,13 +238,13 @@ bytes produces no force-flush notification; a resource with pending bytes that
 has been silent longer than the force-flush interval produces one.
 
 **Acceptance.**
-`...::force_flush_with_no_pending_bytes_is_silent` runs the task with a 50 ms
+`...::force_flush_with_no_pending_bytes_is_silent_sync` runs the task with a 50 ms
 force-flush interval, waits 300 ms and asserts zero notifications.
-`...::force_flush_delivers_pending_bytes` records bytes without a threshold
+`...::force_flush_delivers_pending_bytes_sync` records bytes without a threshold
 crossing, waits one interval and asserts exactly one notification carrying the
 pending count through the lane `bytes_sent` path.
-`...::force_flush_delivers_a_zero_threshold_write` repeats the check with
-`SSH_NOTIFY_FLUSH_BYTES = 0`. Both registries, all `#[tokio::test]`.
+`...::force_flush_delivers_a_zero_threshold_write_sync` repeats the check with
+`SSH_NOTIFY_FLUSH_BYTES = 0`. Both registries, all sync `#[test]` wrappers.
 
 ### FR-003 The keepalive is the only idle broadcast
 
@@ -255,10 +255,10 @@ notification is distinguishable from a force-flush notification only by
 cadence; the wire shape is unchanged.
 
 **Acceptance.**
-`...::keepalive_fires_on_an_idle_resource` runs the task with a 50 ms
+`...::keepalive_fires_on_an_idle_resource_sync` runs the task with a 50 ms
 keepalive, no writes, and asserts one notification per interval within a
 bounded wait, and that the force-flush counter does not move.
-`...::keepalive_clears_a_pending_window` records bytes, waits for the
+`...::keepalive_clears_a_pending_window_sync` records bytes, waits for the
 keepalive, and asserts the following debounce wakeup is silent.
 `scripts/test_v47_subscriptions.py::test_s15_keepalive_fires_after_idle`
 stays green with its 5 s clamped interval.
@@ -278,14 +278,14 @@ delivered by the `waker` or force-flush arm because the dirty flag was set.
 once per notification permit.
 
 **Acceptance.**
-`...::flush_now_is_rate_limited_to_the_cooldown` records 100 threshold-sized
+`...::flush_now_is_rate_limited_to_the_cooldown_sync` records 100 threshold-sized
 windows in a tight loop with a 10 ms cooldown and asserts the delivered count
 is at most 25 and at least 2.
-`...::bytes_recorded_during_cooldown_are_delivered_at_the_end` records one
+`...::bytes_recorded_during_cooldown_are_delivered_at_the_end_sync` records one
 window, then a second inside the cooldown, and asserts the second broadcast
 carries both windows.
-`...::flush_now_with_a_stale_permit_is_silent` leaves a permit after a
-broadcast and asserts no second notification. All `#[tokio::test]`, both
+`...::flush_now_with_a_stale_permit_is_silent_sync` leaves a permit after a
+broadcast and asserts no second notification. All sync `#[test]` wrappers, both
 registries.
 
 ### FR-005 Every terminal path flushes, closes, drops and stops
@@ -311,16 +311,16 @@ removal of every per-resource map entry (FR-019). The paths are:
 The final notification is delivered before the lane close; the close is
 best-effort and idempotent.
 
-**Acceptance.** One `#[tokio::test]` per path family:
-`...::shell_close_delivers_the_pending_bytes_then_closes_the_lane`,
-`...::remote_shell_eof_closes_the_lane_and_marks_the_shell_closed`,
-`...::command_completion_delivers_the_pending_bytes_then_closes_the_lane`,
-`...::command_cancel_delivers_the_pending_bytes_then_closes_the_lane`,
-`...::transfer_terminal_delivers_then_closes_the_lane`,
-`...::serial_close_delivers_then_closes_the_lane`,
-`...::serial_reader_eof_delivers_then_closes_the_lane`,
+**Acceptance.** One sync `#[test]` wrapper per path family:
+`...::shell_close_delivers_the_pending_bytes_then_closes_the_lane_sync`,
+`...::remote_shell_eof_closes_the_lane_and_marks_the_shell_closed_sync`,
+`...::command_completion_delivers_the_pending_bytes_then_closes_the_lane_sync`,
+`...::command_cancel_delivers_the_pending_bytes_then_closes_the_lane_sync`,
+`...::transfer_terminal_delivers_then_closes_the_lane_sync`,
+`...::serial_close_delivers_then_closes_the_lane_sync`,
+`...::serial_reader_eof_delivers_then_closes_the_lane_sync`,
 `...::rsync_terminal_delivers_then_closes_the_lane`,
-`...::forward_close_delivers_then_closes_the_lane`. Each observes one
+`...::forward_close_delivers_then_closes_the_lane_sync`. Each observes one
 notification for the pending bytes, zero lanes for the URI, no debouncer and
 no map entry. The command and shell proofs live in
 `crate::application::subscription_admin::tests`; the transfer, serial, rsync
@@ -340,9 +340,9 @@ the cycle and ordering proofs (`/var/tmp/ssh-mcp/end-repro.patch`).
 resource of the session. The health lane is no longer the survivor.
 
 **Acceptance.**
-`crate::application::disconnect_session::tests::session_disconnect_closes_the_health_lane_too`
+`crate::application::disconnect_session::tests::session_disconnect_closes_the_health_lane_too_sync`
 and
-`crate::application::disconnect_agent::tests::agent_disconnect_closes_the_health_lane_too`
+`crate::application::disconnect_agent::tests::agent_disconnect_closes_the_health_lane_too_sync`
 open a shell, a command, a transfer and a health lane, run the disconnect and
 assert zero lanes, zero debouncers and zero per-resource entries. The two
 existing tests are adapted and renamed.
@@ -358,7 +358,7 @@ lanes close and its resource state is removed. The local tail is flushed first
 `crate::adapters::ssh::russh_adapter::tests::remote_shell_eof_marks_the_shell_closed`
 drives a reader with a synthetic `Eof` and asserts the sink received
 `mark_closed`, the tail is in the history and the lane is gone. It is a
-`#[tokio::test]`.
+sync `#[test]` wrapper.
 
 ### FR-008 Serial close and reader EOF publish a final event, then close
 
@@ -372,7 +372,7 @@ the resource-end operation. A read after the close may answer
 and `...::serial_reader_eof_publishes_a_final_event_then_closes` register a
 recording forwarder, close the port through each path, and assert one final
 poke, one resource-end call, zero serial cursors and an empty registry entry.
-Both `#[tokio::test]`.
+Both sync `#[test]` wrappers.
 
 ### FR-009 Rsync terminal states publish and close
 
@@ -381,10 +381,10 @@ sequence and `poke` for `rsync://<id>/progress` and run the resource-end
 operation. The session status flip stays.
 
 **Acceptance.**
-`crate::application::rsync_sync::tests::sync_completed_publishes_then_closes`
-and `...::session_failed_publishes_then_closes` drive `apply_terminal_event`
+`crate::application::rsync_sync::tests::sync_completed_publishes_then_closes_sync`
+and `...::session_failed_publishes_then_closes_sync` drive `apply_terminal_event`
 with a recording forwarder and assert one terminal event, one end call and no
-lane. Both `#[tokio::test]`.
+lane. Both sync `#[test]` wrappers.
 
 ### FR-010 `auto_close` and `lease` are enforced
 
@@ -399,14 +399,14 @@ open. Expiry uses the same close path as `sub_close`, so the close sink and
 the resource-end operation run. A close after expiry answers `SUB_NOT_FOUND`.
 
 **Acceptance.**
-`crate::application::subscription_admin::tests::auto_close_lane_is_reaped_after_grace_window`
+`crate::application::subscription_admin::tests::auto_close_lane_is_reaped_after_grace_window_sync`
 (adapted from `/var/tmp/ssh-mcp/sub-repro.patch`),
-`...::lease_lane_outlives_its_ttl` (adapted, now asserting the close),
-`...::auto_close_activity_extends_the_grace_window`,
-`...::auto_close_zero_grace_closes_on_the_first_tick`,
-`...::lease_zero_ttl_closes_on_the_first_tick`,
-`...::manual_lane_is_never_reaped` and
-`...::close_after_expiry_returns_sub_not_found`. Each is a `#[tokio::test]`
+`...::lease_lane_outlives_its_ttl_sync` (adapted, now asserting the close),
+`...::auto_close_activity_extends_the_grace_window_sync`,
+`...::auto_close_zero_grace_closes_on_the_first_tick_sync`,
+`...::lease_zero_ttl_closes_on_the_first_tick_sync`,
+`...::manual_lane_is_never_reaped_sync` and
+`...::close_after_expiry_returns_sub_not_found_sync`. Each is a sync `#[test]` wrapper
 with a bounded wait of at most 2 s and a grace or TTL of 50-100 ms.
 
 ### FR-011 Peer GC closes closed-peer lanes and calls the hexagonal registry
@@ -417,11 +417,11 @@ with a bounded wait of at most 2 s and a grace or TTL of 50-100 ms.
 empty. The legacy registry and `PeerTable` pruning stay.
 
 **Acceptance.**
-`crate::adapters::subscription::legacy::tests::gc_closes_lanes_of_closed_peers`
+`crate::adapters::subscription::legacy::tests::gc::gc_closes_lanes_of_closed_peers_sync`
 registers a closed peer lane and a live peer lane, runs one tick, and asserts
 only the closed lane is gone and its state removed.
-`...::gc_calls_the_hexagonal_registry` uses a recording forwarder and asserts
-the call. Both `#[tokio::test]`.
+`...::gc_calls_the_hexagonal_registry_sync` uses a recording forwarder and asserts
+the call. Both sync `#[test]` wrappers.
 
 ### FR-012 Terminal cleanup is idempotent and race-safe
 
@@ -433,8 +433,8 @@ the `debounce_tasks` entry under the same shard guard as `ensure_debouncer`
 and `release_if_idle_uri`.
 
 **Acceptance.**
-`...::double_terminal_is_a_noop`, `...::terminal_racing_open_leaves_one_live_consumer`
-(200 rounds), `...::terminal_racing_close_is_idempotent` (200 rounds). Each
+`...::double_terminal_is_a_noop_sync`, `...::terminal_racing_open_leaves_one_live_consumer_sync`
+(200 rounds), `...::terminal_racing_close_is_idempotent_sync` (200 rounds). Each
 round asserts the consumer count, the task count and the map counts.
 
 ### FR-013 The end link respects P-01 and forms no cycle
@@ -443,13 +443,13 @@ The resource-end operation is reached through a port (the existing
 `ProducerForwarder` or a new port) installed by composition; no adapter
 imports `crate::application`. Every handle the link captures is weak or
 short-lived. The release test
-`crate::adapters::subscription::lane_bridge::tests::adapter_and_bridge_are_released_after_drop`
+`crate::adapters::subscription::lane_bridge::tests::adapter_and_bridge_are_released_after_drop_sync`
 stays green, and the registry is released after the last consumer leaves.
 
 **Acceptance.**
-`...::terminal_cleanup_holds_no_strong_cycle` opens a lane, runs a terminal,
+`...::terminal_cleanup_holds_no_strong_cycle_sync` opens a lane, runs a terminal,
 drops every external handle and awaits `Weak::upgrade() == None` within 2 s.
-`adapter_and_bridge_are_released_after_drop` stays green. A text check over
+`adapter_and_bridge_are_released_after_drop_sync` stays green. A text check over
 the diff shows no `crate::application` import under `src/adapters/`.
 
 ### FR-014 `resources/read` is bounded per call
@@ -473,10 +473,10 @@ byte-identical to today. A cap of `0` renders the whole window and a window
 larger than the old 64 KiB is fully delivered.
 
 **Acceptance.**
-`crate::application::read_resource::tests::read_shell_is_capped_per_call`,
-`...::read_command_is_capped_per_call`,
+`crate::application::read_resource::tests::read_shell_is_capped_per_call_sync`,
+`...::read_command_is_capped_per_call_sync`,
 `crate::infra::mcp::resource_handlers::tests::read_serial_is_capped_per_call`
-and `...::read_forward_is_capped_per_call` seed more than the cap and assert
+and `...::read_forward_is_capped_per_call_sync` seed more than the cap and assert
 `payload.len() <= cap`, `buffer_size` unchanged and `cursor == start + len`.
 `...::command_render_does_not_drop_bytes_counted_into_the_cursor` uses a
 128 KiB cap and 100 KiB of stdout, asserts the rendered text contains all
@@ -501,12 +501,12 @@ window. `buffer_size`, `last_seq`, `status`, `kind` and the mime type are
 unchanged.
 
 **Acceptance.**
-`...::auto_cursor_paginates_without_skip_or_freeze` writes three times the cap,
+`...::auto_cursor_paginates_without_skip_or_freeze_sync` writes three times the cap,
 reads with `auto` until empty, concatenates and compares byte-for-byte with
 the produced stream, asserting a non-decreasing cursor and an unchanged
-`buffer_size`. `...::cap_boundary_is_utf8_safe` places a four-byte code point
+`buffer_size`. `...::cap_boundary_is_utf8_safe_sync` places a four-byte code point
 across the boundary and asserts the reconstructed stream is valid UTF-8 and
-complete. Both `#[tokio::test]`.
+complete. Both sync `#[test]` wrappers.
 
 ### FR-016 Truncation compensation reaches every cursor index
 
@@ -517,14 +517,14 @@ decrements `peer_progress` and `sub_progress`. The serial flush decrements
 decrements saturate at zero.
 
 **Acceptance.**
-`...::compensate_truncation_reaches_the_hexagonal_cursor` installs a
+`...::compensate_truncation_reaches_the_hexagonal_cursor_sync` installs a
 `MemoryRegistry` forwarder, sets a cursor, calls the legacy compensation and
 asserts the hexagonal cursor moved.
 `...::auto_cursor_survives_a_ring_wrap` produces past the ring cap and asserts
 a subsequent auto read returns fresh bytes instead of zero.
 `crate::adapters::serial::state::tests::serial_cursor_is_compensated_on_truncation`
 drives the serial flush past its cap and asserts the cursor saturates at zero.
-All `#[tokio::test]`.
+All sync `#[test]` wrappers.
 
 ### FR-017 The no-inline fast path allocates nothing
 
@@ -561,15 +561,15 @@ instead of the empty slice it passes today (`lane_bridge.rs:505-522`), so the
 lane `bytes_sent` counter moves for a delivered window.
 
 **Acceptance.**
-`...::inline_burst_is_coalesced` enqueues 1,000 windows inside one window and
+`...::inline_burst_is_coalesced_sync` enqueues 1,000 windows inside one window and
 asserts fewer than 1,000 notifications while the concatenated bytes equal the
-produced bytes. `...::coalesced_fragments_keep_seq_and_cursor_monotonic`
+produced bytes. `...::coalesced_fragments_keep_seq_and_cursor_monotonic_sync`
 asserts strictly increasing `seq` and `cursor_after` and a final
 `cursor_after` equal to the produced byte count.
-`...::inline_coalesce_zero_ships_per_write` asserts one notification per
+`...::inline_coalesce_zero_ships_per_write_sync` asserts one notification per
 write with the knob at `0`.
-`...::legacy_notify_records_the_delivered_byte_count` asserts the lane
-`bytes_sent` grows by the delivered window. All `#[tokio::test]`.
+`...::legacy_notify_records_the_delivered_byte_count_sync` asserts the lane
+`bytes_sent` grows by the delivered window. All sync `#[test]` wrappers.
 
 ### FR-019 Resource end removes every per-resource entry
 
@@ -587,21 +587,21 @@ Consumer stop and resource end are distinct. `release_if_idle_uri` (reached by
 including `bytes_since_flush`, and keeps `sequence_counters` and `event_tails`
 because the resource may still be read. `resource_end` (a terminal resource)
 removes every map. Feature 008's
-`per_resource_maps_keep_the_sequence_and_tail_after_a_stop` therefore stays
+`per_resource_maps_keep_the_sequence_and_tail_after_a_stop_sync` therefore stays
 unchanged and green; its `bytes_since_flush` assertion keeps working because
 the field keeps its name and map shape and only its value type grows the dirty
 flag.
 
 **Acceptance.**
-`...::resource_end_removes_every_per_resource_map` runs eight open/end cycles
+`...::resource_end_removes_every_per_resource_map_sync` runs eight open/end cycles
 and asserts every map is empty. `...::consumer_stop_keeps_the_sequence_and_tail`
 closes a lane without a terminal resource and asserts `sequence_counters` and
 `event_tails` keep their entries (the 008 test, unchanged).
-`...::sub_close_removes_the_peer_cursor` reads one URI with `auto`, closes the
+`...::sub_close_removes_the_peer_cursor_sync` reads one URI with `auto`, closes the
 lane and asserts the peer cursor entry is gone.
-`...::post_terminal_read_restarts_at_zero` asserts the first read after a
+`...::post_terminal_read_restarts_at_zero_sync` asserts the first read after a
 command completion returns the full buffer with cursor equal to the returned
-length. All `#[tokio::test]`.
+length. All sync `#[test]` wrappers.
 
 ### FR-020 `sub_replay` reaches a consumer
 
@@ -613,11 +613,11 @@ composition-lifetime task outlives the composition. `lagged_recoveries` moves
 once per replay.
 
 **Acceptance.**
-`...::replay_reaches_the_consumer` replays `SSH_LANE_BUFFER + 1` times and
+`...::replay_reaches_the_consumer_sync` replays `SSH_LANE_BUFFER + 1` times and
 asserts the receiver drained every marker and `lagged_recoveries` equals the
-attempts. `...::no_composition_task_outlives_the_composition` drops the
+attempts. `...::no_composition_task_outlives_the_composition_sync` drops the
 composition after a replay and asserts the task count returns to zero within
-2 s. Both `#[tokio::test]`.
+2 s. Both sync `#[test]` wrappers.
 
 ### FR-021 Producer buffers append and evict without full copies
 
@@ -629,11 +629,11 @@ eviction. The runtime `max_buffer_size` is still honoured per append. No
 `Mutex` or `RwLock` enters either state type.
 
 **Acceptance.**
-`...::chunked_append_copies_only_the_new_chunk` publishes 10 MiB in 8 KiB
+`...::chunked_append_copies_only_the_new_chunk_sync` publishes 10 MiB in 8 KiB
 chunks and asserts the copied-byte counter stays within a small multiple of
-the new bytes. `...::chunked_eviction_keeps_the_cap` and
-`...::snapshot_shares_chunks` assert the cap and `Arc` identity. The serial
-flush has the equivalent `...::serial_flush_shares_chunks`. All `#[tokio::test]`.
+the new bytes. `...::chunked_eviction_keeps_the_cap_sync` and
+`...::snapshot_shares_chunks_sync` assert the cap and `Arc` identity. The serial
+flush has the equivalent `...::serial_flush_shares_chunks_sync`. All sync `#[test]` wrappers.
 
 ### FR-022 Buffer semantics and loom invariants are preserved
 

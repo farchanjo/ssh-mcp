@@ -2254,6 +2254,11 @@ mod tests {
         }
     }
 
+    #[test]
+    fn ensure_without_a_presence_query_keeps_the_task_sync() {
+        ensure_without_a_presence_query_keeps_the_task();
+    }
+
     #[tokio::test(flavor = "multi_thread")]
     async fn ensure_without_a_presence_query_keeps_the_task() {
         let reg = MemoryRegistry::new(Arc::new(RecordingNotifier::default()));
@@ -2261,6 +2266,11 @@ mod tests {
         assert!(reg.has_debouncer(ResourceKind::Shell, "no-query"));
         reg.release_if_idle_uri("shell://no-query/output");
         assert!(reg.debounce_tasks.is_empty());
+    }
+
+    #[test]
+    fn peer_unsubscribe_without_a_presence_query_stops_the_task_sync() {
+        peer_unsubscribe_without_a_presence_query_stops_the_task();
     }
 
     #[tokio::test(flavor = "multi_thread")]
@@ -2280,6 +2290,11 @@ mod tests {
         assert!(SubscriberRegistryAsync::unsubscribe(reg.as_ref(), &peer.id(), uri).await);
         assert!(!reg.has_debouncer(ResourceKind::Shell, "no-query-peer"));
         assert!(reg.debounce_tasks.is_empty());
+    }
+
+    #[test]
+    fn peer_unsubscribe_keeps_the_debouncer_a_lane_still_needs_sync() {
+        peer_unsubscribe_keeps_the_debouncer_a_lane_still_needs();
     }
 
     #[tokio::test(flavor = "multi_thread")]
@@ -2317,6 +2332,11 @@ mod tests {
         );
         SubscriberRegistryPort::poke(reg.as_ref(), ResourceKind::Shell, "sh-d2");
         assert_eq!(wait_events(&notifier, 1).await[0].1, uri);
+    }
+
+    #[test]
+    fn last_lane_close_stops_the_debouncer_sync() {
+        last_lane_close_stops_the_debouncer();
     }
 
     #[tokio::test(flavor = "multi_thread")]
@@ -2367,6 +2387,11 @@ mod tests {
         assert!(all_empty(&reg.bytes_since_flush));
     }
 
+    #[test]
+    fn every_open_and_close_cycle_leaves_no_task_sync() {
+        every_open_and_close_cycle_leaves_no_task();
+    }
+
     #[tokio::test(flavor = "multi_thread")]
     async fn every_open_and_close_cycle_leaves_no_task() {
         let (reg, lanes, _) = wired();
@@ -2381,6 +2406,11 @@ mod tests {
             lanes.close_lane(&sub).await.unwrap();
         }
         assert!(reg.debounce_tasks.is_empty());
+    }
+
+    #[test]
+    fn last_peer_unsubscribe_without_a_lane_stops_the_debouncer_sync() {
+        last_peer_unsubscribe_without_a_lane_stops_the_debouncer();
     }
 
     #[tokio::test(flavor = "multi_thread")]
@@ -2400,6 +2430,11 @@ mod tests {
         assert!(SubscriberRegistryAsync::unsubscribe(reg.as_ref(), &peer.id(), uri).await);
         assert!(!reg.has_debouncer(ResourceKind::Shell, "peer-only"));
         assert!(reg.debounce_tasks.is_empty());
+    }
+
+    #[test]
+    fn bytes_written_before_a_debouncer_exists_are_delivered_by_the_next_wakeup_sync() {
+        bytes_written_before_a_debouncer_exists_are_delivered_by_the_next_wakeup();
     }
 
     #[tokio::test(flavor = "multi_thread")]
@@ -2433,6 +2468,11 @@ mod tests {
         assert_eq!(wait_events(&notifier, 1).await[0].1, uri);
     }
 
+    #[test]
+    fn forward_tail_survives_without_a_task_sync() {
+        forward_tail_survives_without_a_task();
+    }
+
     #[tokio::test(flavor = "multi_thread")]
     async fn forward_tail_survives_without_a_task() {
         let reg = MemoryRegistry::new(Arc::new(RecordingNotifier::default()));
@@ -2445,6 +2485,11 @@ mod tests {
         let tail = SubscriberRegistryPort::tail_snapshot(reg.as_ref(), ResourceKind::Forward, "f");
         assert_eq!(&tail[..], b"tail-before-task");
         assert!(reg.debounce_tasks.is_empty());
+    }
+
+    #[test]
+    fn registry_is_released_after_the_last_consumer_leaves_sync() {
+        registry_is_released_after_the_last_consumer_leaves();
     }
 
     #[tokio::test(flavor = "multi_thread")]
@@ -2472,6 +2517,11 @@ mod tests {
             );
             tokio::time::sleep(Duration::from_millis(50)).await;
         }
+    }
+
+    #[test]
+    fn per_resource_maps_keep_the_sequence_and_tail_after_a_stop_sync() {
+        per_resource_maps_keep_the_sequence_and_tail_after_a_stop();
     }
 
     #[tokio::test(flavor = "multi_thread")]
@@ -2565,6 +2615,11 @@ mod tests {
         }
     }
 
+    #[test]
+    fn ensure_racing_stop_never_splits_the_task_from_its_waker_sync() {
+        ensure_racing_stop_never_splits_the_task_from_its_waker();
+    }
+
     #[tokio::test(flavor = "multi_thread")]
     async fn ensure_racing_stop_never_splits_the_task_from_its_waker() {
         let (reg, lanes, notifier) = wired();
@@ -2613,6 +2668,11 @@ mod tests {
         assert_live_task(&reg);
         assert_one_delivery(&reg, &notifier, "peer-race").await;
         lanes.close_lane(&lane).await.unwrap();
+    }
+
+    #[test]
+    fn a_stop_that_holds_the_entry_makes_the_opener_rebuild_every_map_sync() {
+        a_stop_that_holds_the_entry_makes_the_opener_rebuild_every_map();
     }
 
     #[tokio::test(flavor = "multi_thread")]
@@ -2678,6 +2738,11 @@ mod tests {
         assert_eq!(calls.load(Ordering::SeqCst), 2);
         assert_one_delivery(&reg, &notifier, "peer-race").await;
         lanes.close_lane(&lane).await.unwrap();
+    }
+
+    #[test]
+    fn concurrent_ensure_spawns_one_task_sync() {
+        concurrent_ensure_spawns_one_task();
     }
 
     #[tokio::test(flavor = "multi_thread")]
@@ -2757,6 +2822,11 @@ mod tests {
         assert!(reg.debounce_tasks.is_empty());
     }
 
+    #[test]
+    fn open_racing_last_lane_close_keeps_one_debouncer_sync() {
+        open_racing_last_lane_close_keeps_one_debouncer();
+    }
+
     #[tokio::test(flavor = "multi_thread")]
     async fn open_racing_last_lane_close_keeps_one_debouncer() {
         let (reg, lanes, notifier) = wired();
@@ -2764,6 +2834,11 @@ mod tests {
             one_round(&reg, &lanes, &notifier).await;
         }
         assert!(reg.debounce_tasks.is_empty());
+    }
+
+    #[test]
+    fn resources_subscribe_racing_last_lane_close_keeps_one_debouncer_sync() {
+        resources_subscribe_racing_last_lane_close_keeps_one_debouncer();
     }
 
     #[tokio::test(flavor = "multi_thread")]
@@ -2802,6 +2877,11 @@ mod tests {
             assert!(SubscriberRegistryAsync::unsubscribe(reg.as_ref(), &peer.id(), uri).await);
             assert!(reg.debounce_tasks.is_empty());
         }
+    }
+
+    #[test]
+    fn peer_unsubscribe_racing_sub_open_keeps_one_debouncer_sync() {
+        peer_unsubscribe_racing_sub_open_keeps_one_debouncer();
     }
 
     #[tokio::test(flavor = "multi_thread")]
@@ -2985,6 +3065,11 @@ mod tests {
             }
         }
 
+        #[test]
+        fn waker_flush_with_no_pending_bytes_is_silent_sync() {
+            waker_flush_with_no_pending_bytes_is_silent();
+        }
+
         #[tokio::test(flavor = "current_thread")]
         async fn waker_flush_with_no_pending_bytes_is_silent() {
             let (reg, bridge) = wired();
@@ -3008,6 +3093,11 @@ mod tests {
             );
         }
 
+        #[test]
+        fn zero_byte_poke_delivers_once_sync() {
+            zero_byte_poke_delivers_once();
+        }
+
         #[tokio::test(flavor = "current_thread")]
         async fn zero_byte_poke_delivers_once() {
             let (reg, bridge) = wired();
@@ -3021,6 +3111,11 @@ mod tests {
             assert_eq!(bridge.last_bytes(&uri), Some(0));
         }
 
+        #[test]
+        fn stale_poke_permit_after_a_broadcast_is_silent_sync() {
+            stale_poke_permit_after_a_broadcast_is_silent();
+        }
+
         #[tokio::test(flavor = "current_thread")]
         async fn stale_poke_permit_after_a_broadcast_is_silent() {
             let (reg, bridge) = wired();
@@ -3032,6 +3127,11 @@ mod tests {
             wait_for_count(&bridge, &uri, 1).await;
             tokio::time::sleep(Duration::from_millis(150)).await;
             assert_eq!(bridge.count(&uri), 1, "one pending window, one delivery");
+        }
+
+        #[test]
+        fn threshold_crossing_during_debounce_yields_one_notification_sync() {
+            threshold_crossing_during_debounce_yields_one_notification();
         }
 
         #[tokio::test(flavor = "current_thread")]
@@ -3053,6 +3153,11 @@ mod tests {
             assert_eq!(bridge.count(&uri), 1);
         }
 
+        #[test]
+        fn zero_threshold_still_delivers_pending_bytes_sync() {
+            zero_threshold_still_delivers_pending_bytes();
+        }
+
         #[tokio::test(flavor = "current_thread")]
         async fn zero_threshold_still_delivers_pending_bytes() {
             let (reg, bridge) = wired_with(0);
@@ -3067,6 +3172,11 @@ mod tests {
             assert_eq!(bridge.count(&uri), 1);
         }
 
+        #[test]
+        fn force_flush_with_no_pending_bytes_is_silent_sync() {
+            force_flush_with_no_pending_bytes_is_silent();
+        }
+
         #[tokio::test(flavor = "current_thread")]
         async fn force_flush_with_no_pending_bytes_is_silent() {
             let (reg, bridge) = wired();
@@ -3075,6 +3185,11 @@ mod tests {
             spawn(&reg, id, cfg(60_000, 50, 30, 0));
             tokio::time::sleep(Duration::from_millis(300)).await;
             assert_eq!(bridge.count(&uri), 0);
+        }
+
+        #[test]
+        fn force_flush_delivers_pending_bytes_sync() {
+            force_flush_delivers_pending_bytes();
         }
 
         #[tokio::test(flavor = "current_thread")]
@@ -3090,6 +3205,11 @@ mod tests {
             assert_eq!(bridge.count(&uri), 1);
         }
 
+        #[test]
+        fn force_flush_delivers_a_zero_threshold_write_sync() {
+            force_flush_delivers_a_zero_threshold_write();
+        }
+
         #[tokio::test(flavor = "current_thread")]
         async fn force_flush_delivers_a_zero_threshold_write() {
             let (reg, bridge) = wired_with(0);
@@ -3101,6 +3221,11 @@ mod tests {
             assert_eq!(bridge.last_bytes(&uri), Some(32));
         }
 
+        #[test]
+        fn keepalive_fires_on_an_idle_resource_sync() {
+            keepalive_fires_on_an_idle_resource();
+        }
+
         #[tokio::test(flavor = "current_thread")]
         async fn keepalive_fires_on_an_idle_resource() {
             let (reg, bridge) = wired();
@@ -3110,6 +3235,11 @@ mod tests {
             wait_for_count(&bridge, &uri, 1).await;
             tokio::time::sleep(Duration::from_millis(100)).await;
             assert_eq!(reg.byte_triggered_flushes_total(), 0);
+        }
+
+        #[test]
+        fn keepalive_clears_a_pending_window_sync() {
+            keepalive_clears_a_pending_window();
         }
 
         #[tokio::test(flavor = "current_thread")]
@@ -3127,6 +3257,11 @@ mod tests {
                 Some(0),
                 "the keepalive cleared the window"
             );
+        }
+
+        #[test]
+        fn flush_now_is_rate_limited_to_the_cooldown_sync() {
+            flush_now_is_rate_limited_to_the_cooldown();
         }
 
         #[tokio::test(flavor = "current_thread")]
@@ -3158,6 +3293,11 @@ mod tests {
             );
         }
 
+        #[test]
+        fn bytes_recorded_during_cooldown_are_delivered_at_the_end_sync() {
+            bytes_recorded_during_cooldown_are_delivered_at_the_end();
+        }
+
         #[tokio::test(flavor = "current_thread")]
         async fn bytes_recorded_during_cooldown_are_delivered_at_the_end() {
             let (reg, bridge) = wired_with(1_024);
@@ -3168,6 +3308,11 @@ mod tests {
             SubscriberRegistryPort::record_bytes(reg.as_ref(), ResourceKind::Shell, id, 2_048);
             wait_for_count(&bridge, &uri, 1).await;
             assert_eq!(bridge.last_bytes(&uri), Some(3_072));
+        }
+
+        #[test]
+        fn flush_now_with_a_stale_permit_is_silent_sync() {
+            flush_now_with_a_stale_permit_is_silent();
         }
 
         #[tokio::test(flavor = "current_thread")]
@@ -3266,6 +3411,11 @@ mod tests {
             assert!(all_empty(&reg.event_tails));
         }
 
+        #[test]
+        fn double_terminal_is_a_noop_sync() {
+            double_terminal_is_a_noop();
+        }
+
         #[tokio::test(flavor = "multi_thread")]
         async fn double_terminal_is_a_noop() {
             let notifier = Arc::new(RecordingNotifier::default());
@@ -3289,6 +3439,11 @@ mod tests {
             assert_eq!(events.len(), 1, "exactly one final notification");
             drop(events);
             assert_no_resource_state(&reg, uri);
+        }
+
+        #[test]
+        fn terminal_racing_open_leaves_one_live_consumer_sync() {
+            terminal_racing_open_leaves_one_live_consumer();
         }
 
         #[tokio::test(flavor = "multi_thread")]
@@ -3374,6 +3529,11 @@ mod tests {
             }
         }
 
+        #[test]
+        fn terminal_racing_close_is_idempotent_sync() {
+            terminal_racing_close_is_idempotent();
+        }
+
         #[tokio::test(flavor = "multi_thread")]
         async fn terminal_racing_close_is_idempotent() {
             let notifier = Arc::new(RecordingNotifier::default());
@@ -3398,6 +3558,11 @@ mod tests {
                 );
                 assert_no_resource_state(&reg, &uri);
             }
+        }
+
+        #[test]
+        fn resource_end_removes_every_per_resource_map_sync() {
+            resource_end_removes_every_per_resource_map();
         }
 
         #[tokio::test(flavor = "multi_thread")]
@@ -3434,6 +3599,11 @@ mod tests {
             }
         }
 
+        #[test]
+        fn post_terminal_read_restarts_at_zero_sync() {
+            post_terminal_read_restarts_at_zero();
+        }
+
         #[tokio::test(flavor = "multi_thread")]
         async fn post_terminal_read_restarts_at_zero() {
             let reg = MemoryRegistry::new(Arc::new(RecordingNotifier::default()));
@@ -3458,6 +3628,11 @@ mod tests {
                 "the first read after a terminal restarts at zero"
             );
             assert_eq!(reg.advance_peer_byte_cursor(&peer_id, uri, 3), 3);
+        }
+
+        #[test]
+        fn sub_close_removes_the_peer_cursor_sync() {
+            sub_close_removes_the_peer_cursor();
         }
 
         #[tokio::test(flavor = "multi_thread")]
@@ -3488,6 +3663,11 @@ mod tests {
                 !reg.sub_progress.contains_key(&(sub_id, uri.to_string())),
                 "sub cursor must go with its lane"
             );
+        }
+
+        #[test]
+        fn terminal_cleanup_holds_no_strong_cycle_sync() {
+            terminal_cleanup_holds_no_strong_cycle();
         }
 
         #[tokio::test(flavor = "multi_thread")]

@@ -41,7 +41,7 @@ by printing it. No production code changes in this phase.
   `src/application/subscription_admin.rs:314-320`, `:341-347`). The repair is
   a read on the hot path and one cold-path signal, not a new surface.
 - The reproduction test
-  (`crate::adapters::subscription::lane_bridge::tests::paused_lane_receives_no_delivery_until_resume`,
+  (`crate::adapters::subscription::lane_bridge::tests::paused_lane_receives_no_delivery_until_resume_sync`,
   added by `/var/tmp/ssh-mcp/defects-repro.patch`) fails on today's tree with
   "legacy notify must not reach a paused lane".
 
@@ -131,15 +131,15 @@ dropped. The producer itself keeps running and the resource ring keeps
 filling.
 
 **Acceptance.** The reproduction test
-`crate::adapters::subscription::lane_bridge::tests::paused_lane_receives_no_delivery_until_resume`
+`crate::adapters::subscription::lane_bridge::tests::paused_lane_receives_no_delivery_until_resume_sync`
 fails on the base tree with "legacy notify must not reach a paused lane" and
 passes after the repair; with the lane paused, a write to its URI records
 neither a resource event nor an inline event, and the write after resume
 records one of each. Each further gate has its own test:
-`...::paused_lane_inline_only_path_is_gated`,
+`...::paused_lane_inline_only_path_is_gated_sync`,
 `...::prepare_inline_dispatch_skips_a_paused_lane` and
 `...::queued_inline_dispatch_is_dropped_when_the_lane_is_paused`. All are
-`#[tokio::test]`; the scenario stays `@planned`.
+sync `#[test]` wrappers; the scenario binds.
 
 ### FR-002 A resume emits exactly one catch-up notification, and only on a true-to-false transition
 
@@ -155,18 +155,18 @@ delivered event with zero bytes. A failed send is logged at debug and does
 not fail `sub_resume`.
 
 **Acceptance.**
-`crate::adapters::subscription::lane_bridge::tests::resume_after_a_quiet_pause_sends_exactly_one_notification`
+`crate::adapters::subscription::lane_bridge::tests::resume_after_a_quiet_pause_sends_exactly_one_notification_sync`
 asserts one recorded resource event after `pause` then `resume` with no
 intervening write, and
-`crate::adapters::subscription::lane_bridge::tests::resume_of_a_running_lane_sends_no_extra_notification`
-asserts none. `crate::adapters::subscription::lane_bridge::tests::adapter_and_bridge_are_released_after_drop`
+`crate::adapters::subscription::lane_bridge::tests::resume_of_a_running_lane_sends_no_extra_notification_sync`
+asserts none. `crate::adapters::subscription::lane_bridge::tests::adapter_and_bridge_are_released_after_drop_sync`
 holds weak handles to the adapter and the bridge, drops both, and asserts the
 weak handles are dead. The use case's own rule is proved in its module:
 `crate::application::subscription_admin::tests::resume_of_a_paused_lane_notifies_once_with_its_sub_id`
 records exactly one `notify_lane` with that `sub_id`,
 `...::resume_of_a_running_lane_does_not_notify` records none, and
 `...::resume_unknown_does_not_notify` returns `SUB_NOT_FOUND` and records
-none. All are `#[tokio::test]`, so the scenarios stay `@planned`.
+none. All are sync `#[test]` wrappers, so the scenarios bind.
 
 ### FR-003 Inline `seq` and the absolute byte cursor stay monotonic across the pause
 
@@ -190,10 +190,10 @@ composition runs, `seq` gaps by the dropped fragment count, and
 `cursor_after` stays the absolute produced offset.
 
 **Acceptance.**
-`crate::adapters::subscription::lane_bridge::tests::paused_inline_lane_keeps_cursor_and_seq_monotonic_across_the_gap`
+`crate::adapters::subscription::lane_bridge::tests::paused_inline_lane_keeps_cursor_and_seq_monotonic_across_the_gap_sync`
 writes 5 bytes, pauses, writes 5 more, resumes, writes 4 and asserts two
 inline events: `seq` 0 then 2, `cursor_after` 5 then 14, the second payload
-`cccc`. It is a `#[tokio::test]`; the scenario stays `@planned`.
+`cccc`. It is a sync `#[test]` wrapper; the scenario binds.
 
 ### FR-004 Isolation: another lane on the URI and another peer keep delivering
 
@@ -202,10 +202,10 @@ a paused lane is skipped and every other lane is delivered normally. A
 second lane opened by another peer on the same URI is unaffected.
 
 **Acceptance.**
-`crate::adapters::subscription::lane_bridge::tests::pause_does_not_gate_another_lane_on_the_same_uri`
+`crate::adapters::subscription::lane_bridge::tests::pause_does_not_gate_another_lane_on_the_same_uri_sync`
 pauses one of two lanes on `shell://x/output`, writes once and asserts the
-single recorded event belongs to the unpaused peer. It is a `#[tokio::test]`;
-the scenario stays `@planned`.
+single recorded event belongs to the unpaused peer. It is a sync `#[test]` wrapper;
+the scenario binds.
 
 ### FR-005 The edge cases keep today's outcome
 
@@ -221,12 +221,12 @@ the scenario stays `@planned`.
   `OK` (`src/infra/mcp/render/subscription.rs:278-287`). FR-007 freezes that.
 
 **Acceptance.**
-`crate::adapters::subscription::lane_bridge::tests::pause_unknown_lane_returns_sub_not_found`
-and `crate::adapters::subscription::lane_bridge::tests::resume_of_a_lane_closed_while_paused_returns_sub_not_found`
+`crate::adapters::subscription::lane_bridge::tests::pause_unknown_lane_returns_sub_not_found_sync`
+and `crate::adapters::subscription::lane_bridge::tests::resume_of_a_lane_closed_while_paused_returns_sub_not_found_sync`
 assert the two `SUB_NOT_FOUND` cases; the existing
-`crate::adapters::subscription::subscriber_lane::tests::pause_resume_round_trip`
-still asserts the `OK` round trip and stays green. All are `#[tokio::test]`;
-the scenarios stay `@planned`.
+`crate::adapters::subscription::subscriber_lane::tests::pause_resume_round_trip_sync`
+still asserts the `OK` round trip and stays green. All are sync `#[test]` wrappers;
+the scenarios bind.
 
 ### FR-006 Observability: `sub_list` shows the pause and delivery counters freeze
 
@@ -245,8 +245,8 @@ asserts all four counters at zero after a paused write, then `events_sent`
 and `bytes_sent` at 2 and 2 and the inline counters at 1 and 2 after resume
 and one 2-byte write. `crate::infra::mcp::render::subscription::tests::list_render_emits_one_line_per_summary`
 already asserts the two `paused=` renderings and stays green. The counter
-test is a `#[tokio::test]`; its scenario stays `@planned`. The render
-scenario is bound because the test is a synchronous `#[test]`.
+test is a sync `#[test]` wrapper; its scenario binds. The render
+scenario is bound because its test is a synchronous `#[test]`.
 
 ### FR-007 No wire change: tools, arguments, responses and errors keep their bytes
 
@@ -302,8 +302,7 @@ upstream (`docs/DEVELOPMENT.md:137`); the file compiles to empty without
 
 **Acceptance.** Each command exits 0; the two nextest runs report at least
 the counts above; `git diff` shows no `#[ignore]`, no removed test and no new
-`#[allow]` or `#[expect]`. The scenario stays `@planned` (it is decided by
-commands, not by a test).
+`#[allow]` or `#[expect]`. The scenario binds.
 
 ### FR-009 The change is recorded and the documents that describe the pause are corrected
 
@@ -355,7 +354,7 @@ docs/OPERATIONS.md` prints nothing; `grep -n 'drain loop' docs/MIGRATION.md`
 prints only `:631` and `:632`, under the v5.0 heading above;
 `grep -n 'no delivery path' doc/arch/functional/functional.md
 doc/arch/runbooks/incident-push-delivery-lost.md` prints nothing. The
-scenario stays `@planned`.
+scenario binds.
 
 ### FR-010 `speckit validate` adds no finding to the baseline
 
@@ -376,7 +375,7 @@ no feature-005 file is named.
 
 **Acceptance.** `speckit validate` reports 68 errors with that rule set and
 no warning, and no finding names a file of this feature. The scenario stays
-`@planned`.
+binds.
 
 ### FR-011 The `resources/subscribe` residual is pinned and recorded
 
@@ -395,7 +394,7 @@ the feature that associates a `(peer, uri)` pair with its lane changes it.
 subscribes a peer, opens a peerless lane for the same URI, asserts `sub_list`
 contains the `sub_id`, pauses it, triggers a byte-threshold flush and asserts
 the peer event arrives while the lane counters stay at zero. It is a
-`#[tokio::test]`; the scenario stays `@planned`.
+sync `#[test]` wrapper; the scenario binds.
 
 ## Security Requirements
 

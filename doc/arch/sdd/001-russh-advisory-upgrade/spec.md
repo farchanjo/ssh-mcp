@@ -127,8 +127,8 @@ For a plain host key, `verify_host_key`
 unknown host is learned through TOFU and recorded (`:90-116`), a recorded key
 that differs is rejected with the mismatch warning, and the insecure skip flag
 accepts every key. The three tests that pin the outcomes stay green:
-`skip_flag_accepts_any_host_key` (`:154`), `recorded_key_mismatch_is_rejected`
-(`:167`) and `unknown_host_is_learned_via_tofu` (`:190`).
+`skip_flag_accepts_any_host_key_sync` (`:154`), `recorded_key_mismatch_is_rejected_sync`
+(`:167`) and `unknown_host_is_learned_via_tofu_sync` (`:190`).
 
 **Acceptance.** The three named tests pass unchanged, and the adapted
 `check_server_key` passes a plain host key to `verify_host_key` with no new
@@ -351,8 +351,8 @@ and no `known_hosts` record is written for the certificate (FR-004).
 
 Given a plain host key and the existing `known_hosts` file
 When  the three host-key tests run
-Then  `skip_flag_accepts_any_host_key`, `recorded_key_mismatch_is_rejected` and
-`unknown_host_is_learned_via_tofu` pass unchanged (FR-005).
+Then  `skip_flag_accepts_any_host_key_sync`, `recorded_key_mismatch_is_rejected_sync` and
+`unknown_host_is_learned_via_tofu_sync` pass unchanged (FR-005).
 
 Given the channel-open errors the moved library produces
 When  the retry classification runs its test
@@ -410,20 +410,15 @@ Then  each names `russh` 0.65.x, `russh-sftp` 4.x and what stays open (FR-010).
   unmaintained warning.** Both belong to a later dependency feature and stay
   open by decision, so that this feature remains one reviewable change
   (Out of Scope).
-- **AR-6 `speckit verify` resolves a citation only to a `#[test]` function, so
-  four proofs cannot be bound.** The four proofs of FR-004 and FR-005 are
-  `#[tokio::test]` functions: `skip_flag_accepts_any_host_key`
-  (`src/adapters/ssh/internal/session.rs:164`), `recorded_key_mismatch_is_rejected`
-  (`:177`), `unknown_host_is_learned_via_tofu` (`:200`) and
-  `certificate_is_rejected_and_not_recorded` (`:218`). A citation to any of them
-  fails with `citation
-  crate::adapters::ssh::internal::session::tests::<name> does not resolve: no
-  #[test] function of that name exists in the tree`, so the FR-005 scenario and
-  the FR-004 certificate scenario stay `@planned` instead of bound; only the
-  FR-004 configuration proof is a `#[test]` function and is bound. The four
-  proofs run in the nextest gate (`cargo nextest run --lib`), which is what
-  proves them. Accepted: rewriting them as `#[test]` with a hand-built runtime
-  would depart from the pattern the module and the project already use.
+- **AR-6 `speckit verify` resolves a citation only to a `#[test]` function,
+  never to a `#[tokio::test]` one.** The four proofs of FR-004 and FR-005 stay
+  async tests, so each has a sync `#[test]` wrapper that executes it and fails
+  on a panic: `skip_flag_accepts_any_host_key_sync`
+  (`src/adapters/ssh/internal/session.rs:165`), `recorded_key_mismatch_is_rejected_sync`
+  (`:183`), `unknown_host_is_learned_via_tofu_sync` (`:211`) and
+  `certificate_is_rejected_and_not_recorded_sync` (`:234`). The FR-005 scenario
+  and the FR-004 certificate scenario cite the wrappers and bind; both forms run
+  in the nextest gate (`cargo nextest run --lib`), which is what proves them.
 
 ## Observability
 

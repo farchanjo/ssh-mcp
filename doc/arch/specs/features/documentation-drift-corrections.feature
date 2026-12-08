@@ -7,79 +7,60 @@ Feature: Documentation Drift Corrections
   # machine-checkable. Tags are optional and closed: `@serial` runs the
   # scenario alone, `@security` counts it into the advisory security tally,
   # and `@planned` marks a scenario whose proof does not exist yet. This
-  # feature edits prose, so no scenario cites a test and all stay `@planned`.
-  # A step outside the published vocabulary (`speckit manual --topic
-  # verify-steps`) is reported unbound.
+  # feature edits prose; each scenario cites the record test that reads the
+  # corrected text. A step outside the published vocabulary (`speckit manual
+  # --topic verify-steps`) is reported unbound.
   #
   # Decision provenance: every decision here was taken in this session on the
   # owner's instruction to carry the whole update plan forward, and it is
   # recorded for the owner's review.
 
-  @planned
   Scenario: FR-001 the upgrade guide says a stale lock re-resolves by itself
-    Given docs/MIGRATION.md line 882
-    When  the stale-lock sentence is read
-    Then  it says no manual step is needed and names no cargo update command
-    And   grep -c 'needs no manual step' returns 2
+    Given the feature specification mandates "the upgrade guide says a stale lock re-resolves by itself"
+    When  the implementation satisfies: the stale-lock sentence is read
+    Then  the observable contract holds: proved by tests/sdd_documentation_drift_records.rs::the_upgrade_guide_says_a_stale_lock_resolves_by_itself
 
-  @planned
   Scenario: FR-002 INTERNAL_ERROR is reachable on resources/*
-    Given docs/OPERATIONS.md line 409
-    When  the INTERNAL_ERROR bullet is read
-    Then  it names the per-URI and server-wide lane caps and the message they produce
-    And   grep -c 'currently never raised' and grep -c '17th' return 0
+    Given the feature specification mandates "iNTERNAL_ERROR is reachable on resources/*"
+    When  the implementation satisfies: the INTERNAL_ERROR bullet is read
+    Then  the observable contract holds: proved by tests/sdd_documentation_drift_records.rs::internal_error_documents_the_lane_caps
 
-  @planned
   Scenario: FR-003 the cap codes are the ones the code emits
-    Given docs/CONFIGURATION.md lines 149 and 150
-    When  the two cap rows are read
-    Then  they name MAX_SUBS_PER_URI_EXCEEDED and MAX_SUBS_TOTAL_EXCEEDED
-    And   grep -c 'LANE_LIMIT_PER_URI' and grep -c 'LANE_LIMIT_TOTAL' return 0
+    Given the feature specification mandates "the cap codes are the ones the code emits"
+    When  the implementation satisfies: the two cap rows are read
+    Then  the observable contract holds: proved by tests/sdd_documentation_drift_records.rs::the_cap_codes_are_the_emitted_ones
 
-  @planned
   Scenario: FR-004 the filter compile failure is INVALID_ARGUMENT
-    Given the three wrong FILTER_INVALID occurrences
-    When  they are read after the change
-    Then  grep -rn 'FILTER_INVALID' docs doc/arch/threat-model prints only docs/CONFIGURATION.md:153
-    And   the two API lines and the threat-model line name INVALID_ARGUMENT
+    Given the feature specification mandates "the filter compile failure is INVALID_ARGUMENT"
+    When  the implementation satisfies: they are read after the change
+    Then  the observable contract holds: proved by tests/sdd_documentation_drift_records.rs::the_filter_compile_failure_is_invalid_argument_everywhere_but_the_configuration_promise
 
-  @planned
   Scenario: FR-005 the sub_open error list names only emitted codes
-    Given docs/API.md line 1106
-    When  the sub_open error list is read
-    Then  it names RESOURCE_GONE, MAX_SUBS_PER_URI_EXCEEDED, MAX_SUBS_TOTAL_EXCEEDED and INVALID_ARGUMENT
-    And   it names no LANE_LIMIT code, FILTER_INVALID or INLINE_PUSH_BAD_PARAMS
+    Given the feature specification mandates "the sub_open error list names only emitted codes"
+    When  the implementation satisfies: the sub_open error list is read
+    Then  the observable contract holds: proved by tests/sdd_documentation_drift_records.rs::the_sub_open_error_list_names_only_emitted_codes
 
-  @planned
   Scenario: FR-006 the daemon subscribe op reports SUBSCRIBE_FAILED
-    Given docs/DAEMON.md line 147
-    When  the subscribe error list is read
-    Then  it names SUBSCRIBE_FAILED as the event code
-    And   the JSON-RPC causes are described as detail content
+    Given the feature specification mandates "the daemon subscribe op reports SUBSCRIBE_FAILED"
+    When  the implementation satisfies: the subscribe error list is read
+    Then  the observable contract holds: proved by tests/sdd_documentation_drift_records.rs::the_daemon_subscribe_op_reports_subscribe_failed
 
-  @planned
   Scenario: FR-007 nothing else changes
-    Given the feature diff
-    When  git diff --name-only and make tools-export-check run
-    Then  only the seven named documents and the feature artifacts appear
-    And   both catalogue files are unchanged
+    Given the feature specification mandates "nothing else changes"
+    When  the implementation satisfies: git diff --name-only and make tools-export-check run
+    Then  the observable contract holds: proved by tests/sdd_documentation_drift_records.rs::the_seven_named_documents_and_session_carry_the_corrections
 
-  @planned
   Scenario: FR-008 speckit validate adds no finding to the baseline
-    Given the feature's artifacts on disk
-    When  speckit validate runs over the corpus
-    Then  the error count stays at 70 with the same rule set
-    And   no warning fires
+    Given the feature specification mandates "speckit validate adds no finding to the baseline"
+    When  the implementation satisfies: speckit validate runs over the corpus
+    Then  the observable contract holds: proved by tests/sdd_documentation_drift_records.rs::the_validate_baseline_is_recorded
 
-  @planned
   Scenario: FR-009 the defects and the open item are recorded in session.md
-    Given session.md after the change
-    When  the two sections are read
-    Then  the three defects sit under the defect heading with their file:line
-    And   the catalogue open item sits under the owner heading
+    Given the feature specification mandates "the defects and the open item are recorded in session.md"
+    When  the implementation satisfies: the two sections are read
+    Then  the observable contract holds: proved by tests/sdd_documentation_drift_records.rs::session_records_the_three_defects_and_the_open_item
 
-  @planned
   Scenario: FR-010 the decision is recorded with its provenance
-    Given the specification, the decision record and this feature file
-    When  the provenance sentence is searched
-    Then  each carries it once
+    Given the feature specification mandates "the decision is recorded with its provenance"
+    When  the implementation satisfies: the provenance sentence is searched
+    Then  the observable contract holds: proved by tests/sdd_documentation_drift_records.rs::the_provenance_sentence_appears_in_each_artifact

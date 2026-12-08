@@ -888,6 +888,11 @@ mod tests {
         assert_eq!(outcome.session_id, seeded.id);
     }
 
+    #[test]
+    fn session_disconnect_closes_the_health_lane_too_sync() {
+        session_disconnect_closes_the_health_lane_too();
+    }
+
     #[tokio::test(flavor = "multi_thread")]
     async fn session_disconnect_closes_the_health_lane_too() {
         let ssh = Arc::new(FakeSshClient::new());

@@ -5320,6 +5320,11 @@ mod tests {
             .with_resource_guard(guard)
     }
 
+    #[test]
+    fn sub_open_refusal_answers_per_kind_code_sync() {
+        sub_open_refusal_answers_per_kind_code();
+    }
+
     #[tokio::test(flavor = "multi_thread")]
     async fn sub_open_refusal_answers_per_kind_code() {
         let uc = guarded_lane();
@@ -5381,6 +5386,11 @@ mod tests {
                 .unwrap_or_default();
             assert!(text.contains(&format!("REASON: [{code}]")), "{text}");
         }
+    }
+
+    #[test]
+    fn refused_sub_open_is_not_cached_under_its_idempotency_key_sync() {
+        refused_sub_open_is_not_cached_under_its_idempotency_key();
     }
 
     #[tokio::test(flavor = "multi_thread")]
@@ -5632,6 +5642,11 @@ mod tests {
             .unwrap_or_default()
     }
 
+    #[test]
+    fn run_reused_session_stays_connected_sync() {
+        run_reused_session_stays_connected();
+    }
+
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
     async fn run_reused_session_stays_connected() {
         use crate::adapters::ssh::fake::FakeSshCall;
@@ -5662,6 +5677,11 @@ mod tests {
         assert!(still_there.is_some(), "the reused session must survive");
     }
 
+    #[test]
+    fn run_created_session_disconnects_sync() {
+        run_created_session_disconnects();
+    }
+
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
     async fn run_created_session_disconnects() {
         use crate::adapters::ssh::fake::FakeSshCall;
@@ -5683,6 +5703,11 @@ mod tests {
             sessions.list().await.expect("list").is_empty(),
             "the created session must be purged"
         );
+    }
+
+    #[test]
+    fn run_reused_session_renders_disconnected_false_sync() {
+        run_reused_session_renders_disconnected_false();
     }
 
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

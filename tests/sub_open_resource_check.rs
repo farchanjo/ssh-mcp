@@ -20,6 +20,11 @@ fn req(uri: &str) -> SubscribeRequest {
     }
 }
 
+#[test]
+fn production_sub_subscribe_refuses_missing_resources_and_opens_forward_sync() {
+    production_sub_subscribe_refuses_missing_resources_and_opens_forward();
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn production_sub_subscribe_refuses_missing_resources_and_opens_forward() {
     let (use_cases, ..) = ssh_mcp::composition::prod::build_use_cases();

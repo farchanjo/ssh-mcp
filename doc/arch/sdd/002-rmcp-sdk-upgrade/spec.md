@@ -516,7 +516,7 @@ And   the observable contract holds: proved by crate::infra::mcp::tool_router::t
 - **AR-5 `speckit verify` resolves a citation only to a `#[test]` function,
   never to a `#[tokio::test]` one (limit measured on feature 001).** The push
   suites of FR-012 and several capability tests are async, so their scenarios
-  stay `@planned` instead of bound. Accepted: the nextest gate proves them.
+  cite sync `#[test]` wrappers beside them. The nextest gate proves both forms.
 
 ## Open Questions for the Plan Phase
 

@@ -1439,6 +1439,11 @@ mod tests {
             }
         }
 
+        #[test]
+        fn gc_calls_the_hexagonal_registry_sync() {
+            gc_calls_the_hexagonal_registry();
+        }
+
         #[tokio::test(flavor = "multi_thread")]
         async fn gc_calls_the_hexagonal_registry() {
             let legacy = SubscriptionRegistry::new();
@@ -1446,6 +1451,11 @@ mod tests {
             legacy.install_forwarder(Arc::clone(&forwarder) as Arc<dyn ProducerForwarder>);
             let _ = legacy.gc_via_forwarder();
             assert_eq!(forwarder.gc_calls.load(Ordering::Relaxed), 1);
+        }
+
+        #[test]
+        fn gc_closes_lanes_of_closed_peers_sync() {
+            gc_closes_lanes_of_closed_peers();
         }
 
         #[tokio::test(flavor = "multi_thread")]
@@ -1571,6 +1581,11 @@ mod tests {
         use crate::domain::ids::PeerId;
         use crate::ports::notifier::ProducerForwarder;
         use crate::ports::subscriber_registry::SubscriberRegistryPort;
+
+        #[test]
+        fn compensate_truncation_reaches_the_hexagonal_cursor_sync() {
+            compensate_truncation_reaches_the_hexagonal_cursor();
+        }
 
         #[tokio::test(flavor = "multi_thread")]
         async fn compensate_truncation_reaches_the_hexagonal_cursor() {

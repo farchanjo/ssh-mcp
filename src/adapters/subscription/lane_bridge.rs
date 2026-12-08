@@ -1077,6 +1077,11 @@ mod tests {
         assert_eq!(events[1].1.cursor_after, 10);
     }
 
+    #[test]
+    fn inline_burst_is_coalesced_sync() {
+        inline_burst_is_coalesced();
+    }
+
     #[tokio::test(flavor = "multi_thread")]
     async fn inline_burst_is_coalesced() {
         // A burst inside one coalescing window must ship as a handful of
@@ -1108,6 +1113,11 @@ mod tests {
         assert_eq!(delivered, produced, "coalescing lost or reordered bytes");
     }
 
+    #[test]
+    fn coalesced_fragments_keep_seq_and_cursor_monotonic_sync() {
+        coalesced_fragments_keep_seq_and_cursor_monotonic();
+    }
+
     #[tokio::test(flavor = "multi_thread")]
     async fn coalesced_fragments_keep_seq_and_cursor_monotonic() {
         // A flush larger than the per-notification cap splits at flush
@@ -1137,6 +1147,11 @@ mod tests {
         assert_eq!(events[0].1.seq, 0);
         assert_eq!(events[2].1.seq, 2);
         assert_eq!(events[2].1.cursor_after, 3 * 1_024);
+    }
+
+    #[test]
+    fn inline_coalesce_zero_ships_per_write_sync() {
+        inline_coalesce_zero_ships_per_write();
     }
 
     #[tokio::test(flavor = "multi_thread")]
@@ -1204,6 +1219,11 @@ mod tests {
         );
         let delivered: Vec<u8> = events.iter().flat_map(|e| e.1.bytes.clone()).collect();
         assert_eq!(delivered, produced);
+    }
+
+    #[test]
+    fn legacy_notify_records_the_delivered_byte_count_sync() {
+        legacy_notify_records_the_delivered_byte_count();
     }
 
     #[tokio::test(flavor = "multi_thread")]
@@ -1368,6 +1388,11 @@ mod tests {
         assert_eq!(inline[0].1.uri, "shell://x/output");
     }
 
+    #[test]
+    fn paused_lane_receives_no_delivery_until_resume_sync() {
+        paused_lane_receives_no_delivery_until_resume();
+    }
+
     #[tokio::test(flavor = "multi_thread")]
     async fn paused_lane_receives_no_delivery_until_resume() {
         // `sub_pause` promises that subsequent events stop reaching the
@@ -1398,6 +1423,11 @@ mod tests {
         assert_eq!(n.inline_events.lock().unwrap().len(), 1);
     }
 
+    #[test]
+    fn pause_does_not_gate_another_lane_on_the_same_uri_sync() {
+        pause_does_not_gate_another_lane_on_the_same_uri();
+    }
+
     #[tokio::test(flavor = "multi_thread")]
     async fn pause_does_not_gate_another_lane_on_the_same_uri() {
         // Pause is per lane. A second lane bound to the same URI must keep
@@ -1415,6 +1445,11 @@ mod tests {
         assert_eq!(events[0].0.as_str(), "peer-b");
     }
 
+    #[test]
+    fn resume_of_a_running_lane_sends_no_extra_notification_sync() {
+        resume_of_a_running_lane_sends_no_extra_notification();
+    }
+
     #[tokio::test(flavor = "multi_thread")]
     async fn resume_of_a_running_lane_sends_no_extra_notification() {
         // A resume of a lane that is not paused is a no-op: no catch-up
@@ -1430,6 +1465,11 @@ mod tests {
         );
     }
 
+    #[test]
+    fn resume_after_a_quiet_pause_sends_exactly_one_notification_sync() {
+        resume_after_a_quiet_pause_sends_exactly_one_notification();
+    }
+
     #[tokio::test(flavor = "multi_thread")]
     async fn resume_after_a_quiet_pause_sends_exactly_one_notification() {
         // The catch-up signal is what tells a paused consumer to read.
@@ -1440,6 +1480,11 @@ mod tests {
         a.pause(&lane.sub_id).await.unwrap();
         resume_lane(&a, &_b, &lane.sub_id).await.unwrap();
         assert_eq!(n.resource_events.lock().unwrap().len(), 1);
+    }
+
+    #[test]
+    fn paused_inline_lane_keeps_cursor_and_seq_monotonic_across_the_gap_sync() {
+        paused_inline_lane_keeps_cursor_and_seq_monotonic_across_the_gap();
     }
 
     #[tokio::test(flavor = "multi_thread")]
@@ -1497,6 +1542,11 @@ mod tests {
         assert_eq!(lane.inline_bytes_sent.load(Ordering::Relaxed), 2);
     }
 
+    #[test]
+    fn paused_lane_inline_only_path_is_gated_sync() {
+        paused_lane_inline_only_path_is_gated();
+    }
+
     #[tokio::test(flavor = "multi_thread")]
     async fn paused_lane_inline_only_path_is_gated() {
         // `notify_lanes_inline_bytes` is the producer entry; the gate sits
@@ -1514,6 +1564,11 @@ mod tests {
         b.notify_lanes_inline_bytes("shell://x/output", b"running")
             .await;
         assert_eq!(n.inline_events.lock().unwrap().len(), 1);
+    }
+
+    #[test]
+    fn paused_lane_enqueues_no_inline_dispatch_sync() {
+        paused_lane_enqueues_no_inline_dispatch();
     }
 
     #[tokio::test(flavor = "multi_thread")]
@@ -1555,6 +1610,11 @@ mod tests {
         assert_eq!(delivered[1].1.cursor_after, 6);
     }
 
+    #[test]
+    fn queued_inline_bytes_are_dropped_when_the_lane_is_paused_sync() {
+        queued_inline_bytes_are_dropped_when_the_lane_is_paused();
+    }
+
     #[tokio::test(flavor = "multi_thread")]
     async fn queued_inline_bytes_are_dropped_when_the_lane_is_paused() {
         // The pause lands after the enqueue but before the flush; the
@@ -1583,6 +1643,11 @@ mod tests {
         assert_eq!(delivered[0].1.seq, 1, "the queued window kept its slot");
     }
 
+    #[test]
+    fn pause_unknown_lane_returns_sub_not_found_sync() {
+        pause_unknown_lane_returns_sub_not_found();
+    }
+
     #[tokio::test(flavor = "multi_thread")]
     async fn pause_unknown_lane_returns_sub_not_found() {
         use crate::domain::error::DomainError;
@@ -1593,6 +1658,11 @@ mod tests {
             .await
             .unwrap_err();
         assert!(matches!(err, DomainError::SubNotFound(_)));
+    }
+
+    #[test]
+    fn resume_of_a_lane_closed_while_paused_returns_sub_not_found_sync() {
+        resume_of_a_lane_closed_while_paused_returns_sub_not_found();
     }
 
     #[tokio::test(flavor = "multi_thread")]
@@ -1609,6 +1679,11 @@ mod tests {
         a.close(&lane.sub_id).await.unwrap();
         let err = resume_lane(&a, &b, &lane.sub_id).await.unwrap_err();
         assert!(matches!(err, DomainError::SubNotFound(_)));
+    }
+
+    #[test]
+    fn adapter_and_bridge_are_released_after_drop_sync() {
+        adapter_and_bridge_are_released_after_drop();
     }
 
     #[tokio::test(flavor = "multi_thread")]

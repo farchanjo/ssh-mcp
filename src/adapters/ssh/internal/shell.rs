@@ -353,6 +353,11 @@ mod tests {
             assert!(buf.data.shares_blocks(&cloned.data));
         }
 
+        #[test]
+        fn snapshot_shares_chunks_sync() {
+            snapshot_shares_chunks();
+        }
+
         #[tokio::test]
         async fn snapshot_shares_chunks() {
             let history = Arc::new(ArcSwap::from_pointee(RingBuffer::default()));

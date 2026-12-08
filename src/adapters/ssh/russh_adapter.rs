@@ -2331,6 +2331,11 @@ mod tests {
             SUBSCRIPTION_REGISTRY.record_bytes_with_tail(kind, id, b"pending");
         }
 
+        #[test]
+        fn shell_close_delivers_the_pending_bytes_then_closes_the_lane_sync() {
+            shell_close_delivers_the_pending_bytes_then_closes_the_lane();
+        }
+
         #[tokio::test(flavor = "multi_thread")]
         async fn shell_close_delivers_the_pending_bytes_then_closes_the_lane() {
             let fixture = install().await;
@@ -2359,6 +2364,11 @@ mod tests {
                 1,
                 "exactly one final notification"
             );
+        }
+
+        #[test]
+        fn remote_shell_eof_closes_the_lane_and_marks_the_shell_closed_sync() {
+            remote_shell_eof_closes_the_lane_and_marks_the_shell_closed();
         }
 
         #[tokio::test(flavor = "multi_thread")]
@@ -2401,6 +2411,11 @@ mod tests {
                 .expect("the row must stay after a remote EOF");
             assert_eq!(row.status, ShellStatus::Closed);
             assert_eq!(fixture.notifier.events.lock().unwrap().len(), 1);
+        }
+
+        #[test]
+        fn forward_close_delivers_then_closes_the_lane_sync() {
+            forward_close_delivers_then_closes_the_lane();
         }
 
         #[tokio::test(flavor = "multi_thread")]

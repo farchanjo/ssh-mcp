@@ -1180,6 +1180,11 @@ mod tests {
         assert!(subs.iter().any(|s| s.sub_id == s1));
     }
 
+    #[test]
+    fn pause_resume_round_trip_sync() {
+        pause_resume_round_trip();
+    }
+
     #[tokio::test(flavor = "multi_thread")]
     async fn pause_resume_round_trip() {
         let a = adapter();

@@ -487,6 +487,11 @@ mod tests {
         );
     }
 
+    #[test]
+    fn resources_unsubscribe_removes_the_registry_entry_sync() {
+        resources_unsubscribe_removes_the_registry_entry();
+    }
+
     #[tokio::test(flavor = "multi_thread")]
     async fn resources_unsubscribe_removes_the_registry_entry() {
         let h = unsub_harness();
@@ -513,6 +518,11 @@ mod tests {
             })
             .await
             .unwrap();
+    }
+
+    #[test]
+    fn resources_unsubscribe_leaves_a_sub_open_lane_open_sync() {
+        resources_unsubscribe_leaves_a_sub_open_lane_open();
     }
 
     #[tokio::test(flavor = "multi_thread")]

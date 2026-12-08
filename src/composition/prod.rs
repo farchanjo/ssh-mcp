@@ -945,6 +945,11 @@ mod tests {
         }
     }
 
+    #[test]
+    fn production_wiring_stops_the_debouncer_when_the_last_lane_closes_sync() {
+        production_wiring_stops_the_debouncer_when_the_last_lane_closes();
+    }
+
     #[tokio::test(flavor = "multi_thread")]
     async fn production_wiring_stops_the_debouncer_when_the_last_lane_closes() {
         let ((use_cases, ..), registry) = build_use_cases_inner();
