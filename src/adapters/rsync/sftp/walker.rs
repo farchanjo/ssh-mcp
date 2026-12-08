@@ -19,6 +19,7 @@
 
 use crate::adapters::rsync::types::FileKind;
 use crate::domain::error::DomainError;
+use crate::ports::remote_metadata::RemoteMetadata;
 use globset::GlobSet;
 
 /// One entry in the walked tree. The relative path is always
@@ -30,16 +31,10 @@ pub struct RsyncEntry {
     pub rel_path: String,
     /// Kind of filesystem entry.
     pub kind: FileKind,
-    /// Size in bytes (`0` for directories / symlinks).
-    pub size: u64,
-    /// Modification time in unix seconds.
-    pub mtime: i64,
-    /// POSIX mode bits.
-    pub mode: u32,
-    /// Numeric owner uid.
-    pub uid: u32,
-    /// Numeric owner gid.
-    pub gid: u32,
+    /// Stat metadata the comparator applies or skips. `meta.is_dir` and
+    /// `meta.is_symlink` mirror `kind` by construction; `kind` stays the
+    /// dispatch discriminator.
+    pub meta: RemoteMetadata,
     /// Symlink target when [`Self::kind`] is [`FileKind::Symlink`].
     pub link_target: Option<String>,
 }

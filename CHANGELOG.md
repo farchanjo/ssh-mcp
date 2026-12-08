@@ -33,9 +33,9 @@ changed.
   `crate::infra::mcp::ssh_exec_result::SshExecResult`), and no `pub use` shim
   hides the move. **The MCP wire is unchanged** — tool names, arguments,
   response keys, error codes, push schemes, env vars and defaults stay as they
-  are; only the public library paths of the moved types changed. Four private
+  are; only the public library paths of the moved types changed. Three private
   helpers of the first slice (`IdentityMatches`, `CleanupCounts`,
-  `RemoteCapabilities`, `PatternHit`) stay in their file, as do the private
+  `PatternHit`) stay in their file, as do the private
   helpers and fields whose move would widen them from private to `pub(crate)`
   in the second, each listed in the feature 021 plan under
   [ADR 0015](doc/arch/adr/0015-calisthenics-program-governance.md). Seven
@@ -74,6 +74,27 @@ changed.
   across F-07 (slice 024: 120 to 78). **The MCP wire is unchanged** — tool
   names, arguments, response keys, error codes, push schemes, env vars and defaults
   stay as they are.
+- **F-08 slice 1 (`calisthenics-code.small-entities`, feature 025) extracts
+  three concepts from oversized structs and impl blocks into their own types,
+  with no behaviour change**, under
+  [ADR 0015](doc/arch/adr/0015-calisthenics-program-governance.md):
+  `MuxCounters` (`src/adapters/subscription/mux_counters.rs`, the mux event
+  and byte totals), `TransportSelector`
+  (`src/application/transport_selector.rs`, rsync transport selection and the
+  cached SFTP capability probe, with the private `RemoteCapabilities` beside
+  it) and `RsyncCounters`
+  (`src/domain/rsync_counters.rs`, the 7 progress counters). `RsyncEntry`
+  groups its stat fields under `meta: RemoteMetadata`, and
+  `RsyncSession::record`, `plan_totals` and `snapshot` move to
+  `RsyncCounters`. A regression test now drives inline push through
+  `record_tail_bytes` end to end. The other findings stay as residuals (wire
+  DTOs, `UseCases`, hot-path state, trait surfaces, test fakes, single-flow
+  impls and the private items whose move would widen them); `small-entities`
+  falls from 175 to 173. The owner closed the calisthenics program after this
+  slice, so the rest of F-08 (`two-instance-variables`) and the later roadmap
+  items stay documented residuals. **The MCP wire is unchanged** — tool
+  names, arguments, response keys, error codes, push schemes, env vars and
+  defaults stay as they are.
 
 ## [7.2.0] — 2026-12-07
 

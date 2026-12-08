@@ -8,6 +8,7 @@
 //!
 //! See [ADR 0004](../docs/adr/0004-channel-mux-fairness.md).
 
+use crate::adapters::subscription::mux_counters::MuxCounters;
 use crate::adapters::subscription::subscriber_lane::LaneMsg;
 use crate::domain::subscription::SubId;
 use crate::ports::channel_mux::AggregateStats;
@@ -16,7 +17,7 @@ use arc_swap::ArcSwap;
 use dashmap::DashMap;
 use futures::future::select_all;
 use std::fmt;
-use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, OnceLock, Weak};
 use tokio::runtime::Handle;
 use tokio::sync::{Mutex as AsyncMutex, Notify, mpsc};
@@ -47,8 +48,7 @@ pub struct ChannelMuxAdapter {
     /// empty.
     waker: Arc<Notify>,
     /// Aggregate counters (lock-free, sampled).
-    events_sent: AtomicU64,
-    bytes_sent: AtomicU64,
+    counters: MuxCounters,
     /// Outbound sink — writes to a bounded mpsc that the composition
     /// root drains. The `ssh-mcp-tail` daemon (`composition::embed`)
     /// is the canonical drain target for the NDJSON stdout writer;
@@ -86,8 +86,7 @@ impl ChannelMuxAdapter {
             lanes: DashMap::new(),
             cursor_lane: AtomicUsize::new(0),
             waker: Arc::new(Notify::new()),
-            events_sent: AtomicU64::new(0),
-            bytes_sent: AtomicU64::new(0),
+            counters: MuxCounters::default(),
             outbound: ArcSwap::from_pointee(None),
             shutdown: CancellationToken::new(),
             drain: OnceLock::new(),
@@ -186,9 +185,7 @@ impl ChannelMuxAdapter {
             LaneMsg::Snapshot { delta, .. } => delta.len(),
             LaneMsg::Lagged { .. } => 0,
         };
-        self.events_sent.fetch_add(1, Ordering::Relaxed);
-        let bytes = u64::try_from(payload_size).unwrap_or(u64::MAX);
-        self.bytes_sent.fetch_add(bytes, Ordering::Relaxed);
+        self.counters.record(payload_size);
         let sink_arc = self.outbound.load_full();
         if let Some(sink) = sink_arc.as_ref()
             && let Err(e) = sink.send((sub_id, msg)).await
@@ -343,10 +340,11 @@ impl ChannelMuxPort for ChannelMuxAdapter {
     }
 
     fn aggregate_stats(&self) -> AggregateStats {
+        let (events_sent, bytes_sent) = self.counters.snapshot();
         AggregateStats {
             active_lanes: self.lanes.len(),
-            events_sent: self.events_sent.load(Ordering::Relaxed),
-            bytes_sent: self.bytes_sent.load(Ordering::Relaxed),
+            events_sent,
+            bytes_sent,
             lagged_drops: 0,
             lagged_recoveries: 0,
             max_queue_high_watermark: 0,

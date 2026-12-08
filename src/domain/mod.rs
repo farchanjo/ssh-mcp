@@ -43,6 +43,7 @@ pub mod policy;
 pub mod progress_event;
 pub mod ringbuffer;
 pub mod rsync;
+pub mod rsync_counters;
 pub mod rsync_ids;
 pub mod rsync_stats;
 pub mod rsync_status;

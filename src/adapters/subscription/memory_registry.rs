@@ -2242,6 +2242,53 @@ mod tests {
         }
     }
 
+    /// Regression: the `record_tail_bytes` inline gate must read the live
+    /// lane opt-in count, not the per-URI dispatch channel map. The map is
+    /// only populated *after* the gate, so a channel-map predicate keeps
+    /// the gate closed and `notifications/ssh/output` never fires.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn record_tail_bytes_notifies_an_opted_in_inline_lane_once() {
+        let (reg, lanes, notifier) = wired();
+        let peer: Arc<dyn PeerHandle> = StubPeer::new("peer-record-tail");
+        let sub_id = lanes
+            .open_lane(
+                "shell://record-tail/output".into(),
+                ResourceKind::Shell,
+                "record-tail".into(),
+                policy(Some(Arc::clone(&peer))),
+            )
+            .await
+            .unwrap();
+        assert!(lanes.inline_push(&sub_id, true));
+
+        SubscriberRegistryPort::record_tail_bytes(
+            reg.as_ref(),
+            ResourceKind::Shell,
+            "record-tail",
+            b"hello",
+        );
+
+        let deadline = tokio::time::Instant::now() + Duration::from_secs(4);
+        loop {
+            let seen = notifier.inline_events.lock().unwrap().len();
+            if seen >= 1 {
+                break;
+            }
+            assert!(
+                tokio::time::Instant::now() < deadline,
+                "timed out waiting for notifications/ssh/output"
+            );
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+        // Let a would-be duplicate consumer deliver before asserting the
+        // exact count: the gate must fire the inline path once per write.
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        let events = notifier.inline_events.lock().unwrap();
+        assert_eq!(events.len(), 1, "inline output must fire exactly once");
+        assert_eq!(events[0].0, peer.id());
+        assert_eq!(events[0].1.bytes, b"hello".to_vec());
+    }
+
     #[test]
     fn ensure_without_a_presence_query_keeps_the_task_sync() {
         ensure_without_a_presence_query_keeps_the_task();

@@ -5,6 +5,7 @@ use crate::adapters::rsync::types::FileKind;
 use crate::domain::error::DomainError;
 use crate::domain::ids::SessionId;
 use crate::ports::remote_dir_entry::RemoteDirEntry;
+use crate::ports::remote_metadata::RemoteMetadata;
 use crate::ports::rsync_sftp_fs::RsyncSftpFsPort;
 use globset::GlobSet;
 use std::sync::Arc;
@@ -124,11 +125,15 @@ where
         Ok(RsyncEntry {
             rel_path: rel_path.to_string(),
             kind,
-            size: dir_entry.size,
-            mtime: dir_entry.mtime,
-            mode: dir_entry.mode,
-            uid: dir_entry.uid,
-            gid: dir_entry.gid,
+            meta: RemoteMetadata {
+                size: dir_entry.size,
+                mode: dir_entry.mode,
+                mtime: dir_entry.mtime,
+                uid: dir_entry.uid,
+                gid: dir_entry.gid,
+                is_dir: dir_entry.is_dir,
+                is_symlink: dir_entry.is_symlink,
+            },
             link_target,
         })
     }

@@ -129,7 +129,7 @@ fn push_kind_actions(
             if dst_match.is_none() {
                 actions.push(SyncAction::Mkdir {
                     rel_path: entry.rel_path.clone(),
-                    mode: entry.mode,
+                    mode: entry.meta.mode,
                 });
             }
             if needs_setstat(entry, dst_match, opts.preserve) {
@@ -191,10 +191,10 @@ const fn needs_setstat(
     let Some(dst) = dst else {
         return preserve.perms || preserve.mtime || preserve.owner || preserve.group;
     };
-    (preserve.perms && src.mode != dst.mode)
-        || (preserve.mtime && src.mtime != dst.mtime)
-        || (preserve.owner && src.uid != dst.uid)
-        || (preserve.group && src.gid != dst.gid)
+    (preserve.perms && src.meta.mode != dst.meta.mode)
+        || (preserve.mtime && src.meta.mtime != dst.meta.mtime)
+        || (preserve.owner && src.meta.uid != dst.meta.uid)
+        || (preserve.group && src.meta.gid != dst.meta.gid)
 }
 
 fn make_setstat(src: &RsyncEntry, preserve: PreserveFlags) -> SyncAction {
@@ -203,17 +203,17 @@ fn make_setstat(src: &RsyncEntry, preserve: PreserveFlags) -> SyncAction {
     // never overwrites destination metadata the caller wanted preserved.
     SyncAction::Setstat {
         rel_path: src.rel_path.clone(),
-        mode: preserve.perms.then_some(src.mode),
-        mtime: preserve.mtime.then_some(src.mtime),
-        uid: preserve.owner.then_some(src.uid),
-        gid: preserve.group.then_some(src.gid),
+        mode: preserve.perms.then_some(src.meta.mode),
+        mtime: preserve.mtime.then_some(src.meta.mtime),
+        uid: preserve.owner.then_some(src.meta.uid),
+        gid: preserve.group.then_some(src.meta.gid),
     }
 }
 
 fn file_actions(src: &RsyncEntry, dst: Option<&RsyncEntry>, opts: CompareOpts) -> Vec<SyncAction> {
     let mut out = Vec::new();
     let identical = matches!(dst, Some(d)
-        if d.size == src.size && d.mtime == src.mtime && matches!(d.kind, FileKind::File));
+        if d.meta.size == src.meta.size && d.meta.mtime == src.meta.mtime && matches!(d.kind, FileKind::File));
     if identical && !opts.force_transfer {
         out.push(SyncAction::Skip {
             rel_path: src.rel_path.clone(),
@@ -225,7 +225,7 @@ fn file_actions(src: &RsyncEntry, dst: Option<&RsyncEntry>, opts: CompareOpts) -
     }
     out.push(SyncAction::Transfer {
         rel_path: src.rel_path.clone(),
-        size: src.size,
+        size: src.meta.size,
     });
     if needs_setstat(src, dst, opts.preserve) {
         out.push(make_setstat(src, opts.preserve));
@@ -271,6 +271,7 @@ mod tests {
     use crate::adapters::rsync::sftp::walker::build_globset;
     use crate::adapters::rsync::types::FileKind;
     use crate::domain::ids::SessionId;
+    use crate::ports::remote_metadata::RemoteMetadata;
     use std::sync::Arc;
     use tokio::sync::mpsc;
     use tokio_util::sync::CancellationToken;
@@ -279,11 +280,15 @@ mod tests {
         RsyncEntry {
             rel_path: rel.to_string(),
             kind: FileKind::File,
-            size,
-            mtime,
-            mode: 0o644,
-            uid: 0,
-            gid: 0,
+            meta: RemoteMetadata {
+                size,
+                mode: 0o644,
+                mtime,
+                uid: 0,
+                gid: 0,
+                is_dir: false,
+                is_symlink: false,
+            },
             link_target: None,
         }
     }
@@ -292,11 +297,15 @@ mod tests {
         RsyncEntry {
             rel_path: rel.to_string(),
             kind: FileKind::Directory,
-            size: 0,
-            mtime: 0,
-            mode: 0o755,
-            uid: 0,
-            gid: 0,
+            meta: RemoteMetadata {
+                size: 0,
+                mode: 0o755,
+                mtime: 0,
+                uid: 0,
+                gid: 0,
+                is_dir: true,
+                is_symlink: false,
+            },
             link_target: None,
         }
     }
@@ -305,11 +314,15 @@ mod tests {
         RsyncEntry {
             rel_path: rel.to_string(),
             kind: FileKind::Symlink,
-            size: target.len() as u64,
-            mtime: 0,
-            mode: 0o777,
-            uid: 0,
-            gid: 0,
+            meta: RemoteMetadata {
+                size: target.len() as u64,
+                mode: 0o777,
+                mtime: 0,
+                uid: 0,
+                gid: 0,
+                is_dir: false,
+                is_symlink: true,
+            },
             link_target: Some(target.to_string()),
         }
     }
@@ -393,7 +406,7 @@ mod tests {
     #[test]
     fn setstat_emitted_when_mode_changes_under_preserve_perms() {
         let mut src = entry_file("a.txt", 4, 100);
-        src.mode = 0o600;
+        src.meta.mode = 0o600;
         let dst = entry_file("a.txt", 4, 100);
         let mut opts = opts_default();
         opts.preserve.perms = true;

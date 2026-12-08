@@ -433,7 +433,7 @@ impl SyncPlan {
         let bytes_planned: u64 = src_entries
             .iter()
             .filter(|e| matches!(e.kind, FileKind::File))
-            .map(|e| e.size)
+            .map(|e| e.meta.size)
             .sum();
         Self {
             files_planned: u64::try_from(src_entries.len()).unwrap_or(u64::MAX),

@@ -31,6 +31,13 @@ The five recurrence items fire in 48 of the last 50 runs
 (`speckit missing --offline`). Counts below are findings, not files, unless a
 column says otherwise.
 
+**Program closed 2026-12-08.** The owner stopped the program after feature
+025. F-08 slice 1 landed; everything after it stays documented as residuals
+with its master count after 025: `two-instance-variables` 65, remaining
+`small-entities` 173, `wrap-primitives` 540, `first-class-collection` 36,
+`no-abbreviation` 693, `bare-unwrap` 947 in tests. The strict no-widening
+rule was upheld in 025 by owner decision (five types reverted).
+
 **Residual policy.** A flagged forward that is the right design is recorded
 as an accepted residual with its reason; it is not inlined to dodge the
 detector. Consequently `module.pass-through` will not clear while the four
@@ -149,10 +156,10 @@ ADR number 0020 was retired unused with 015; F-05 uses 0021.
 | --- | --- | --- | --- | --- | --- | --- |
 | F-06 | `one-type-per-file` | closed: 109 -> 54; residuals by policy (slice 2: 50 residual files + 4 slice-1) | no | no | medium | zero-widening rule; 7 doc-link residuals in results.rs; shallow trade 56 -> 68, 16 residuals; master has 17 pre-existing Windows errors, open item |
 | F-07 | `getter-setter` + `nesting-depth` + `no-else` | F-07a closed: getter-setter 28 -> 2 (rmcp residuals), nesting 25 -> 0; F-07 closed: no-else 157 -> 78 (78 residuals by policy), getter-setter 28 -> 2, nesting 25 -> 0 | no | port renames per ADR 0013 | high | F-07 closed; all three rules at their residual counts |
-| F-08 | `small-entities` + `two-instance-variables` | 174 + 65 | no | no | high | extract value objects; 239 -> 0 |
-| F-09 | `wrap-primitives` + `first-class-collection` | 545 + 36; split wire then rest | yes | port fields | high | ADR 0011; `tools-export-check` unchanged |
-| F-10 | `no-abbreviation` | 693; split production then tests | no | no | medium | rename bindings; 693 -> 0 |
-| F-11 | `bare-unwrap` in tests | 947; split `src` then `tests` if needed | no | no | medium | `Result` conversion; 947 -> 0 |
+| F-08 | `small-entities` + `two-instance-variables` | slice 1 done: 175 -> 173 (6 changes, 169 residuals); `two-instance-variables` 64 -> 65 stays | no | no | high | owner closed the program after 025 |
+| F-09 | `wrap-primitives` + `first-class-collection` | 540 + 36 residual | yes | port fields | high | ADR 0011; not started |
+| F-10 | `no-abbreviation` | 693 residual | no | no | medium | not started |
+| F-11 | `bare-unwrap` in tests | 947 residual | no | no | medium | not started |
 
 ## Recurrence retirement
 

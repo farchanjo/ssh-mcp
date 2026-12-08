@@ -51,6 +51,7 @@ pub mod get_transfer_progress;
 pub mod upload_file;
 
 pub mod rsync_sync;
+pub mod transport_selector;
 
 pub mod cancel_command_outcome;
 pub mod cancel_command_request;

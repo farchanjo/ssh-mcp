@@ -14,16 +14,13 @@
 //! [`crate::domain::rsync::RsyncSession`] aggregate's atomic counters.
 
 use crate::adapters::rsync::preserve_flags::PreserveFlags;
-use crate::adapters::rsync::sftp::probe::SftpFeatures;
-use crate::adapters::rsync::sftp::probe::probe as probe_sftp_features;
 use crate::adapters::rsync::types::RsyncProgressEvent;
 use crate::application::rsync_started_outcome::RsyncStartedOutcome;
 use crate::application::rsync_stats_snapshot::RsyncStatsSnapshot;
 use crate::application::rsync_sync_deps::RsyncSyncDeps;
 use crate::application::rsync_sync_request::RsyncSyncRequest;
 use crate::application::rsync_transport_picked::RsyncTransportPicked;
-use crate::application::rsync_transport_selection::RsyncTransportSelection;
-use crate::domain::command_request::CommandRequest;
+use crate::application::transport_selector::TransportSelector;
 use crate::domain::error::DomainError;
 use crate::domain::file_outcome::FileOutcome;
 use crate::domain::ids::SessionId;
@@ -43,9 +40,7 @@ use crate::ports::rsync_start_request::RsyncStartRequest;
 use crate::ports::rsync_transport::RsyncTransportPort;
 use crate::ports::session_repo::SessionRepository;
 use crate::ports::ssh_client::SshClientPort;
-use dashmap::DashMap;
 use std::fmt;
-use std::str;
 use std::sync::Arc;
 
 /// Use case request — narrow shell over the inbound DTO.
@@ -70,19 +65,10 @@ where
     Idg: IdGeneratorPort + 'static,
     Cfg: ConfigPort + 'static,
 {
-    wire: Arc<W>,
-    sftp: Arc<Sf>,
-    sftp_fs: Arc<Sfs>,
-    rsync_repo: Arc<R>,
-    sessions: Arc<SR>,
-    ssh: Arc<Ssh>,
-    ids: Arc<Idg>,
-    config: Arc<Cfg>,
-    /// Per-session cache for the SFTP capability probe. Populated on
-    /// the first SFTP-bound `execute` call against a given session and
-    /// reused for the lifetime of the use case so a host with millions
-    /// of files only pays the probe round-trips once.
-    sftp_features_cache: Arc<DashMap<SessionId, SftpFeatures>>,
+    /// Every adapter the use case drives.
+    deps: RsyncSyncDeps<W, Sf, Sfs, R, SR, Ssh, Idg, Cfg>,
+    /// Transport choice and capability probe, with its per-session cache.
+    selector: TransportSelector<Sfs, Ssh>,
     /// Optional terminal hook for `rsync://<id>/progress`. `None` on
     /// hand-built fixtures, which then skip the resource-end call.
     resource_end: Option<Arc<dyn ResourceEndSink>>,
@@ -124,26 +110,10 @@ where
     /// port the production composition root must wire.
     #[must_use]
     pub fn new(deps: RsyncSyncDeps<W, Sf, Sfs, R, SR, Ssh, Idg, Cfg>) -> Self {
-        let RsyncSyncDeps {
-            wire,
-            sftp,
-            sftp_fs,
-            rsync_repo,
-            sessions,
-            ssh,
-            ids,
-            config,
-        } = deps;
+        let selector = TransportSelector::new(Arc::clone(&deps.ssh), Arc::clone(&deps.sftp_fs));
         Self {
-            wire,
-            sftp,
-            sftp_fs,
-            rsync_repo,
-            sessions,
-            ssh,
-            ids,
-            config,
-            sftp_features_cache: Arc::new(DashMap::new()),
+            deps,
+            selector,
             resource_end: None,
         }
     }
@@ -177,10 +147,10 @@ where
     pub async fn execute(&self, req: RsyncSyncRequest) -> Result<RsyncStartedOutcome, DomainError> {
         self.guard_session(&req.session_id).await?;
         self.guard_session_cap(&req.session_id).await?;
-        let picked = self.select_transport(&req).await?;
+        let picked = self.selector.select_transport(&req).await?;
         guard_capabilities(&req, picked)?;
         if picked == RsyncTransportPicked::Sftp {
-            self.guard_sftp_features(&req).await?;
+            self.selector.guard_sftp_features(&req).await?;
         }
         let outcome = self.start_transport(&req, picked).await?;
         let rsync_id = outcome.rsync_id.clone();
@@ -224,67 +194,20 @@ where
         let resource_end = self.resource_end.clone();
         match picked {
             RsyncTransportPicked::Wire => {
-                let transport = Arc::clone(&self.wire);
+                let transport = Arc::clone(&self.deps.wire);
                 tokio::spawn(async move {
                     pump_progress_events(transport.as_ref(), &id, &session, resource_end.as_ref())
                         .await;
                 });
             }
             RsyncTransportPicked::Sftp => {
-                let transport = Arc::clone(&self.sftp);
+                let transport = Arc::clone(&self.deps.sftp);
                 tokio::spawn(async move {
                     pump_progress_events(transport.as_ref(), &id, &session, resource_end.as_ref())
                         .await;
                 });
             }
         }
-    }
-
-    /// Probe the live SFTP server for capability flags, cache the
-    /// result, and surface [`DomainError::SftpFeatureMissing`] when the
-    /// caller asked for `preserve.symlinks` / `preserve.perms` against a
-    /// server that refuses the underlying op (`SSH_FXP_SYMLINK` /
-    /// `SSH_FXP_SETSTAT`).
-    async fn guard_sftp_features(&self, req: &RsyncSyncRequest) -> Result<(), DomainError> {
-        if !req.preserve_symlinks && !req.preserve_perms {
-            return Ok(());
-        }
-        let features = self.probe_sftp_features(&req.session_id).await;
-        if req.preserve_symlinks && !features.symlink_supported {
-            return Err(DomainError::SftpFeatureMissing(
-                "Remote SFTP server does not support symlink op; pass preserve.symlinks=false or use transport=Wire".to_string(),
-            ));
-        }
-        if req.preserve_perms && !features.setstat_supported {
-            return Err(DomainError::SftpFeatureMissing(
-                "Remote SFTP server does not support setstat; pass preserve.perms=false or use transport=Wire".to_string(),
-            ));
-        }
-        Ok(())
-    }
-
-    /// Run the SFTP capability probe for the given session, caching the
-    /// result so subsequent `execute` calls against the same session
-    /// reuse it.
-    ///
-    /// Only a genuine capability result (`ProbeOutcome::Ran`) is
-    /// cached. An infrastructure failure to even run the probe (the
-    /// scratch-dir `mkdir` itself failing) must never poison the cache
-    /// with a false `nothing_supported` verdict — that would wrongly
-    /// reject every later `ssh_rsync` call on the session with
-    /// `SFTP_FEATURE_MISSING`. On infra failure this call still returns
-    /// the pessimistic default for its own caller, but leaves the cache
-    /// empty so the next call gets a fresh retry.
-    async fn probe_sftp_features(&self, session_id: &SessionId) -> SftpFeatures {
-        if let Some(cached) = self.sftp_features_cache.get(session_id) {
-            return *cached.value();
-        }
-        let outcome = probe_sftp_features(&*self.sftp_fs, session_id).await;
-        if outcome.should_cache() {
-            self.sftp_features_cache
-                .insert(session_id.clone(), outcome.features());
-        }
-        outcome.features()
     }
 
     async fn start_transport(
@@ -318,8 +241,8 @@ where
             include: req.include.clone(),
         };
         match picked {
-            RsyncTransportPicked::Wire => self.wire.start_session(request).await,
-            RsyncTransportPicked::Sftp => self.sftp.start_session(request).await,
+            RsyncTransportPicked::Wire => self.deps.wire.start_session(request).await,
+            RsyncTransportPicked::Sftp => self.deps.sftp.start_session(request).await,
         }
     }
 
@@ -329,8 +252,9 @@ where
         rsync_id: &RsyncId,
     ) -> Result<Arc<RsyncSession>, DomainError> {
         let session = Arc::new(RsyncSession::new(rsync_id.clone(), session_id.clone()));
-        let cap = self.config.rsync_limit();
-        self.rsync_repo
+        let cap = self.deps.config.rsync_limit();
+        self.deps
+            .rsync_repo
             .insert_under_cap(Arc::clone(&session), cap)
             .await?;
         Ok(session)
@@ -344,8 +268,8 @@ where
     /// propagating the original registration error.
     async fn close_transport(&self, picked: RsyncTransportPicked, rsync_id: &RsyncId) {
         let _ = match picked {
-            RsyncTransportPicked::Wire => self.wire.close(rsync_id).await,
-            RsyncTransportPicked::Sftp => self.sftp.close(rsync_id).await,
+            RsyncTransportPicked::Wire => self.deps.wire.close(rsync_id).await,
+            RsyncTransportPicked::Sftp => self.deps.sftp.close(rsync_id).await,
         };
     }
 
@@ -359,6 +283,7 @@ where
     /// idempotent close so a stale id never panics.
     pub async fn cancel(&self, rsync_id: &RsyncId) -> Result<(), DomainError> {
         let entity = self
+            .deps
             .rsync_repo
             .get(rsync_id)
             .await?
@@ -366,8 +291,8 @@ where
         entity.terminate(TerminalStatus::Cancelled);
         // Both transports' close paths are idempotent — closing a
         // session that the other transport opened is a no-op.
-        self.wire.close(rsync_id).await?;
-        self.sftp.close(rsync_id).await?;
+        self.deps.wire.close(rsync_id).await?;
+        self.deps.sftp.close(rsync_id).await?;
         Ok(())
     }
 
@@ -379,6 +304,7 @@ where
     /// the rsync id is unknown.
     pub async fn stats(&self, rsync_id: &RsyncId) -> Result<RsyncStatsSnapshot, DomainError> {
         let entity = self
+            .deps
             .rsync_repo
             .get(rsync_id)
             .await?
@@ -386,7 +312,7 @@ where
         Ok(RsyncStatsSnapshot {
             rsync_id: entity.id().clone(),
             status: entity.status(),
-            stats: entity.snapshot(),
+            stats: entity.counters().snapshot(),
         })
     }
 
@@ -403,13 +329,13 @@ where
         &self,
         rsync_id: &RsyncId,
     ) -> Result<Option<RsyncStatsSnapshot>, DomainError> {
-        let Some(entity) = self.rsync_repo.get(rsync_id).await? else {
+        let Some(entity) = self.deps.rsync_repo.get(rsync_id).await? else {
             return Ok(None);
         };
         Ok(Some(RsyncStatsSnapshot {
             rsync_id: entity.id().clone(),
             status: entity.status(),
-            stats: entity.snapshot(),
+            stats: entity.counters().snapshot(),
         }))
     }
 
@@ -422,13 +348,13 @@ where
     ///
     /// Propagates any storage-layer error from the repository.
     pub async fn list_active(&self) -> Result<Vec<RsyncStatsSnapshot>, DomainError> {
-        let entities = self.rsync_repo.list_filtered(None).await?;
+        let entities = self.deps.rsync_repo.list_filtered(None).await?;
         Ok(entities
             .into_iter()
             .map(|entity| RsyncStatsSnapshot {
                 rsync_id: entity.id().clone(),
                 status: entity.status(),
-                stats: entity.snapshot(),
+                stats: entity.counters().snapshot(),
             })
             .collect())
     }
@@ -444,14 +370,14 @@ where
         &self,
         rsync_id: &RsyncId,
     ) -> Result<Option<SessionId>, DomainError> {
-        let Some(entity) = self.rsync_repo.get(rsync_id).await? else {
+        let Some(entity) = self.deps.rsync_repo.get(rsync_id).await? else {
             return Ok(None);
         };
         Ok(Some(entity.session_id().clone()))
     }
 
     async fn guard_session(&self, session_id: &SessionId) -> Result<(), DomainError> {
-        if self.sessions.get(session_id).await?.is_none() {
+        if self.deps.sessions.get(session_id).await?.is_none() {
             return Err(DomainError::SessionNotFound(session_id.clone()));
         }
         Ok(())
@@ -462,66 +388,12 @@ where
     /// Only active rows count. Completed / failed / cancelled rows stay
     /// queryable through `ssh_rsync_stats`, but no longer hold a slot.
     async fn guard_session_cap(&self, session_id: &SessionId) -> Result<(), DomainError> {
-        let cap = self.config.rsync_limit();
-        let count = self.rsync_repo.count_active(session_id).await?;
+        let cap = self.deps.config.rsync_limit();
+        let count = self.deps.rsync_repo.count_active(session_id).await?;
         if count >= cap {
             return Err(DomainError::MaxTransfersExceeded { limit: cap });
         }
         Ok(())
-    }
-
-    async fn select_transport(
-        &self,
-        req: &RsyncSyncRequest,
-    ) -> Result<RsyncTransportPicked, DomainError> {
-        match req.transport {
-            RsyncTransportSelection::Sftp => Ok(RsyncTransportPicked::Sftp),
-            RsyncTransportSelection::Wire => self.guard_wire_capable(&req.session_id).await,
-            RsyncTransportSelection::Auto => self.auto_select(&req.session_id).await,
-        }
-    }
-
-    async fn guard_wire_capable(
-        &self,
-        session_id: &SessionId,
-    ) -> Result<RsyncTransportPicked, DomainError> {
-        let caps = self.probe_remote(session_id).await?;
-        match caps.rsync_protocol {
-            Some(v) if v >= 31 => Ok(RsyncTransportPicked::Wire),
-            Some(v) => Err(DomainError::RsyncVersionTooOld(format!(
-                "remote rsync protocol={v}; need >= 31 (local advertises v32)"
-            ))),
-            None => Err(DomainError::RsyncVersionTooOld(
-                "remote rsync missing or unparseable; install rsync >= 3.2.0 or pass transport=Sftp".to_string(),
-            )),
-        }
-    }
-
-    async fn auto_select(
-        &self,
-        session_id: &SessionId,
-    ) -> Result<RsyncTransportPicked, DomainError> {
-        let caps = self.probe_remote(session_id).await?;
-        match caps.rsync_protocol {
-            Some(v) if v >= 31 => Ok(RsyncTransportPicked::Wire),
-            _ => Ok(RsyncTransportPicked::Sftp),
-        }
-    }
-
-    async fn probe_remote(
-        &self,
-        session_id: &SessionId,
-    ) -> Result<RemoteCapabilities, DomainError> {
-        let request = CommandRequest::new(
-            session_id.clone(),
-            "which rsync >/dev/null 2>&1 && rsync --version 2>/dev/null | head -1 || echo MISSING"
-                .to_string(),
-        );
-        let outcome = self.ssh.execute(request).await?;
-        let stdout = str::from_utf8(&outcome.stdout).unwrap_or("");
-        Ok(RemoteCapabilities {
-            rsync_protocol: parse_rsync_protocol(stdout),
-        })
     }
 
     /// Use the underlying id generator for tests that want to mint a
@@ -529,7 +401,7 @@ where
     /// `pub(crate)` so the integration test surface can reach it.
     #[must_use]
     pub const fn ids(&self) -> &Arc<Idg> {
-        &self.ids
+        &self.deps.ids
     }
 }
 
@@ -725,22 +597,24 @@ fn apply_counter_event(session: &RsyncSession, event: &RsyncProgressEvent) {
             bytes_planned,
             ..
         } => {
-            session.plan_totals(*files_planned, *bytes_planned);
+            session
+                .counters()
+                .plan_totals(*files_planned, *bytes_planned);
             let _ = session.transition(RsyncStatus::Pending, RsyncStatus::Running);
         }
         RsyncProgressEvent::FileCompleted {
             bytes_transferred,
             bytes_skipped,
             ..
-        } => session.record(FileOutcome::Done {
+        } => session.counters().record(FileOutcome::Done {
             bytes_transferred: *bytes_transferred,
             bytes_skipped: *bytes_skipped,
         }),
-        RsyncProgressEvent::FileSkipped { .. } => session.record(FileOutcome::Done {
+        RsyncProgressEvent::FileSkipped { .. } => session.counters().record(FileOutcome::Done {
             bytes_transferred: 0,
             bytes_skipped: 0,
         }),
-        RsyncProgressEvent::FileFailed { .. } => session.record(FileOutcome::Failed),
+        RsyncProgressEvent::FileFailed { .. } => session.counters().record(FileOutcome::Failed),
         RsyncProgressEvent::FileStarted { .. }
         | RsyncProgressEvent::FileProgress { .. }
         | RsyncProgressEvent::SyncProgress { .. }
@@ -749,39 +623,14 @@ fn apply_counter_event(session: &RsyncSession, event: &RsyncProgressEvent) {
     }
 }
 
-/// Parse the first line of `rsync --version` and pull the protocol
-/// version number out of it. Returns `None` when the binary is missing
-/// (`MISSING` sentinel) or the line cannot be parsed.
-fn parse_rsync_protocol(raw: &str) -> Option<u32> {
-    let trimmed = raw.trim();
-    if trimmed == "MISSING" || trimmed.is_empty() {
-        return None;
-    }
-    // Output shape: "rsync  version 3.2.7  protocol version 31"
-    let after = trimmed.split("protocol version").nth(1)?;
-    let token = after.split_whitespace().next()?;
-    token.parse::<u32>().ok()
-}
-
 fn not_found(rsync_id: &RsyncId) -> DomainError {
     DomainError::Internal(format!("RSYNC_NOT_FOUND: rsync session {rsync_id} unknown"))
-}
-
-/// Probe of the remote `rsync --version` output.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-struct RemoteCapabilities {
-    /// Parsed rsync protocol version. `None` means the binary is
-    /// missing or the output could not be parsed.
-    rsync_protocol: Option<u32>,
 }
 
 #[cfg(test)]
 mod tests {
     use super::RsyncStatus;
-    use super::*;
-    use super::{
-        RsyncDirection, RsyncSyncUseCase, infer_direction, is_remote_spec, parse_rsync_protocol,
-    };
+    use super::{RsyncDirection, RsyncSyncUseCase, infer_direction, is_remote_spec};
     use super::{RsyncProgressEvent, apply_terminal_event};
     use crate::adapters::config::env::EnvConfig;
     use crate::adapters::id_generator::uuid::UuidIds;
@@ -886,24 +735,6 @@ mod tests {
             include: Vec::new(),
             release_when_no_subs: false,
         }
-    }
-
-    #[test]
-    fn parse_rsync_protocol_extracts_v31_from_canonical_line() {
-        let raw = "rsync  version 3.2.7  protocol version 31\n";
-        assert_eq!(parse_rsync_protocol(raw), Some(31));
-    }
-
-    #[test]
-    fn parse_rsync_protocol_returns_none_for_missing() {
-        assert_eq!(parse_rsync_protocol("MISSING"), None);
-        assert_eq!(parse_rsync_protocol(""), None);
-    }
-
-    #[test]
-    fn parse_rsync_protocol_returns_lower_for_old_rsync() {
-        let raw = "rsync  version 3.0.9  protocol version 30";
-        assert_eq!(parse_rsync_protocol(raw), Some(30));
     }
 
     /// Bug-C regression — `dst` carries the `host:` prefix → push.

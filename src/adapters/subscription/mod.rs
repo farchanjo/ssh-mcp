@@ -25,6 +25,7 @@ pub mod legacy;
 pub mod legacy_peer_progress;
 pub mod memory_peer_progress;
 pub mod memory_registry;
+pub mod mux_counters;
 pub mod replay;
 pub mod subscriber_handle;
 pub mod subscriber_lane;

@@ -331,10 +331,10 @@ mod tests {
     async fn arc_sharing_lets_producer_and_reader_observe_same_counters() {
         let repo = DashMapRsyncRepo::new();
         let entity = fresh("rs-1", "s-1");
-        entity.plan_totals(7, 0);
+        entity.counters().plan_totals(7, 0);
         repo.insert(Arc::clone(&entity)).await.expect("insert");
         // Producer-side increments propagate through Arc sharing.
-        entity.record(FileOutcome::Done {
+        entity.counters().record(FileOutcome::Done {
             bytes_transferred: 1024,
             bytes_skipped: 256,
         });
@@ -343,7 +343,7 @@ mod tests {
             .await
             .expect("get")
             .expect("present");
-        let snapshot = via_repo.snapshot();
+        let snapshot = via_repo.counters().snapshot();
         assert_eq!(snapshot.files_total, 7);
         assert_eq!(snapshot.files_done, 1);
         assert_eq!(snapshot.bytes_transferred, 1024);

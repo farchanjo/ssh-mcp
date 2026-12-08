@@ -160,6 +160,16 @@ Related: D-02, D-05, D-12, P-02, P-04, P-05, P-06, P-08. The ordered program
 is `doc/arch/quality/code-quality-roadmap.md`. Baseline: 6,237 findings on
 2026-12-07 at `acc1d06`, five recurrence items in 48 of the last 50 runs.
 
+### Amendment 2026-12-08 (program closed)
+
+Decider: the owner. The program stops after feature 025. F-08 slice 1 landed;
+`two-instance-variables` and every later item stay documented residuals with
+their master counts in the roadmap. The strict no-widening rule was upheld in
+025: five extractions were reverted because they widened existing private
+items (ChunkCopier, SessionCascade/CleanupCounts, InlineDispatcher,
+ConnectProbe). The residual policy and the pre-land gate stand for any later
+work.
+
 ## Open Decisions
 
 - Does the owner accept a 55-feature program, or should adjacent small slices

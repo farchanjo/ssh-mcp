@@ -15,7 +15,7 @@ use std::sync::Arc;
 /// Lives at the application boundary so the constructor signature
 /// stays under the strict `too_many_arguments` Clippy threshold
 /// (8 ports / 1 arg slot vs the previous 8 positional arguments).
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub struct RsyncSyncDeps<W, Sf, Sfs, R, SR, Ssh, Idg, Cfg>
 where
     W: RsyncTransportPort + 'static,

@@ -3,7 +3,7 @@
 /// One per-file outcome the transport reports back to the aggregate.
 ///
 /// Kept in the domain layer so a caller states the event instead of
-/// the counter arithmetic; [`crate::domain::rsync::RsyncSession::record`] owns the
+/// the counter arithmetic; `crate::domain::rsync_counters::RsyncCounters::record` owns the
 /// `AcqRel` increments.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum FileOutcome {
