@@ -65,7 +65,7 @@ export CARGO_BUILD_JOBS := $(JOBS)
 RUN := env -u CARGO_INCREMENTAL -u CARGO_BUILD_INCREMENTAL -u MAKEFLAGS -u MFLAGS \
 	RUSTC_WRAPPER=$(RUSTC_WRAPPER) $(CARGO)
 
-.PHONY: info dev check gates all release release-min sign install verify test test-integration ci-test fmt lint lint-dev doc tools-export tools-export-check clean
+.PHONY: info dev check gates all release release-min sign install verify test test-integration ci-test fmt lint lint-dev cpd doc tools-export tools-export-check clean
 
 # Show the effective knobs before a long run.
 info:
@@ -159,6 +159,11 @@ lint:
 # Use this while iterating; CI still runs `lint`.
 lint-dev:
 	$(RUN) clippy --all-features -- -D warnings
+
+# Manual copy-paste-detection report (PMD CPD, Rust grammar). Not part of
+# `gates` and not run in CI; requires `pmd` on PATH. Never fails the build.
+cpd:
+	pmd cpd --minimum-tokens 100 --language rust --dir src --no-fail-on-violation
 
 doc:
 	$(RUN) doc --no-deps --all-features
