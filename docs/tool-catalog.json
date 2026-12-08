@@ -954,7 +954,7 @@
     {
       "name": "ssh_sessions",
       "title": "List SSH sessions",
-      "description": "List active SSH sessions on the server.\n\nWhen to use:\n- One-shot inventory of sessions known to this server (optionally narrowed to one agent).\n- For LIVE health observation prefer `sub_open uri=session://<SESSION_ID>/health` per session \u2014 push delivers HealthEvent ticks without poll loops.\n\nWorkflow:\n1. Optional `agent_id` filter to scope the list to sessions tagged with that AGENT_ID.\n2. Optional `max_items` cap (default 500, env `SSH_MCP_LIST_MAX_ITEMS`).\n3. Each session id can be wrapped in `sub_open uri=session://<id>/health` for live monitoring; cancel via sub_close when done.\n\nStatus values: OK.\n\nErrors: STORAGE_ERROR.\n\nCost: O(N) over current sessions. Cheap to call repeatedly.",
+      "description": "List active SSH sessions on the server.\n\nWhen to use:\n- One-shot inventory of sessions known to this server (optionally narrowed to one agent).\n- Asking only how many sessions exist: pass `summary=true` for a count with no entries.\n- Just connected and trusting the transport: pass `probe=false` to skip the health round-trip; `summary=true` plus `probe=false` answers instantly.\n- For LIVE health observation prefer `sub_open uri=session://<SESSION_ID>/health` per session \u2014 push delivers HealthEvent ticks without poll loops.\n\nWorkflow:\n1. Optional `agent_id` filter to scope the list to sessions tagged with that AGENT_ID.\n2. Optional `max_items` cap (default 500, env `SSH_MCP_LIST_MAX_ITEMS`).\n3. Optional `summary=true` returns counts only; `probe=false` reports health as unknown and skips the dead-session purge.\n4. Each session id can be wrapped in `sub_open uri=session://<id>/health` for live monitoring; cancel via sub_close when done.\n\nStatus values: OK.\n\nErrors: STORAGE_ERROR.\n\nCost: O(N) over current sessions. Constant size under `summary=true`; `probe=false` removes the per-session round-trip.",
       "annotations": {
         "readOnlyHint": true,
         "destructiveHint": false,
@@ -975,11 +975,25 @@
           "default": 500,
           "format": "uint",
           "minimum": 0
+        },
+        {
+          "name": "probe",
+          "type": "['boolean', 'null']",
+          "required": false,
+          "description": "Run the per-session health probe before listing. When false, every\nsession is reported with health unknown and dead sessions are not\npurged. Default: true.",
+          "default": true
+        },
+        {
+          "name": "summary",
+          "type": "['boolean', 'null']",
+          "required": false,
+          "description": "Return the total session count only, with no per-session entries.\nDefault: false.",
+          "default": false
         }
       ],
       "additionalProperties": null,
       "defs": [],
-      "outputSchemaBytes": 2698
+      "outputSchemaBytes": 2823
     },
     {
       "name": "ssh_shell_close",

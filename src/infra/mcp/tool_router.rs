@@ -1667,7 +1667,7 @@ where
             destructive_hint = false,
             idempotent_hint = true
         ),
-        description = "List active SSH sessions on the server.\n\nWhen to use:\n- One-shot inventory of sessions known to this server (optionally narrowed to one agent).\n- For LIVE health observation prefer `sub_open uri=session://<SESSION_ID>/health` per session — push delivers HealthEvent ticks without poll loops.\n\nWorkflow:\n1. Optional `agent_id` filter to scope the list to sessions tagged with that AGENT_ID.\n2. Optional `max_items` cap (default 500, env `SSH_MCP_LIST_MAX_ITEMS`).\n3. Each session id can be wrapped in `sub_open uri=session://<id>/health` for live monitoring; cancel via sub_close when done.\n\nStatus values: OK.\n\nErrors: STORAGE_ERROR.\n\nCost: O(N) over current sessions. Cheap to call repeatedly.",
+        description = "List active SSH sessions on the server.\n\nWhen to use:\n- One-shot inventory of sessions known to this server (optionally narrowed to one agent).\n- Asking only how many sessions exist: pass `summary=true` for a count with no entries.\n- Just connected and trusting the transport: pass `probe=false` to skip the health round-trip; `summary=true` plus `probe=false` answers instantly.\n- For LIVE health observation prefer `sub_open uri=session://<SESSION_ID>/health` per session — push delivers HealthEvent ticks without poll loops.\n\nWorkflow:\n1. Optional `agent_id` filter to scope the list to sessions tagged with that AGENT_ID.\n2. Optional `max_items` cap (default 500, env `SSH_MCP_LIST_MAX_ITEMS`).\n3. Optional `summary=true` returns counts only; `probe=false` reports health as unknown and skips the dead-session purge.\n4. Each session id can be wrapped in `sub_open uri=session://<id>/health` for live monitoring; cancel via sub_close when done.\n\nStatus values: OK.\n\nErrors: STORAGE_ERROR.\n\nCost: O(N) over current sessions. Constant size under `summary=true`; `probe=false` removes the per-session round-trip.",
         output_schema = schema_for_type::<SshSessionsResult>()
     )]
     async fn ssh_sessions(
@@ -1675,24 +1675,33 @@ where
         Parameters(args): Parameters<SshSessionsArgs>,
     ) -> Result<CallToolResult, McpError> {
         let filter = args.agent_id.clone();
-        match self
-            .use_cases
-            .list_sessions
-            .execute(ListSessionsRequest {
-                filter_agent_id: args.agent_id.map(AgentId::new),
-                max_items: args.max_items,
-            })
-            .await
-        {
+        let req = list_sessions_request(args);
+        let summary = req.summary;
+        match self.use_cases.list_sessions.execute(req).await {
             Ok(outcome) => {
                 let alerts = self
                     .leak_probe
                     .as_ref()
                     .map(|p| p.current_alerts())
                     .unwrap_or_default();
-                let structured =
-                    render::connection::sessions_warned_json(&outcome, filter.as_deref(), &alerts);
-                let body = render::connection::sessions_warned_render(outcome, &alerts);
+                let (body, structured) = if summary {
+                    (
+                        render::connection::sessions_summary_render(&outcome, &alerts),
+                        render::connection::sessions_summary_json(
+                            &outcome,
+                            filter.as_deref(),
+                            &alerts,
+                        ),
+                    )
+                } else {
+                    let structured = render::connection::sessions_warned_json(
+                        &outcome,
+                        filter.as_deref(),
+                        &alerts,
+                    );
+                    let body = render::connection::sessions_warned_render(outcome, &alerts);
+                    (body, structured)
+                };
                 Ok(ok_text_structured(body, structured))
             }
             Err(err) => Ok(render_error("SSH_SESSIONS", &err)),
@@ -2759,6 +2768,17 @@ where
             args,
         )
         .await)
+    }
+}
+
+/// Map the `ssh_sessions` wire args onto the application request, applying
+/// the documented opt-in defaults (`summary=false`, `probe=true`).
+fn list_sessions_request(args: SshSessionsArgs) -> ListSessionsRequest {
+    ListSessionsRequest {
+        filter_agent_id: args.agent_id.map(AgentId::new),
+        max_items: args.max_items,
+        summary: args.summary.unwrap_or(false),
+        probe: args.probe.unwrap_or(true),
     }
 }
 
@@ -4386,6 +4406,7 @@ mod tests {
     use crate::domain::session::SessionEntity;
     use crate::domain::shell::ShellEntity;
     use crate::domain::shell_terminal::ShellTerminal;
+    use crate::infra::mcp::args::connection::SshSessionsArgs;
     use crate::infra::mcp::noop_id_lister::NoopIdLister;
     use crate::infra::mcp::render;
     use crate::infra::mcp::tool_router::Address;
@@ -5657,5 +5678,46 @@ mod tests {
         assert!(text.contains("NEXT:"), "the kept session must carry NEXT");
         let structured = result.structured_content.expect("structured present");
         assert_eq!(structured["disconnected"], false);
+    }
+
+    // --- Feature 031 — ssh_sessions opt-in flags -----------------------
+
+    #[test]
+    fn list_sessions_request_defaults_match_todays_behaviour() {
+        let args: SshSessionsArgs = serde_json::from_value(json!({})).expect("parse");
+        let req = super::list_sessions_request(args);
+        assert!(!req.summary, "summary defaults to false");
+        assert!(req.probe, "probe defaults to true");
+        assert!(req.filter_agent_id.is_none());
+        assert!(req.max_items.is_none());
+    }
+
+    #[test]
+    fn list_sessions_request_carries_both_flags() {
+        let args: SshSessionsArgs =
+            serde_json::from_value(json!({"summary": true, "probe": false, "agent_id": "a-1"}))
+                .expect("parse");
+        let req = super::list_sessions_request(args);
+        assert!(req.summary);
+        assert!(!req.probe);
+        assert_eq!(
+            req.filter_agent_id
+                .as_ref()
+                .map(crate::domain::agent_id::AgentId::as_str),
+            Some("a-1")
+        );
+    }
+
+    #[test]
+    fn ssh_sessions_description_documents_both_flags() {
+        // The descriptor is a rendered string constant in the macro output;
+        // assert the source-level sections the catalogue check greps for.
+        let source = include_str!("tool_router.rs");
+        let description = source
+            .split("fn ssh_sessions(")
+            .next()
+            .expect("ssh_sessions block");
+        assert!(description.contains("`summary=true`"));
+        assert!(description.contains("`probe=false`"));
     }
 }

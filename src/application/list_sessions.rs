@@ -13,8 +13,9 @@
 //!      bound session ids via [`SessionRepository::list_by_agent`] and resolve
 //!      each entity through [`SessionRepository::get`].
 //!    - When `None`, dump every session via [`SessionRepository::list`].
-//! 2. For each candidate, run a liveness probe via
-//!    [`SshClientPort::health_check`].
+//! 2. Unless [`ListSessionsRequest::probe`] is false, run a liveness probe
+//!    via [`SshClientPort::health_check`]. Without the probe every candidate
+//!    is reported with health unknown.
 //! 3. Healthy candidates have their probe stamps refreshed via
 //!    [`SessionRepository::update_health`] and are pushed into the result
 //!    vector.
@@ -27,7 +28,8 @@
 //!    a "showing N of M" hint; the result is then truncated to
 //!    `req.max_items.unwrap_or(default).clamp(1, cap)`, where the default and
 //!    cap come from [`ConfigPort::list_items_default`] and
-//!    [`ConfigPort::list_items_cap`].
+//!    [`ConfigPort::list_items_cap`]. Under [`ListSessionsRequest::summary`]
+//!    the entry list is emptied after the count is captured.
 //!
 //! # Concurrency contract
 //!
@@ -100,12 +102,20 @@ where
         let candidates = self
             .collect_candidates(req.filter_agent_id.as_ref())
             .await?;
-        let (mut healthy, removed_dead) = self.partition_by_health(candidates).await?;
+        let (mut healthy, removed_dead) = if req.probe {
+            self.partition_by_health(candidates).await?
+        } else {
+            (Self::without_probe(candidates), Vec::new())
+        };
         // Newest first matches the v3 ordering used by the rmcp builder.
         healthy.sort_by_key(|entry| Reverse(entry.connected_at));
         let total = healthy.len();
-        let cap = self.resolve_max_items(req.max_items);
-        healthy.truncate(cap);
+        if req.summary {
+            healthy.clear();
+        } else {
+            let cap = self.resolve_max_items(req.max_items);
+            healthy.truncate(cap);
+        }
         Ok(ListSessionsOutcome {
             healthy,
             removed_dead,
@@ -142,6 +152,19 @@ where
             }
         }
         Ok(entities)
+    }
+
+    /// Clear the stored health verdict of every candidate. Used when the
+    /// caller opted out of the probe: the entries still render, but health is
+    /// unknown rather than a stale value.
+    fn without_probe(candidates: Vec<SessionEntity>) -> Vec<SessionEntity> {
+        candidates
+            .into_iter()
+            .map(|mut candidate| {
+                candidate.healthy = None;
+                candidate
+            })
+            .collect()
     }
 
     /// Probe every candidate and split the survivors from the dead. Each dead
@@ -434,6 +457,8 @@ mod tests {
         let req = ListSessionsRequest {
             filter_agent_id: Some(agent_a.clone()),
             max_items: None,
+            summary: false,
+            probe: true,
         };
         let outcome = uc.execute(req).await.expect("execute");
         let ids: Vec<&str> = outcome.healthy.iter().map(|e| e.id.as_str()).collect();
@@ -458,6 +483,8 @@ mod tests {
         let req = ListSessionsRequest {
             filter_agent_id: Some(AgentId::new("unknown".to_string())),
             max_items: None,
+            summary: false,
+            probe: true,
         };
         let outcome = uc.execute(req).await.expect("execute");
         assert_eq!(
@@ -486,6 +513,8 @@ mod tests {
         let req = ListSessionsRequest {
             filter_agent_id: None,
             max_items: Some(2),
+            summary: false,
+            probe: true,
         };
         let outcome = uc.execute(req).await.expect("execute");
         assert_eq!(
@@ -513,6 +542,8 @@ mod tests {
         let req = ListSessionsRequest {
             filter_agent_id: None,
             max_items: Some(0),
+            summary: false,
+            probe: true,
         };
         let outcome = uc.execute(req).await.expect("execute");
         assert_eq!(outcome.healthy.len(), 1);
@@ -558,6 +589,8 @@ mod tests {
         let req = ListSessionsRequest {
             filter_agent_id: None,
             max_items: Some(100),
+            summary: false,
+            probe: true,
         };
         let outcome = uc.execute(req).await.expect("execute");
         assert_eq!(outcome.total, 6);
@@ -628,6 +661,123 @@ mod tests {
     }
 
     // --- Scenario 12 ----------------------------------------------------
+
+    #[test]
+    fn probe_false_never_calls_health_check_sync() {
+        probe_false_never_calls_health_check();
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn probe_false_never_calls_health_check() {
+        // N=100 keeps the call-count proof meaningful: with the probe on,
+        // this many sessions issue 100 sequential round-trips.
+        let (uc, ssh, repo, _clock) = build_use_case();
+        for index in 0..100 {
+            seed(&repo, entity(&format!("s-{index}"), 2024, None)).await;
+        }
+        let req = ListSessionsRequest {
+            filter_agent_id: None,
+            max_items: None,
+            summary: false,
+            probe: false,
+        };
+        let outcome = uc.execute(req).await.expect("execute");
+        assert!(
+            ssh.calls().is_empty(),
+            "probe=false must issue no SSH call at all"
+        );
+        assert_eq!(outcome.total, 100);
+        assert_eq!(outcome.healthy.len(), 100);
+        assert!(outcome.removed_dead.is_empty());
+        assert!(
+            outcome.healthy.iter().all(|entry| entry.healthy.is_none()),
+            "probe=false must report health as unknown"
+        );
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn probe_false_clears_a_stored_health_verdict() {
+        let (uc, _ssh, repo, _clock) = build_use_case();
+        let stored = entity("stale", 2025, None);
+        let stamp = stored.connected_at;
+        seed(&repo, stored.with_health(stamp, true)).await;
+        let req = ListSessionsRequest {
+            probe: false,
+            ..ListSessionsRequest::default()
+        };
+        let outcome = uc.execute(req).await.expect("execute");
+        assert_eq!(outcome.healthy.len(), 1);
+        assert_eq!(outcome.healthy[0].healthy, None);
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn summary_probes_and_purges_dead_sessions_before_counting() {
+        let (uc, ssh, repo, _clock) = build_use_case();
+        seed(&repo, entity("alive-1", 2024, None)).await;
+        seed(&repo, entity("dead", 2025, None)).await;
+        seed(&repo, entity("alive-2", 2026, None)).await;
+        // DashMap `list()` order is not stable across calls, so script the
+        // probe outcomes positionally and assert the purged set generically.
+        ssh.queue_health_ok();
+        ssh.queue_health_fail(DomainError::Transport("dead".to_string()));
+        ssh.queue_health_ok();
+        let req = ListSessionsRequest {
+            summary: true,
+            ..ListSessionsRequest::default()
+        };
+        let outcome = uc.execute(req).await.expect("execute");
+        assert_eq!(outcome.total, 2, "dead sessions must not be counted");
+        assert!(outcome.healthy.is_empty(), "summary carries no entries");
+        assert_eq!(outcome.removed_dead.len(), 1);
+        let probe_count = ssh
+            .calls()
+            .iter()
+            .filter(|c| matches!(c, FakeSshCall::HealthCheck { .. }))
+            .count();
+        assert_eq!(probe_count, 3, "summary alone must still probe");
+        let purged_id = outcome.removed_dead[0].clone();
+        let stored = repo.list().await.expect("list");
+        assert_eq!(stored.len(), 2, "the purged session must leave the repo");
+        assert!(
+            stored.iter().all(|entry| entry.id != purged_id),
+            "the removed id must no longer be stored"
+        );
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn summary_without_probe_counts_every_session() {
+        let (uc, ssh, repo, _clock) = build_use_case();
+        seed(&repo, entity("s-1", 2024, None)).await;
+        seed(&repo, entity("s-2", 2025, None)).await;
+        let req = ListSessionsRequest {
+            summary: true,
+            probe: false,
+            ..ListSessionsRequest::default()
+        };
+        let outcome = uc.execute(req).await.expect("execute");
+        assert_eq!(outcome.total, 2);
+        assert!(outcome.healthy.is_empty());
+        assert!(ssh.calls().is_empty());
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn summary_reports_the_total_before_the_cap() {
+        let (uc, ssh, repo, _clock) = build_use_case();
+        seed(&repo, entity("s-1", 2024, None)).await;
+        seed(&repo, entity("s-2", 2025, None)).await;
+        seed(&repo, entity("s-3", 2026, None)).await;
+        ssh.queue_health_ok();
+        ssh.queue_health_ok();
+        ssh.queue_health_ok();
+        let req = ListSessionsRequest {
+            max_items: Some(1),
+            summary: true,
+            ..ListSessionsRequest::default()
+        };
+        let outcome = uc.execute(req).await.expect("execute");
+        assert_eq!(outcome.total, 3, "max_items must not shrink the total");
+        assert!(outcome.healthy.is_empty());
+    }
 
     #[tokio::test(flavor = "multi_thread")]
     async fn updated_health_persists_through_the_repository() {

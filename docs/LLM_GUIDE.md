@@ -369,7 +369,7 @@ The single most important table. Pick the star-marked path whenever the host adv
 | Forward a TCP port                                 | `ssh_forward` (feature-gated)                                 |
 | Cleanup all sessions for an agent                  | `ssh_disconnect_agent`                                        |
 | Disconnect a single session cleanly                | `ssh_disconnect`                                              |
-| Discover existing SESSION_IDs                      | `ssh_sessions`                                           |
+| Discover existing SESSION_IDs                      | `ssh_sessions` (`summary=true` for a count)              |
 | Check what is still running before disconnect      | `ssh_commands`                                           |
 
 \* = preferred path (lowest latency, lowest token cost).
@@ -772,7 +772,7 @@ flowchart LR
 - **Use `?cursor=auto`** on `resources/read` so the server tracks the per-peer delta — every read returns just the new bytes.
 - **Tune `max_output_bytes`** when falling back to `ssh_shell_read`. Default is 16 KiB; cap is 1 MiB (`SSH_MCP_OUTPUT_DEFAULT_BYTES` / `SSH_MCP_OUTPUT_MAX_BYTES_CAP`).
 - **Prefer `ssh_shell_wait_for` with multi-pattern** over multiple sequential reads when branching logic depends on which prompt appears. Example: `["password:", "Permission denied", "$ "]` resolves three login outcomes in one tool call.
-- **Use `ssh_sessions` once** at the start of a long task, then trust your `SESSION_ID`s for the rest of the session.
+- **Use `ssh_sessions` once** at the start of a long task, then trust your `SESSION_ID`s for the rest of the session. When you only need the number, pass `summary=true, probe=false`: the reply is a fixed `TOTAL:` line and no health round-trip runs. Use `summary=true` alone when the count must exclude dead sessions, and `probe=false` alone when you need the entries but can accept `health: unknown`.
 - **Filter `ssh_commands` with `status="running"`** when you only care about live work — the response is shorter.
 
 ---

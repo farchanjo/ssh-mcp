@@ -27,6 +27,11 @@ use std::time::Duration;
 /// `ssh_disconnect_agent`. Improvement D — see `feat/v4.4-llm-steering`.
 const ANTI_LEAK_HINT_THRESHOLD: usize = 5;
 
+/// Successor line shared by the empty and the summary `ssh_sessions`
+/// replies: there is no entry to act on, so the only useful next step is a
+/// fresh connection.
+const NEXT_CONNECT_HINT: &str = "ssh_connect(address=..., username=..., agent_id=..., reuse=auto) (then sub_open uri=session://<SESSION_ID>/health for health monitoring)";
+
 /// Render a [`ConnectOutcome`] as the v3 `SSH_CONNECT` block.
 #[must_use]
 pub fn connect_render(outcome: ConnectOutcome) -> String {
@@ -316,9 +321,7 @@ pub fn sessions_warned_render(outcome: ListSessionsOutcome, alerts: &[LeakRiskAl
         total,
     } = outcome;
     if healthy.is_empty() && total == 0 && alerts.is_empty() {
-        return String::from(
-            "SSH_SESSIONS: OK\nCOUNT: 0\nNEXT: ssh_connect(address=..., username=..., agent_id=..., reuse=auto) (then sub_open uri=session://<SESSION_ID>/health for health monitoring)",
-        );
+        return format!("SSH_SESSIONS: OK\nCOUNT: 0\nNEXT: {NEXT_CONNECT_HINT}");
     }
     let mut out = String::with_capacity(64 + healthy.len() * 128 + alerts.len() * 96);
     out.push_str("SSH_SESSIONS: OK\nCOUNT: ");
@@ -337,6 +340,19 @@ pub fn sessions_warned_render(outcome: ListSessionsOutcome, alerts: &[LeakRiskAl
     append_anti_leak(&mut out, &healthy);
     append_leak_warnings(&mut out, alerts);
     append_next_line(&mut out, &hint_list_sessions(&healthy));
+    out
+}
+
+/// Render a count-only [`ListSessionsOutcome`] block: `TOTAL` and the
+/// successor line, with no per-session entries and no `COUNT` line.
+#[must_use]
+pub fn sessions_summary_render(outcome: &ListSessionsOutcome, alerts: &[LeakRiskAlert]) -> String {
+    let mut out = String::with_capacity(192 + alerts.len() * 96);
+    out.push_str("SSH_SESSIONS: OK\nTOTAL: ");
+    out.push_str(&outcome.total.to_string());
+    append_leak_warnings(&mut out, alerts);
+    out.push_str("\nNEXT: ");
+    out.push_str(NEXT_CONNECT_HINT);
     out
 }
 
@@ -465,14 +481,6 @@ fn append_session_item(out: &mut String, s: &SessionEntity) {
 )]
 fn append_session_flags(out: &mut String, s: &SessionEntity) {
     let show_compression = !s.compression_enabled;
-    let health_label = match s.healthy {
-        Some(true) => Some("healthy"),
-        Some(false) => Some("unhealthy"),
-        None => None,
-    };
-    if s.agent_id.is_none() && s.name.is_none() && !show_compression && health_label.is_none() {
-        return;
-    }
     out.push_str(" [");
     let mut wrote = false;
     if let Some(agent) = s.agent_id.as_ref() {
@@ -495,12 +503,14 @@ fn append_session_flags(out: &mut String, s: &SessionEntity) {
         out.push_str("compression: off");
         wrote = true;
     }
-    if let Some(label) = health_label {
-        if wrote {
-            out.push_str(", ");
-        }
-        out.push_str(label);
+    if wrote {
+        out.push_str(", ");
     }
+    out.push_str(match s.healthy {
+        Some(true) => "healthy",
+        Some(false) => "unhealthy",
+        None => "health: unknown",
+    });
     out.push(']');
 }
 
@@ -698,6 +708,29 @@ pub fn sessions_warned_json(
     })
 }
 
+/// Build the count-only structured payload mirroring
+/// [`sessions_summary_render`]. `count` keeps its meaning (entries in
+/// `sessions`, so `0`); `total` is the pre-cap session count.
+#[must_use]
+pub fn sessions_summary_json(
+    outcome: &ListSessionsOutcome,
+    filter_agent: Option<&str>,
+    alerts: &[LeakRiskAlert],
+) -> Value {
+    json!({
+        "tool":   "ssh_sessions",
+        "status": "ok",
+        "agent_id_filter": filter_agent,
+        "sessions": [],
+        "count":   0,
+        "total":   outcome.total,
+        "hint":    Value::Null,
+        "next":    Value::Null,
+        "warnings": warnings_value(alerts),
+        "summary": true,
+    })
+}
+
 fn anti_leak_text(healthy: &[SessionEntity]) -> Option<String> {
     let mut counts: HashMap<&str, usize> = HashMap::new();
     for s in healthy {
@@ -846,7 +879,10 @@ mod tests {
         ANTI_LEAK_HINT_THRESHOLD, connect_render, disconnect_agent_render, disconnect_render,
         list_sessions_render,
     };
-    use super::{list_sessions_structured, sessions_warned_json, sessions_warned_render};
+    use super::{
+        list_sessions_structured, sessions_summary_json, sessions_summary_render,
+        sessions_warned_json, sessions_warned_render,
+    };
     use crate::adapters::lifecycle::leak_risk_severity::LeakRiskSeverity;
     use crate::application::disconnect_agent_outcome::DisconnectAgentOutcome;
     use crate::application::disconnect_outcome::DisconnectOutcome;
@@ -900,6 +936,143 @@ mod tests {
         assert!(body.starts_with("SSH_SESSIONS: OK\nCOUNT: 0"));
         assert!(body.contains("NEXT: ssh_connect("));
         assert!(body.contains("sub_open uri=session://"));
+    }
+
+    // --- Feature 031 — summary and probe opt-ins -----------------------
+
+    #[test]
+    fn summary_render_emits_total_and_no_count_line_at_n_100() {
+        let outcome = ListSessionsOutcome {
+            healthy: vec![],
+            removed_dead: vec![],
+            total: 100,
+        };
+        let body = sessions_summary_render(&outcome, &[]);
+        assert_eq!(
+            body,
+            "SSH_SESSIONS: OK\nTOTAL: 100\nNEXT: ssh_connect(address=..., username=..., agent_id=..., reuse=auto) (then sub_open uri=session://<SESSION_ID>/health for health monitoring)"
+        );
+        assert!(!body.contains("COUNT:"), "summary must omit COUNT: {body}");
+        assert!(
+            body.len() < 500,
+            "summary reply must stay under 500 B, got {}",
+            body.len()
+        );
+    }
+
+    #[test]
+    fn summary_render_reports_zero_for_an_empty_repository() {
+        let outcome = ListSessionsOutcome {
+            healthy: vec![],
+            removed_dead: vec![],
+            total: 0,
+        };
+        let body = sessions_summary_render(&outcome, &[]);
+        assert!(body.starts_with("SSH_SESSIONS: OK\nTOTAL: 0\n"), "{body}");
+    }
+
+    #[test]
+    fn summary_render_at_n_3_is_the_exact_block() {
+        let outcome = ListSessionsOutcome {
+            healthy: vec![],
+            removed_dead: vec![],
+            total: 3,
+        };
+        let body = sessions_summary_render(&outcome, &[]);
+        assert_eq!(
+            body,
+            "SSH_SESSIONS: OK\nTOTAL: 3\nNEXT: ssh_connect(address=..., username=..., agent_id=..., reuse=auto) (then sub_open uri=session://<SESSION_ID>/health for health monitoring)"
+        );
+    }
+
+    #[test]
+    fn summary_render_appends_warn_lines() {
+        let outcome = ListSessionsOutcome {
+            healthy: vec![],
+            removed_dead: vec![],
+            total: 1,
+        };
+        let alerts = vec![warn_alert(ResourceKind::Shell, "leaky", 2_500)];
+        let body = sessions_summary_render(&outcome, &alerts);
+        assert!(
+            body.contains("WARN: SUB_LEAK_RISK shell://leaky/output"),
+            "{body}"
+        );
+        assert!(
+            body.ends_with("sub_open uri=session://<SESSION_ID>/health for health monitoring)")
+        );
+    }
+
+    #[test]
+    fn summary_json_empties_sessions_and_keeps_count_total_meanings() {
+        let outcome = ListSessionsOutcome {
+            healthy: vec![],
+            removed_dead: vec![],
+            total: 100,
+        };
+        let json = sessions_summary_json(&outcome, Some("agent-A"), &[]);
+        assert_eq!(json["tool"], "ssh_sessions");
+        assert_eq!(json["status"], "ok");
+        assert_eq!(json["agent_id_filter"], "agent-A");
+        assert_eq!(json["sessions"].as_array().expect("array").len(), 0);
+        assert_eq!(json["count"], 0);
+        assert_eq!(json["total"], 100);
+        assert_eq!(json["summary"], true);
+        assert!(json["warnings"].as_array().expect("warnings").is_empty());
+    }
+
+    #[test]
+    fn probe_false_renders_unknown_health_per_entry() {
+        let mut session = sample_session("s-1", None);
+        session.healthy = None;
+        let outcome = ListSessionsOutcome {
+            healthy: vec![session],
+            removed_dead: vec![],
+            total: 1,
+        };
+        let body = sessions_warned_render(outcome, &[]);
+        assert!(body.contains("health: unknown"), "{body}");
+        assert!(!body.contains("healthy]"), "{body}");
+    }
+
+    #[test]
+    fn probe_false_render_emits_unknown_health_lines_at_n_3() {
+        let mut sessions: Vec<SessionEntity> = ["s-3", "s-2", "s-1"]
+            .iter()
+            .map(|id| sample_session(id, None))
+            .collect();
+        for session in &mut sessions {
+            session.healthy = None;
+        }
+        let outcome = ListSessionsOutcome {
+            healthy: sessions,
+            removed_dead: vec![],
+            total: 3,
+        };
+        let body = sessions_warned_render(outcome, &[]);
+        assert_eq!(
+            body,
+            "SSH_SESSIONS: OK\nCOUNT: 3\n\
+             - s-3 alice@h.example.com [health: unknown]\n\
+             - s-2 alice@h.example.com [health: unknown]\n\
+             - s-1 alice@h.example.com [health: unknown]\n\
+             NEXT: sub_open uri=session://s-3/health | ssh_disconnect(session_id=s-3)"
+        );
+    }
+
+    #[test]
+    fn probe_false_structured_health_is_null() {
+        let mut session = sample_session("s-1", None);
+        session.healthy = None;
+        let outcome = ListSessionsOutcome {
+            healthy: vec![session],
+            removed_dead: vec![],
+            total: 1,
+        };
+        let json = sessions_warned_json(&outcome, None, &[]);
+        let entry = &json["sessions"][0];
+        assert!(entry["healthy"].is_null(), "healthy must be null: {entry}");
+        assert!(entry.get("session_id").is_some());
     }
 
     #[test]

@@ -59,6 +59,22 @@ const fn default_max_items() -> Option<usize> {
     Some(500)
 }
 
+#[expect(
+    clippy::unnecessary_wraps,
+    reason = "serde requires the fn return type to match the field type Option<T>"
+)]
+const fn default_summary() -> Option<bool> {
+    Some(false)
+}
+
+#[expect(
+    clippy::unnecessary_wraps,
+    reason = "serde requires the fn return type to match the field type Option<T>"
+)]
+const fn default_probe() -> Option<bool> {
+    Some(true)
+}
+
 /// Tool-input schema for `ssh_connect` with every subschema inlined.
 ///
 /// Hosts that project MCP schemas onto a narrower dialect may forward only
@@ -93,6 +109,17 @@ pub struct SshSessionsArgs {
     /// `SSH_MCP_LIST_MAX_ITEMS` / `SSH_MCP_LIST_MAX_ITEMS_CAP`.
     #[schemars(default = "default_max_items")]
     pub max_items: Option<usize>,
+
+    /// Return the total session count only, with no per-session entries.
+    /// Default: false.
+    #[schemars(default = "default_summary")]
+    pub summary: Option<bool>,
+
+    /// Run the per-session health probe before listing. When false, every
+    /// session is reported with health unknown and dead sessions are not
+    /// purged. Default: true.
+    #[schemars(default = "default_probe")]
+    pub probe: Option<bool>,
 }
 
 #[cfg(test)]
@@ -223,6 +250,20 @@ mod tests {
             Some(&Value::from(500_usize))
         );
         assert!(property_default(&schema_json, "agent_id").is_none());
+    }
+
+    #[test]
+    fn ssh_list_sessions_schema_emits_flag_defaults() {
+        let schema = schema_for!(SshSessionsArgs);
+        let schema_json = serde_json::to_value(&schema).expect("schema -> json");
+        assert_eq!(
+            property_default(&schema_json, "summary"),
+            Some(&Value::from(false))
+        );
+        assert_eq!(
+            property_default(&schema_json, "probe"),
+            Some(&Value::from(true))
+        );
     }
 
     #[test]

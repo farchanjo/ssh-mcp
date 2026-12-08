@@ -13,7 +13,7 @@ import time
 
 import pytest
 
-from helpers.mcp_client import McpClient, call_tool_text, make_session_id
+from helpers.mcp_client import McpClient, call_tool_pair, call_tool_text, make_session_id
 from helpers.parse_block import parse_block
 
 
@@ -87,6 +87,127 @@ def test_stdio_connect_disconnect_roundtrip(stdio_client: McpClient, ssh_target)
 
     text = call_tool_text(stdio_client, "ssh_disconnect", {"session_id": sid})
     assert parse_block(text).get("__status") == "OK"
+
+
+def _open_three_sessions(
+    stdio_client: McpClient, ssh_target, agent_id: str
+) -> list[str]:
+    """Open three forced-new sessions bound to ``agent_id`` and return their ids."""
+    session_ids = []
+    for index in range(3):
+        text = call_tool_text(
+            stdio_client,
+            "ssh_connect",
+            ssh_target.connect_args(agent_id=agent_id, name=f"{agent_id}-{index}"),
+        )
+        parsed = parse_block(text)
+        assert parsed.get("__status") == "OK", text
+        session_id = parsed.get("session_id")
+        assert session_id, text
+        session_ids.append(session_id)
+    return session_ids
+
+
+def _disconnect_sessions(stdio_client: McpClient, session_ids: list[str]) -> None:
+    for session_id in session_ids:
+        call_tool_text(stdio_client, "ssh_disconnect", {"session_id": session_id})
+
+
+@pytest.mark.requires_sshd
+def test_stdio_list_sessions_default_shape_keeps_probed_entries(
+    stdio_client: McpClient, ssh_target
+) -> None:
+    """Feature 031: the default call renders and probes every entry."""
+    session_ids = _open_three_sessions(stdio_client, ssh_target, "stdio-list-default")
+    try:
+        text, structured, _ = call_tool_pair(
+            stdio_client, "ssh_sessions", {"agent_id": "stdio-list-default"}
+        )
+        parsed = parse_block(text)
+        assert parsed.get("__status") == "OK", text
+        assert parsed.get("count") == 3, text
+        assert "COUNT: 3" in text
+        assert "TOTAL:" not in text
+        assert structured is not None
+        entries = structured["sessions"]
+        assert len(entries) == 3, structured
+        assert structured["count"] == 3
+        assert structured["total"] == 3
+        assert "summary" not in structured
+        assert all(entry.get("healthy") is True for entry in entries), entries
+        assert {entry["session_id"] for entry in entries} == set(session_ids)
+    finally:
+        _disconnect_sessions(stdio_client, session_ids)
+
+
+@pytest.mark.requires_sshd
+def test_stdio_list_sessions_summary_returns_counts_only(
+    stdio_client: McpClient, ssh_target
+) -> None:
+    """Feature 031: ``summary=true`` answers TOTAL and no entries."""
+    session_ids = _open_three_sessions(stdio_client, ssh_target, "stdio-list-summary")
+    try:
+        text, structured, _ = call_tool_pair(
+            stdio_client,
+            "ssh_sessions",
+            {"agent_id": "stdio-list-summary", "summary": True},
+        )
+        assert "TOTAL: 3" in text, text
+        assert "COUNT:" not in text, text
+        assert structured is not None
+        assert structured["sessions"] == []
+        assert structured["count"] == 0
+        assert structured["total"] == 3
+        assert structured["summary"] is True
+    finally:
+        _disconnect_sessions(stdio_client, session_ids)
+
+
+@pytest.mark.requires_sshd
+def test_stdio_list_sessions_probe_false_reports_unknown_health(
+    stdio_client: McpClient, ssh_target
+) -> None:
+    """Feature 031: ``probe=false`` skips the probe and renders unknown health."""
+    session_ids = _open_three_sessions(stdio_client, ssh_target, "stdio-list-noprobe")
+    try:
+        text, structured, _ = call_tool_pair(
+            stdio_client,
+            "ssh_sessions",
+            {"agent_id": "stdio-list-noprobe", "probe": False},
+        )
+        assert text.count("health: unknown") == 3, text
+        assert structured is not None
+        entries = structured["sessions"]
+        assert len(entries) == 3, structured
+        assert structured["count"] == 3
+        assert structured["total"] == 3
+        assert all("healthy" in entry and entry["healthy"] is None for entry in entries), entries
+        assert {entry["session_id"] for entry in entries} == set(session_ids)
+    finally:
+        _disconnect_sessions(stdio_client, session_ids)
+
+
+@pytest.mark.requires_sshd
+def test_stdio_list_sessions_summary_without_probe_counts_every_session(
+    stdio_client: McpClient, ssh_target
+) -> None:
+    """Feature 031: both opt-ins together still report the full total."""
+    session_ids = _open_three_sessions(stdio_client, ssh_target, "stdio-list-both")
+    try:
+        text, structured, _ = call_tool_pair(
+            stdio_client,
+            "ssh_sessions",
+            {"agent_id": "stdio-list-both", "summary": True, "probe": False},
+        )
+        assert "TOTAL: 3" in text, text
+        assert "COUNT:" not in text, text
+        assert structured is not None
+        assert structured["sessions"] == []
+        assert structured["count"] == 0
+        assert structured["total"] == 3
+        assert structured["summary"] is True
+    finally:
+        _disconnect_sessions(stdio_client, session_ids)
 
 
 @pytest.mark.requires_sshd

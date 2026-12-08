@@ -193,9 +193,33 @@ List active SSH sessions with health-check metadata.
 | Field | Type | Default | Description |
 |-------|------|---------|-------------|
 | `agent_id` | `string?` | — | Filter to a single `AGENT_ID`. Omit to list every agent. |
-| `max_items` | `usize?` | `500` | Cap entries (env `SSH_MCP_LIST_MAX_ITEMS`, hard cap `SSH_MCP_LIST_MAX_ITEMS_CAP=10000`). |
+| `max_items` | `usize?` | `500` | Cap entries (env `SSH_MCP_LIST_MAX_ITEMS`, hard cap `SSH_MCP_LIST_MAX_ITEMS_CAP=10000`). Ignored under `summary=true`. |
+| `summary` | `bool?` | `false` | Count only: no per-session entries. See [Summary](#ssh_sessions-summary). |
+| `probe` | `bool?` | `true` | Run the per-session health probe. `false` skips it, reports health as unknown and purges nothing. See [Skipping the probe](#ssh_sessions-skipping-the-probe). |
 
-The tool runs an `echo 1` health probe against every candidate session and removes any that fail before returning. The whole probe is bounded end to end by the 10 s health-probe timeout, including the channel open and the exec request; a timeout counts as a failed probe and the session is purged. Each successful probe also fires a `HealthEvent::Healthy` so subscribers of `session://<id>/health` see a fresh tick.
+By default the tool runs an `echo 1` health probe against every candidate session and removes any that fail before returning. The whole probe is bounded end to end by the 10 s health-probe timeout, including the channel open and the exec request; a timeout counts as a failed probe and the session is purged. Each successful probe also fires a `HealthEvent::Healthy` so subscribers of `session://<id>/health` see a fresh tick. Omitting both flags keeps the reply byte-identical to earlier releases.
+
+<a id="ssh_sessions-summary"></a>
+**Summary (`summary=true`)**: return the count only. No per-session entries are rendered, and the structured twin carries `sessions: []`, `count: 0`, `total: <n>`, `summary: true` and `next: null`. `count` keeps its usual meaning (entries in `sessions`, so `0`); `total` is the pre-cap count and `max_items` is not applied. The probe still runs unless `probe=false`, so a dead session is purged before the count. The text line still carries the `ssh_connect(...)` successor.
+
+```
+SSH_SESSIONS: OK
+TOTAL: 3
+NEXT: ssh_connect(address=..., username=..., agent_id=..., reuse=auto) (then sub_open uri=session://<SESSION_ID>/health for health monitoring)
+```
+
+<a id="ssh_sessions-skipping-the-probe"></a>
+**Skipping the probe (`probe=false`)**: no health round-trip runs and no session is purged. Every entry reports `health: unknown` in the text block and `healthy: null` in the structured twin. The count may include sessions that died since the last probed list, so treat it as a snapshot of the repository, not as liveness.
+
+```
+SSH_SESSIONS: OK
+COUNT: 2
+- a3f2b1d7-... alice@prod-db:22 [agent: host, health: unknown]
+- 9b1c2d3e-... alice@stage-db:22 [agent: host, name: stage, health: unknown]
+NEXT: sub_open uri=session://a3f2b1d7-.../health | ssh_disconnect(session_id=a3f2b1d7-...)
+```
+
+For "how many sessions", pass `summary=true, probe=false` for an instant answer, or `summary=true` alone when the count must exclude dead sessions. Latency with `probe=false` is independent of the session count; a summary reply is a fixed size.
 
 **Status values**: `OK`.
 
@@ -208,7 +232,7 @@ COUNT: 2
 NEXT: ssh_disconnect_agent(agent_id=host) | ssh_disconnect(session_id=a3f2b1d7-...)
 ```
 
-Each item is `<SESSION_ID> <username>@<host>` followed by an optional `[…]` annotation block. Annotations include any of `agent: <id>`, `name: <label>`, `compression: off`, and the health label (`healthy` / `unhealthy`). When `max_items` truncates, the COUNT line becomes `COUNT: N (showing N of M)`. When >5 healthy sessions are owned by one `agent_id`, an anti-leak `HINT: agent 'X' owns N sessions; consider ssh_disconnect_agent to bulk-cleanup` line is appended. v4.6 `NEXT:` is emitted on non-empty lists (suggesting `ssh_disconnect_agent` when an agent owns sessions, else `ssh_disconnect`); empty list (`COUNT: 0`) omits `NEXT:`.
+Each item is `<SESSION_ID> <username>@<host>` followed by an optional `[…]` annotation block. Annotations include any of `agent: <id>`, `name: <label>`, `compression: off`, and the health label (`healthy` / `unhealthy` / `health: unknown`). When `max_items` truncates, the COUNT line becomes `COUNT: N (showing N of M)`. When >5 healthy sessions are owned by one `agent_id`, an anti-leak `HINT: agent 'X' owns N sessions; consider ssh_disconnect_agent to bulk-cleanup` line is appended. v4.6 `NEXT:` is emitted on non-empty lists (suggesting `ssh_disconnect_agent` when an agent owns sessions, else `ssh_disconnect`). An empty list (`COUNT: 0`) with no pending leak warnings emits the same `ssh_connect(...)` successor as the summary block, and the structured `next` is `null` for an empty list and in summary mode — only the text line carries that successor in those two cases.
 
 **Wire codes**: `STORAGE_ERROR` (none on the happy path).
 

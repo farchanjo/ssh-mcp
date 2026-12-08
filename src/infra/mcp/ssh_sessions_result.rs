@@ -23,6 +23,9 @@ pub struct SshSessionsResult {
     /// Total session count before the request `max_items` cap was
     /// applied (may exceed `count`).
     pub total: usize,
+    /// `true` when the reply is a count-only summary; absent otherwise.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub summary: Option<bool>,
     /// Anti-leak nudge surfaced when one agent owns more than the
     /// configured threshold of sessions.
     #[serde(skip_serializing_if = "Option::is_none")]

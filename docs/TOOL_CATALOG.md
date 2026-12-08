@@ -4,7 +4,7 @@ Exported from a live `tools/list` handshake by `scripts/export_tool_catalog.py`.
 
 - Server: `ssh-mcp` 7.2.0
 - Tools: 39
-- Parameter descriptions: 141
+- Parameter descriptions: 143
 
 | Tool | Title | Params | Description bytes |
 | --- | --- | --- | --- |
@@ -29,7 +29,7 @@ Exported from a live `tools/list` handshake by `scripts/export_tool_catalog.py`.
 | `ssh_rsync_cancel` | Cancel an in-flight rsync session | 1 | 875 |
 | `ssh_rsync_stats` | Get rsync session stats | 1 | 1101 |
 | `ssh_run` | Run remote command (one-shot) | 10 | 2071 |
-| `ssh_sessions` | List SSH sessions | 2 | 694 |
+| `ssh_sessions` | List SSH sessions | 4 | 1112 |
 | `ssh_shell_close` | Close PTY shell | 1 | 1108 |
 | `ssh_shell_open` | Open PTY shell | 8 | 1501 |
 | `ssh_shell_press` | Send keystroke to PTY | 6 | 1670 |
@@ -928,18 +928,21 @@ List active SSH sessions on the server.
 
 When to use:
 - One-shot inventory of sessions known to this server (optionally narrowed to one agent).
+- Asking only how many sessions exist: pass `summary=true` for a count with no entries.
+- Just connected and trusting the transport: pass `probe=false` to skip the health round-trip; `summary=true` plus `probe=false` answers instantly.
 - For LIVE health observation prefer `sub_open uri=session://<SESSION_ID>/health` per session — push delivers HealthEvent ticks without poll loops.
 
 Workflow:
 1. Optional `agent_id` filter to scope the list to sessions tagged with that AGENT_ID.
 2. Optional `max_items` cap (default 500, env `SSH_MCP_LIST_MAX_ITEMS`).
-3. Each session id can be wrapped in `sub_open uri=session://<id>/health` for live monitoring; cancel via sub_close when done.
+3. Optional `summary=true` returns counts only; `probe=false` reports health as unknown and skips the dead-session purge.
+4. Each session id can be wrapped in `sub_open uri=session://<id>/health` for live monitoring; cancel via sub_close when done.
 
 Status values: OK.
 
 Errors: STORAGE_ERROR.
 
-Cost: O(N) over current sessions. Cheap to call repeatedly.
+Cost: O(N) over current sessions. Constant size under `summary=true`; `probe=false` removes the per-session round-trip.
 
 ### Parameters
 
@@ -947,6 +950,8 @@ Cost: O(N) over current sessions. Cheap to call repeatedly.
 | --- | --- | --- | --- | --- |
 | `agent_id` | `['string', 'null']` | no | — | `AGENT_ID` returned from `ssh_connect`. Optional filter; when omitted returns sessions from every agent on this server. |
 | `max_items` | `['integer', 'null']` | no | — | Maximum entries returned. Default: 500. Cap: 10000. Env: `SSH_MCP_LIST_MAX_ITEMS` / `SSH_MCP_LIST_MAX_ITEMS_CAP`. |
+| `probe` | `['boolean', 'null']` | no | — | Run the per-session health probe before listing. When false, every session is reported with health unknown and dead sessions are not purged. Default: true. |
+| `summary` | `['boolean', 'null']` | no | — | Return the total session count only, with no per-session entries. Default: false. |
 
 ## `ssh_shell_close`
 

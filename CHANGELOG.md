@@ -7,10 +7,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-Code-quality only: **no wire, behaviour, config or default change**. Tool names,
-argument names, response keys, env vars, error codes and push schemes stay as
-they are; the public library paths of the renamed functions and the moved types
-changed.
+Wire-additive and code-quality: existing tool names, argument names, response
+keys, env vars, error codes, push schemes and defaults stay as they are. Two
+opt-in `ssh_sessions` arguments are added; the public library paths of the
+renamed functions and the moved types changed.
+
+### Added
+
+- **`ssh_sessions` gains the opt-in `summary` and `probe` arguments.**
+  `summary=true` returns a count only — `TOTAL: <n>` in the text block and
+  `sessions: []`, `count: 0`, `total: <n>`, `summary: true` in the structured
+  twin — and `probe=false` skips the health round-trip, reports
+  `health: unknown` (`healthy: null`) per entry and purges no session. Both
+  default to today's behaviour, so an unchanged call is byte-identical. A
+  summary reply is a fixed size and the `probe=false` latency does not grow
+  with the session count, which makes a fan-out inventory cheap
+  (`src/application/list_sessions.rs`,
+  `src/infra/mcp/render/connection.rs`; [ADR 0022](doc/arch/adr/0022-make-ssh-sessions-cheap-under-many-sessions-with-opt-in.md)).
 
 ### Changed
 
