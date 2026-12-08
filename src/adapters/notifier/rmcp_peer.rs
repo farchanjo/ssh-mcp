@@ -363,7 +363,7 @@ mod tests {
     fn _assert_send_sync<T: Send + Sync>() {}
 
     #[test]
-    fn rmcp_notifier_is_send_sync() {
+    fn notifier_send_sync() {
         _assert_send_sync::<RmcpNotifier>();
     }
 

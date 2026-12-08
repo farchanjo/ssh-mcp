@@ -339,7 +339,7 @@ mod tests {
         use super::*;
 
         #[test]
-        fn test_default_is_empty() {
+        fn default_is_empty() {
             let buf = RingBuffer::default();
             assert!(buf.data.is_empty());
         }

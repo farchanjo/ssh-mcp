@@ -382,7 +382,7 @@ mod tests {
     }
 
     #[test]
-    fn leak_watcher_config_default_values() {
+    fn config_default_values() {
         let c = LeakWatcherConfig::default();
         assert_eq!(c.warn_after_s, 2);
         assert_eq!(c.kill_after_s, 0);
