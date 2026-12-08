@@ -10,7 +10,7 @@
 
 const GUARD: &str = include_str!("../src/application/resource_guard.rs");
 const SUBSCRIBE: &str = include_str!("../src/application/subscribe_resource.rs");
-const SUBSCRIBE_ADMIN: &str = include_str!("../src/application/subscription_admin.rs");
+const SUBSCRIBE_ADMIN: &str = include_str!("../src/application/subscription_admin/subscribe.rs");
 const API: &str = include_str!("../docs/API.md");
 const OPERATIONS: &str = include_str!("../docs/OPERATIONS.md");
 const LLM_GUIDE: &str = include_str!("../docs/LLM_GUIDE.md");

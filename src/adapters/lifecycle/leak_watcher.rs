@@ -8,6 +8,9 @@
 //! (the rmcp tool layer, the NDJSON daemon, integration tests) can
 //! subscribe without contention.
 //!
+//! The alert vocabulary, its severity tiers and the probe trait live in
+//! [`crate::adapters::lifecycle::leak_risk`].
+//!
 //! Optional hard-close: when `SSH_SUB_LEAK_RISK_KILL_S` (default 0)
 //! is set to a value >= 1, the watcher additionally calls
 //! [`LifecyclePolicyPort::force_close`] once a resource crosses that
@@ -30,10 +33,11 @@ use crate::adapters::clock::system::SystemClock;
 use crate::adapters::config::internal::{
     resolve_sub_leak_risk_kill_s, resolve_sub_leak_risk_warn_s,
 };
+use crate::adapters::lifecycle::leak_risk::{LeakRiskAlert, LeakRiskSeverity, LeakWatcherProbe};
 use crate::adapters::lifecycle::refcount::{
     CLOSED_RETENTION_MS, LifecycleScanEntry, RefcountedLifecycleAdapter,
 };
-use crate::application::read_resource::{canonical_uri, parse_uri};
+use crate::application::read_resource::parse_uri;
 use crate::domain::lifecycle::LifecycleState;
 use crate::ports::clock::ClockPort;
 use crate::ports::lifecycle_policy::LifecyclePolicyPort;
@@ -54,30 +58,6 @@ pub const LEAK_BROADCAST_CAPACITY: usize = 256;
 /// integration tests use shorter intervals so the test harness stays
 /// snappy.
 pub const DEFAULT_SCAN_INTERVAL: Duration = Duration::from_secs(1);
-
-/// Alert emitted when a resource crosses the warn / kill threshold.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct LeakRiskAlert {
-    /// Resource scheme.
-    pub kind: ResourceKind,
-    /// Resource id portion of the URI.
-    pub resource_id: String,
-    /// Age of the resource (milliseconds) at the moment of detection.
-    pub age_ms: u64,
-    /// Severity tier — `Warn` fires at `SSH_SUB_LEAK_RISK_WARN_S`,
-    /// `Kill` fires at `SSH_SUB_LEAK_RISK_KILL_S` (when >= 1).
-    pub severity: LeakRiskSeverity,
-}
-
-/// Severity tier.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub enum LeakRiskSeverity {
-    /// `WARN: SUB_LEAK_RISK` — resource stayed Owned past the warn
-    /// threshold.
-    Warn,
-    /// Hard-close fired through `force_close`.
-    Kill,
-}
 
 /// Configuration for [`LeakWatcher`].
 #[derive(Debug, Clone, Copy)]
@@ -104,25 +84,6 @@ impl Default for LeakWatcherConfig {
 /// shape used by the lifecycle adapter so a single alert per resource
 /// is tracked even if the watcher fires repeatedly.
 type AlertKey = (ResourceKind, String);
-
-/// Read-only snapshot of currently-flagged resources.
-///
-/// Implemented by [`LeakWatcher`] in production and by fakes in tests
-/// so list-style render paths can attach `WARN: SUB_LEAK_RISK ...`
-/// lines without depending on the concrete adapter.
-pub trait LeakWatcherProbe: Send + Sync + 'static {
-    /// Return every alert currently in effect. Order is unspecified —
-    /// callers that need stable ordering should sort by `(kind, resource_id)`.
-    fn current_alerts(&self) -> Vec<LeakRiskAlert>;
-
-    /// Return the alert in effect for `(kind, resource_id)` if any.
-    fn alert_for(&self, kind: ResourceKind, resource_id: &str) -> Option<LeakRiskAlert>;
-
-    /// Return the alert in effect for the resource addressed by
-    /// `canonical_uri` (e.g. `shell://abc/output`). `None` when the URI
-    /// is unparseable or no alert is in effect.
-    fn alert_for_uri(&self, uri: &str) -> Option<LeakRiskAlert>;
-}
 
 /// Live watcher.
 ///
@@ -209,14 +170,6 @@ impl LeakWatcherProbe for LeakWatcher {
         let parsed = parse_uri(uri).ok()?;
         self.alert_for(parsed.kind, &parsed.id)
     }
-}
-
-/// Build the canonical URI for the resource flagged by `alert`. Helper
-/// shared by the leak-warn bridge + list render injection so both
-/// surfaces emit the same `shell://<id>/output` form.
-#[must_use]
-pub fn alert_canonical_uri(alert: &LeakRiskAlert) -> String {
-    canonical_uri(alert.kind, &alert.resource_id)
 }
 
 /// Bundled handle — cancelling the token + awaiting the task is the
@@ -557,18 +510,6 @@ mod tests {
     }
 
     #[test]
-    fn leak_risk_alert_eq_is_field_wise() {
-        let a = super::LeakRiskAlert {
-            kind: ResourceKind::Shell,
-            resource_id: "x".to_string(),
-            age_ms: 1_000,
-            severity: LeakRiskSeverity::Warn,
-        };
-        let b = a.clone();
-        assert_eq!(a, b);
-    }
-
-    #[test]
     fn classify_returns_none_when_resource_has_one_subscriber() {
         // sub_count > 0 means the resource is observed; no leak risk.
         let e = entry(LifecycleState::Observed, 1, 30_000, false);
@@ -577,7 +518,7 @@ mod tests {
 
     // -- v5 Phase 3 — LeakWatcherProbe surface ---------------------------
 
-    use super::{LeakWatcherProbe, alert_canonical_uri};
+    use super::LeakWatcherProbe;
 
     #[tokio::test(flavor = "multi_thread")]
     async fn probe_current_alerts_reflects_active_warning() {
@@ -705,17 +646,6 @@ mod tests {
         );
         handle.cancel.cancel();
         let _ = handle.task.await;
-    }
-
-    #[test]
-    fn alert_canonical_uri_emits_canonical_form() {
-        let alert = super::LeakRiskAlert {
-            kind: ResourceKind::Command,
-            resource_id: "abc".to_string(),
-            age_ms: 1_000,
-            severity: super::LeakRiskSeverity::Warn,
-        };
-        assert_eq!(alert_canonical_uri(&alert), "command://abc/output");
     }
 
     #[test]

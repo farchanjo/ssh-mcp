@@ -49,8 +49,8 @@ Feature: Russh Advisory Upgrade
   Scenario: FR-006 The channel-open retry classification reads the typed error, and a resource shortage is transient
     Given the feature specification mandates "the retry classification reads the typed error and a resource shortage is transient"
     When  the implementation satisfies: the classifier matches the three exhaustion reasons on russh::Error and every other value fails through
-    Then  the observable contract holds: proved by crate::adapters::ssh::internal::client::tests::transient_open_errors::exhaustion_reasons_are_transient
-    And   the observable contract holds: proved by crate::adapters::ssh::internal::client::tests::transient_open_errors::other_reasons_and_errors_are_not_transient
+    Then  the observable contract holds: proved by crate::adapters::ssh::internal::command::tests::transient_open_errors::exhaustion_reasons_are_transient
+    And   the observable contract holds: proved by crate::adapters::ssh::internal::command::tests::transient_open_errors::other_reasons_and_errors_are_not_transient
 
   Scenario: FR-007 The project gate is green on the new library
     Given the feature specification mandates "the project gate is green on the new library"

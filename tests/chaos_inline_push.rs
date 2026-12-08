@@ -66,7 +66,7 @@ use ssh_mcp::adapters::config::internal::INLINE_PUSH_DAEMON_RELAY_ENV_VAR;
 use ssh_mcp::adapters::id_generator::uuid::UuidIds;
 use ssh_mcp::adapters::subscription::lane_bridge::LaneFanoutBridge;
 use ssh_mcp::adapters::subscription::subscriber_lane::{LaneState, SubscriberLaneAdapter};
-use ssh_mcp::application::subscription_admin::{SubscribeRequest, SubscribeUseCase};
+use ssh_mcp::application::subscription_admin::subscribe::{SubscribeRequest, SubscribeUseCase};
 use ssh_mcp::domain::error::DomainError;
 use ssh_mcp::domain::ids::PeerId;
 use ssh_mcp::domain::inline_payload::InlinePayload;

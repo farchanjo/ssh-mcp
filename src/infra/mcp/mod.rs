@@ -11,7 +11,7 @@
 //! - [`resource_handlers`] — adapters between rmcp `resources/*` payloads
 //!   and the corresponding `crate::application::*_resource` use cases.
 //! - [`peer_handle`] — re-exports the
-//!   [`crate::adapters::notifier::rmcp_peer::RmcpPeerHandle`] +
+//!   [`crate::adapters::notifier::rmcp_peer_handle::RmcpPeerHandle`] +
 //!   [`crate::adapters::notifier::rmcp_peer::PeerTable`] used by the
 //!   subscribe/read paths.
 //! - [`args`] — H16 stub argument structs (one per tool); H17 fills v3

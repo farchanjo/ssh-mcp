@@ -37,9 +37,8 @@ use tokio::task::JoinHandle;
 use tokio_util::sync::CancellationToken;
 use tracing::trace;
 
-use crate::adapters::lifecycle::leak_watcher::{
-    LeakRiskAlert, LeakRiskSeverity, LeakWatcher, alert_canonical_uri,
-};
+use crate::adapters::lifecycle::leak_risk::{LeakRiskAlert, LeakRiskSeverity, alert_canonical_uri};
+use crate::adapters::lifecycle::leak_watcher::LeakWatcher;
 use crate::infra::mcp::progress::ProgressEmitter;
 
 /// Bundled handle for a spawned [`LeakWarnBridge`]. Cancelling the
@@ -205,9 +204,8 @@ const _UNUSED_DURATION_KEEPALIVE: Duration = Duration::from_millis(0);
 )]
 mod tests {
     use super::{LeakWarnBridgeHandle, progress_value, severity_label, spawn_bridge_with_receiver};
-    use crate::adapters::lifecycle::leak_watcher::{
-        LEAK_BROADCAST_CAPACITY, LeakRiskAlert, LeakRiskSeverity,
-    };
+    use crate::adapters::lifecycle::leak_risk::{LeakRiskAlert, LeakRiskSeverity};
+    use crate::adapters::lifecycle::leak_watcher::LEAK_BROADCAST_CAPACITY;
     use crate::infra::mcp::progress::ProgressEmitter;
     use crate::ports::subscriber_registry::ResourceKind;
     use tokio::sync::broadcast;

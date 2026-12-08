@@ -35,7 +35,7 @@ use tracing::{error, info};
 
 use crate::adapters::sftp::internal::transfer::{CHUNK_SIZE, TransferStatus};
 use crate::adapters::sftp::internal::types::ProgressEvent;
-use crate::adapters::ssh::internal::client::open_session_with_retry;
+use crate::adapters::ssh::internal::command::open_session_with_retry;
 use crate::adapters::ssh::internal::session::SshClientHandler;
 use crate::adapters::subscription::legacy::{ResourceKind, SUBSCRIPTION_REGISTRY};
 

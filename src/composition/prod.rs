@@ -42,9 +42,8 @@ use crate::adapters::config::internal::{
 use crate::adapters::connect_flight::ConnectFlightAdapter;
 use crate::adapters::id_generator::uuid::UuidIds;
 use crate::adapters::lifecycle::cascade::CascadeCoordinator;
-use crate::adapters::lifecycle::leak_watcher::{
-    LeakWatcher, LeakWatcherHandle, LeakWatcherProbe, spawn_default,
-};
+use crate::adapters::lifecycle::leak_risk::LeakWatcherProbe;
+use crate::adapters::lifecycle::leak_watcher::{LeakWatcher, LeakWatcherHandle, spawn_default};
 use crate::adapters::lifecycle::refcount::RefcountedLifecycleAdapter;
 use crate::adapters::notifier::rmcp_adapter::RmcpNotifier;
 use crate::adapters::output_stream::russh_output::RusshOutputAdapter;
@@ -88,10 +87,14 @@ use crate::application::resource_guard::{RepositoryGuard, ResourceGuard};
 use crate::application::rsync_sync::{RsyncSyncDeps, RsyncSyncUseCase};
 use crate::application::send_key::SendKeyUseCase;
 use crate::application::subscribe_resource::SubscribeResourceUseCase;
-use crate::application::subscription_admin::{
-    DaemonStatsUseCase, ListSubsUseCase, PauseSubUseCase, ReplaySubUseCase, ResumeSubUseCase,
-    SetFilterUseCase, SubStatsUseCase, SubscribeUseCase, UnsubscribeUseCase,
+use crate::application::subscription_admin::filter::SetFilterUseCase;
+use crate::application::subscription_admin::query::{
+    DaemonStatsUseCase, ListSubsUseCase, SubStatsUseCase,
 };
+use crate::application::subscription_admin::replay::ReplaySubUseCase;
+use crate::application::subscription_admin::subscribe::SubscribeUseCase;
+use crate::application::subscription_admin::toggle::{PauseSubUseCase, ResumeSubUseCase};
+use crate::application::subscription_admin::unsubscribe::UnsubscribeUseCase;
 use crate::application::unsubscribe_resource::UnsubscribeResourceUseCase;
 use crate::application::upload_file::UploadFileUseCase;
 use crate::application::wait_for_pattern::WaitForPatternUseCase;
@@ -926,7 +929,8 @@ mod tests {
     use std::sync::Arc;
 
     use super::build_use_cases_inner;
-    use crate::application::subscription_admin::{SubscribeRequest, UnsubscribeRequest};
+    use crate::application::subscription_admin::subscribe::SubscribeRequest;
+    use crate::application::subscription_admin::unsubscribe::UnsubscribeRequest;
     use crate::domain::ids::PeerId;
     use crate::domain::subscription::{FilterRule, LagPolicy, SubscriptionLifetime};
     use crate::ports::notifier::PeerHandle;

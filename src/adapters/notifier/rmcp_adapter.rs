@@ -6,8 +6,9 @@
 //! `Arc<dyn PeerHandle>` (per the port). It resolves it to the live
 //! [`rmcp::Peer<RoleServer>`] through the shared
 //! [`crate::adapters::notifier::rmcp_peer::PeerTable`] populated by
-//! [`crate::adapters::notifier::rmcp_peer::RmcpPeerHandle`]. A miss means
-//! the peer's [`crate::adapters::notifier::rmcp_peer::RmcpPeerHandle`]
+//! [`crate::adapters::notifier::rmcp_peer_handle::RmcpPeerHandle`]. A miss
+//! means the peer's
+//! [`crate::adapters::notifier::rmcp_peer_handle::RmcpPeerHandle`]
 //! has already been dropped (transport closed); we treat that as an
 //! at-most-once delivery and short-circuit with [`Ok`].
 
@@ -37,7 +38,8 @@ const NOTIFICATIONS_SSH_OUTPUT: &str = "notifications/ssh/output";
 #[derive(Debug, Clone)]
 pub struct RmcpNotifier {
     /// Shared lookup [`crate::domain::ids::PeerId`] -> live rmcp peer.
-    /// Written by [`crate::adapters::notifier::rmcp_peer::RmcpPeerHandle::new`].
+    /// Written by
+    /// [`crate::adapters::notifier::rmcp_peer_handle::RmcpPeerHandle::resolve`].
     peers: Arc<PeerTable>,
 }
 

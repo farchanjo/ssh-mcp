@@ -134,7 +134,7 @@ one verifiable alone. Every file named below is in the file map of `plan.md`.
     offers no host-certificate algorithm", citing
     `crate::adapters::ssh::internal::client::tests::client_config::test_no_host_certificate_algorithm_is_offered`,
     and FR-006, citing
-    `crate::adapters::ssh::internal::client::tests::transient_open_errors::exhaustion_reasons_are_transient`
+    `crate::adapters::ssh::internal::command::tests::transient_open_errors::exhaustion_reasons_are_transient`
     and `::other_reasons_and_errors_are_not_transient`, one `Then` per cited
     test and each `And` continuing that `Then`. Keep FR-005 and the FR-004
     certificate scenario in prose steps with `@planned`: their proofs are

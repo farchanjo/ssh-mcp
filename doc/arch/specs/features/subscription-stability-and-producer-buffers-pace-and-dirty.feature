@@ -50,8 +50,8 @@ Feature: Subscription Stability and Producer Buffers
     When  the implementation satisfies: the resource reaches a terminal state
     Then  the observable contract holds: proved by crate::adapters::ssh::russh_adapter::tests::terminal::shell_close_delivers_the_pending_bytes_then_closes_the_lane_sync
     And   the observable contract holds: proved by crate::adapters::ssh::russh_adapter::tests::terminal::remote_shell_eof_closes_the_lane_and_marks_the_shell_closed_sync
-    And   the observable contract holds: proved by crate::adapters::ssh::internal::client::tests::terminal::command_completion_delivers_the_pending_bytes_then_closes_the_lane_sync
-    And   the observable contract holds: proved by crate::adapters::ssh::internal::client::tests::terminal::command_cancel_delivers_the_pending_bytes_then_closes_the_lane_sync
+    And   the observable contract holds: proved by crate::adapters::ssh::internal::command_async::tests::terminal::command_completion_delivers_the_pending_bytes_then_closes_the_lane_sync
+    And   the observable contract holds: proved by crate::adapters::ssh::internal::command_async::tests::terminal::command_cancel_delivers_the_pending_bytes_then_closes_the_lane_sync
     And   the observable contract holds: proved by crate::adapters::sftp::internal::sftp::tests::terminal::transfer_terminal_delivers_then_closes_the_lane_sync
     And   the observable contract holds: proved by crate::adapters::serial::state::tests::terminal::serial_close_delivers_then_closes_the_lane_sync
     And   the observable contract holds: proved by crate::adapters::serial::state::tests::terminal::serial_reader_eof_delivers_then_closes_the_lane_sync
@@ -84,13 +84,13 @@ Feature: Subscription Stability and Producer Buffers
   Scenario: FR-010 auto_close and lease are enforced
     Given the feature specification mandates "auto_close and lease are enforced"
     When  the implementation satisfies: its grace or TTL elapses
-    Then  the observable contract holds: proved by crate::application::subscription_admin::tests::auto_close_lane_is_reaped_after_grace_window_sync
-    And   the observable contract holds: proved by crate::application::subscription_admin::tests::lease_lane_outlives_its_ttl_sync
-    And   the observable contract holds: proved by crate::application::subscription_admin::tests::auto_close_activity_extends_the_grace_window_sync
-    And   the observable contract holds: proved by crate::application::subscription_admin::tests::auto_close_zero_grace_closes_on_the_first_tick_sync
-    And   the observable contract holds: proved by crate::application::subscription_admin::tests::lease_zero_ttl_closes_on_the_first_tick_sync
-    And   the observable contract holds: proved by crate::application::subscription_admin::tests::manual_lane_is_never_reaped_sync
-    And   the observable contract holds: proved by crate::application::subscription_admin::tests::close_after_expiry_returns_sub_not_found_sync
+    Then  the observable contract holds: proved by crate::application::subscription_admin::subscribe::tests::auto_close_lane_is_reaped_after_grace_window_sync
+    And   the observable contract holds: proved by crate::application::subscription_admin::subscribe::tests::lease_lane_outlives_its_ttl_sync
+    And   the observable contract holds: proved by crate::application::subscription_admin::subscribe::tests::auto_close_activity_extends_the_grace_window_sync
+    And   the observable contract holds: proved by crate::application::subscription_admin::subscribe::tests::auto_close_zero_grace_closes_on_the_first_tick_sync
+    And   the observable contract holds: proved by crate::application::subscription_admin::subscribe::tests::lease_zero_ttl_closes_on_the_first_tick_sync
+    And   the observable contract holds: proved by crate::application::subscription_admin::subscribe::tests::manual_lane_is_never_reaped_sync
+    And   the observable contract holds: proved by crate::application::subscription_admin::subscribe::tests::close_after_expiry_returns_sub_not_found_sync
 
   Scenario: FR-011 peer GC closes closed-peer lanes
     Given the feature specification mandates "peer GC closes closed-peer lanes"

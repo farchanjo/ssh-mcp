@@ -26,7 +26,7 @@ use serde_json::{Map as JsonMap, Value as JsonValue};
 use crate::infra::mcp::helpers::nonce::generate_nonce;
 use crate::infra::mcp::helpers::output::render_output_block;
 
-use crate::adapters::lifecycle::leak_watcher::{
+use crate::adapters::lifecycle::leak_risk::{
     LeakRiskAlert, LeakRiskSeverity, LeakWatcherProbe, alert_canonical_uri,
 };
 use crate::adapters::serial::state::SerialPortState;
@@ -1047,7 +1047,7 @@ mod tests {
     // -- v5 Phase 3 — list_resources WARN injection ------------------------
 
     use super::attach_leak_warnings;
-    use crate::adapters::lifecycle::leak_watcher::{
+    use crate::adapters::lifecycle::leak_risk::{
         LeakRiskAlert, LeakRiskSeverity, LeakWatcherProbe,
     };
     use crate::ports::subscriber_registry::ResourceKind;

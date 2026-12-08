@@ -41,14 +41,12 @@ use rmcp::ServerHandler;
 use ssh_mcp::adapters::clock::system::SystemClock;
 use ssh_mcp::adapters::id_generator::uuid::UuidIds;
 use ssh_mcp::adapters::lifecycle::cascade::CascadeCoordinator;
-use ssh_mcp::adapters::lifecycle::leak_watcher::{
-    LeakRiskAlert, LeakRiskSeverity, LeakWatcher, LeakWatcherConfig, LeakWatcherProbe,
-};
+use ssh_mcp::adapters::lifecycle::leak_risk::{LeakRiskAlert, LeakRiskSeverity, LeakWatcherProbe};
+use ssh_mcp::adapters::lifecycle::leak_watcher::{LeakWatcher, LeakWatcherConfig};
 use ssh_mcp::adapters::lifecycle::refcount::RefcountedLifecycleAdapter;
 use ssh_mcp::adapters::subscription::subscriber_lane::{LaneMsg, SubscriberLaneAdapter};
-use ssh_mcp::application::subscription_admin::{
-    PauseSubUseCase, SubToggleRequest, SubscribeRequest, SubscribeUseCase,
-};
+use ssh_mcp::application::subscription_admin::subscribe::{SubscribeRequest, SubscribeUseCase};
+use ssh_mcp::application::subscription_admin::toggle::{PauseSubUseCase, SubToggleRequest};
 use ssh_mcp::composition::prod::{build_server, build_server_with_leak_watcher};
 use ssh_mcp::domain::ids::SessionId;
 use ssh_mcp::domain::lifecycle::LifecyclePolicy;
@@ -323,7 +321,7 @@ async fn t12_pause_resume_round_trip_via_lane_admin() {
     // Direct adapter call -> same outcome via the dyn port.
     drop(lane);
     let lane2: Arc<dyn LaneAdmin> = Arc::clone(&adapter) as Arc<dyn LaneAdmin>;
-    let resume = ssh_mcp::application::subscription_admin::ResumeSubUseCase::new(
+    let resume = ssh_mcp::application::subscription_admin::toggle::ResumeSubUseCase::new(
         lane2,
         Arc::new(NoopLaneBridge),
     );
@@ -502,7 +500,7 @@ async fn t_inline_push_handshake_records_capability() {
     use ssh_mcp::adapters::capability::registry::{CapabilityFlag, CapabilityRegistry};
     use ssh_mcp::adapters::id_generator::uuid::UuidIds;
     use ssh_mcp::adapters::subscription::subscriber_lane::SubscriberLaneAdapter;
-    use ssh_mcp::application::subscription_admin::{SubscribeRequest, SubscribeUseCase};
+    use ssh_mcp::application::subscription_admin::subscribe::{SubscribeRequest, SubscribeUseCase};
     use ssh_mcp::composition::prod::build_server;
     use ssh_mcp::domain::ids::PeerId;
     use ssh_mcp::domain::subscription::{FilterRule, LagPolicy, SubscriptionLifetime};
@@ -625,7 +623,7 @@ async fn t_inline_push_full_handshake_to_byte_delivery() {
     use ssh_mcp::adapters::id_generator::uuid::UuidIds;
     use ssh_mcp::adapters::subscription::lane_bridge::LaneFanoutBridge;
     use ssh_mcp::adapters::subscription::subscriber_lane::SubscriberLaneAdapter;
-    use ssh_mcp::application::subscription_admin::{SubscribeRequest, SubscribeUseCase};
+    use ssh_mcp::application::subscription_admin::subscribe::{SubscribeRequest, SubscribeUseCase};
     use ssh_mcp::domain::error::DomainError;
     use ssh_mcp::domain::ids::PeerId;
     use ssh_mcp::domain::inline_payload::InlinePayload;
@@ -722,7 +720,7 @@ async fn t_inline_push_split_fragments_over_max() {
     use ssh_mcp::adapters::id_generator::uuid::UuidIds;
     use ssh_mcp::adapters::subscription::lane_bridge::LaneFanoutBridge;
     use ssh_mcp::adapters::subscription::subscriber_lane::SubscriberLaneAdapter;
-    use ssh_mcp::application::subscription_admin::{SubscribeRequest, SubscribeUseCase};
+    use ssh_mcp::application::subscription_admin::subscribe::{SubscribeRequest, SubscribeUseCase};
     use ssh_mcp::domain::error::DomainError;
     use ssh_mcp::domain::ids::PeerId;
     use ssh_mcp::domain::inline_payload::InlinePayload;
@@ -837,7 +835,7 @@ async fn t_inline_push_record_bytes_with_tail_round_trip() {
     use ssh_mcp::adapters::subscription::lane_bridge::LaneFanoutBridge;
     use ssh_mcp::adapters::subscription::legacy::{ResourceKind, SUBSCRIPTION_REGISTRY};
     use ssh_mcp::adapters::subscription::subscriber_lane::SubscriberLaneAdapter;
-    use ssh_mcp::application::subscription_admin::{SubscribeRequest, SubscribeUseCase};
+    use ssh_mcp::application::subscription_admin::subscribe::{SubscribeRequest, SubscribeUseCase};
     use ssh_mcp::domain::error::DomainError;
     use ssh_mcp::domain::ids::PeerId;
     use ssh_mcp::domain::inline_payload::InlinePayload;

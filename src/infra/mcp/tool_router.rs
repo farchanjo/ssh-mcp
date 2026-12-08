@@ -63,12 +63,16 @@ use crate::application::rsync_sync::{
     RsyncTransportSelection,
 };
 use crate::application::send_key::SendKeyRequest;
-use crate::application::subscription_admin::{
-    DaemonStatsUseCase, ListSubsRequest, ListSubsUseCase, PauseSubUseCase, ReplayRequest,
-    ReplaySubUseCase, ResumeSubUseCase, SetFilterRequest, SetFilterUseCase, SubStatsRequest,
-    SubStatsUseCase, SubToggleRequest, SubscribeRequest, SubscribeUseCase, UnsubscribeRequest,
-    UnsubscribeUseCase,
+use crate::application::subscription_admin::filter::{SetFilterRequest, SetFilterUseCase};
+use crate::application::subscription_admin::query::{
+    DaemonStatsUseCase, ListSubsRequest, ListSubsUseCase, SubStatsRequest, SubStatsUseCase,
 };
+use crate::application::subscription_admin::replay::{ReplayRequest, ReplaySubUseCase};
+use crate::application::subscription_admin::subscribe::{SubscribeRequest, SubscribeUseCase};
+use crate::application::subscription_admin::toggle::{
+    PauseSubUseCase, ResumeSubUseCase, SubToggleRequest,
+};
+use crate::application::subscription_admin::unsubscribe::{UnsubscribeRequest, UnsubscribeUseCase};
 use crate::application::upload_file::UploadRequest;
 use crate::application::wait_for_pattern::{
     WaitForPatternOutcome, WaitForPatternRequest, WaitForPatternUseCase,
@@ -5297,7 +5301,7 @@ mod tests {
         }
     }
 
-    fn guarded_lane() -> crate::application::subscription_admin::SubscribeUseCase {
+    fn guarded_lane() -> crate::application::subscription_admin::subscribe::SubscribeUseCase {
         use std::sync::Arc;
 
         use crate::adapters::id_generator::uuid::UuidIds;
@@ -5316,7 +5320,7 @@ mod tests {
             Arc::new(DashMapTransferRepo::new()),
             Arc::new(DashMapSessionRepo::new()),
         ));
-        crate::application::subscription_admin::SubscribeUseCase::new(lane)
+        crate::application::subscription_admin::subscribe::SubscribeUseCase::new(lane)
             .with_resource_guard(guard)
     }
 
@@ -5405,7 +5409,7 @@ mod tests {
         use crate::adapters::repo::dashmap::transfer::DashMapTransferRepo;
         use crate::adapters::subscription::subscriber_lane::SubscriberLaneAdapter;
         use crate::application::resource_guard::{RepositoryGuard, ResourceGuard};
-        use crate::application::subscription_admin::SubscribeUseCase;
+        use crate::application::subscription_admin::subscribe::SubscribeUseCase;
         use crate::domain::ids::{SessionId, ShellId};
         use crate::domain::shell::{ShellEntity, ShellTerminal};
         use crate::infra::mcp::idempotency::{IdempotencyCache, KeyOutcome};

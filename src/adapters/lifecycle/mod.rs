@@ -26,5 +26,6 @@
 
 pub mod cascade;
 pub mod grace_timer;
+pub mod leak_risk;
 pub mod leak_watcher;
 pub mod refcount;

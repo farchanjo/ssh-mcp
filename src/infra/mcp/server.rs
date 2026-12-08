@@ -33,7 +33,8 @@ use core::fmt;
 use std::sync::Arc;
 
 use crate::adapters::capability::registry::CapabilityRegistry;
-use crate::adapters::lifecycle::leak_watcher::{LeakWatcher, LeakWatcherProbe};
+use crate::adapters::lifecycle::leak_risk::LeakWatcherProbe;
+use crate::adapters::lifecycle::leak_watcher::LeakWatcher;
 
 use crate::infra::mcp::idempotency::IdempotencyCache;
 use crate::infra::mcp::peer_handle::PeerTable;

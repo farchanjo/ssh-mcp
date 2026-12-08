@@ -19,20 +19,20 @@ Feature: Sub Open Resource Check
   Scenario: FR-001 a missing repository-backed resource is refused
     Given the feature specification mandates "a missing repository-backed resource is refused"
     When  the implementation satisfies: sub_open runs for each kind
-    Then  the observable contract holds: proved by crate::application::subscription_admin::tests::subscribe_unknown_shell_is_refused_sync
-    And   the observable contract holds: proved by crate::application::subscription_admin::tests::subscribe_unknown_command_is_refused_sync
-    And   the observable contract holds: proved by crate::application::subscription_admin::tests::subscribe_unknown_transfer_is_refused_sync
-    And   the observable contract holds: proved by crate::application::subscription_admin::tests::subscribe_unknown_session_is_refused_sync
+    Then  the observable contract holds: proved by crate::application::subscription_admin::subscribe::tests::subscribe_unknown_shell_is_refused_sync
+    And   the observable contract holds: proved by crate::application::subscription_admin::subscribe::tests::subscribe_unknown_command_is_refused_sync
+    And   the observable contract holds: proved by crate::application::subscription_admin::subscribe::tests::subscribe_unknown_transfer_is_refused_sync
+    And   the observable contract holds: proved by crate::application::subscription_admin::subscribe::tests::subscribe_unknown_session_is_refused_sync
 
   Scenario: FR-002 a refusal costs nothing
     Given the feature specification mandates "a refusal costs nothing"
     When  the implementation satisfies: sub_open runs
-    Then  the observable contract holds: proved by crate::application::subscription_admin::tests::refused_sub_open_leaves_no_lane_and_no_debouncer_sync
+    Then  the observable contract holds: proved by crate::application::subscription_admin::subscribe::tests::refused_sub_open_leaves_no_lane_and_no_debouncer_sync
 
   Scenario: FR-003 forward, serial and rsync stay permissive
     Given the feature specification mandates "forward, serial and rsync stay permissive"
     When  the implementation satisfies: sub_open runs for each
-    Then  the observable contract holds: proved by crate::application::subscription_admin::tests::forward_serial_and_rsync_stay_permissive_sync
+    Then  the observable contract holds: proved by crate::application::subscription_admin::subscribe::tests::forward_serial_and_rsync_stay_permissive_sync
 
   Scenario: FR-004 the kind policy exists once
     Given the feature specification mandates "the kind policy exists once"
@@ -75,8 +75,8 @@ Feature: Sub Open Resource Check
   Scenario: FR-012 a terminal repository row is accepted
     Given the feature specification mandates "a terminal repository row is accepted"
     When  the implementation satisfies: sub_open runs for each
-    Then  the observable contract holds: proved by crate::application::subscription_admin::tests::completed_command_row_is_accepted_sync
-    And   the observable contract holds: proved by crate::application::subscription_admin::tests::completed_transfer_row_is_accepted_sync
+    Then  the observable contract holds: proved by crate::application::subscription_admin::subscribe::tests::completed_command_row_is_accepted_sync
+    And   the observable contract holds: proved by crate::application::subscription_admin::subscribe::tests::completed_transfer_row_is_accepted_sync
 
   Scenario: FR-013 a refusal is not cached under its idempotency key
     Given the feature specification mandates "a refusal is not cached under its idempotency key"

@@ -148,3 +148,9 @@ review.
   against the local `sshd` fixture (`scripts/helpers/local_sshd.py`), and the
   four are recorded as accepted risks in the feature specification
   (`doc/arch/sdd/001-russh-advisory-upgrade/spec.md`).
+
+Reviewed: 2026-12-07
+
+Review note: re-examined against the current tree (`russh 0.65`,
+`russh-sftp 4`); no statement is superseded by ADR 0011-0016, which are
+code-quality records.

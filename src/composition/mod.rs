@@ -52,10 +52,14 @@ use crate::application::read_shell::ReadShellUseCase;
 use crate::application::rsync_sync::RsyncSyncUseCase;
 use crate::application::send_key::SendKeyUseCase;
 use crate::application::subscribe_resource::SubscribeResourceUseCase;
-use crate::application::subscription_admin::{
-    DaemonStatsUseCase, ListSubsUseCase, PauseSubUseCase, ReplaySubUseCase, ResumeSubUseCase,
-    SetFilterUseCase, SubStatsUseCase, SubscribeUseCase, UnsubscribeUseCase,
+use crate::application::subscription_admin::filter::SetFilterUseCase;
+use crate::application::subscription_admin::query::{
+    DaemonStatsUseCase, ListSubsUseCase, SubStatsUseCase,
 };
+use crate::application::subscription_admin::replay::ReplaySubUseCase;
+use crate::application::subscription_admin::subscribe::SubscribeUseCase;
+use crate::application::subscription_admin::toggle::{PauseSubUseCase, ResumeSubUseCase};
+use crate::application::subscription_admin::unsubscribe::UnsubscribeUseCase;
 use crate::application::unsubscribe_resource::UnsubscribeResourceUseCase;
 use crate::application::upload_file::UploadFileUseCase;
 use crate::application::wait_for_pattern::WaitForPatternUseCase;

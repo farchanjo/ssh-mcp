@@ -11,9 +11,7 @@ use std::time::Duration;
 use chrono::{DateTime, Utc};
 use serde_json::{Value, json};
 
-use crate::adapters::lifecycle::leak_watcher::{
-    LeakRiskAlert, LeakRiskSeverity, alert_canonical_uri,
-};
+use crate::adapters::lifecycle::leak_risk::{LeakRiskAlert, LeakRiskSeverity, alert_canonical_uri};
 use crate::application::connect_session::ConnectOutcome;
 use crate::application::disconnect_agent::DisconnectAgentOutcome;
 use crate::application::disconnect_session::DisconnectOutcome;
@@ -1094,7 +1092,7 @@ mod tests {
         list_sessions_render_with_warnings, list_sessions_structured,
         list_sessions_structured_with_warnings,
     };
-    use crate::adapters::lifecycle::leak_watcher::{LeakRiskAlert, LeakRiskSeverity};
+    use crate::adapters::lifecycle::leak_risk::{LeakRiskAlert, LeakRiskSeverity};
     use crate::ports::subscriber_registry::ResourceKind;
 
     fn warn_alert(kind: ResourceKind, id: &str, age_ms: u64) -> LeakRiskAlert {

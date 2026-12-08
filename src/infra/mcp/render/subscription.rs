@@ -13,10 +13,14 @@
 
 use serde_json::{Value, json};
 
-use crate::application::subscription_admin::{
-    DaemonStatsOutcome, ListSubsOutcome, ReplayOutcome, SetFilterOutcome, SubStatsOutcome,
-    SubToggleOutcome, SubscribeOutcome, UnsubscribeOutcome, summary_kind_str,
+use crate::application::subscription_admin::filter::SetFilterOutcome;
+use crate::application::subscription_admin::query::{
+    DaemonStatsOutcome, ListSubsOutcome, SubStatsOutcome, summary_kind_str,
 };
+use crate::application::subscription_admin::replay::ReplayOutcome;
+use crate::application::subscription_admin::subscribe::SubscribeOutcome;
+use crate::application::subscription_admin::toggle::SubToggleOutcome;
+use crate::application::subscription_admin::unsubscribe::UnsubscribeOutcome;
 use crate::domain::subscription::{FilterRule, SubscriptionLifetime};
 use crate::infra::mcp::helpers::output::sanitize_value;
 use crate::ports::subscriber_lane::SubSummary;
@@ -530,10 +534,14 @@ mod tests {
         resume_structured, sub_stats_render, sub_stats_structured, subscribe_render,
         subscribe_structured, unsubscribe_render, unsubscribe_structured,
     };
-    use crate::application::subscription_admin::{
-        DaemonStatsOutcome, ListSubsOutcome, ReplayOutcome, SetFilterOutcome, SubStatsOutcome,
-        SubToggleOutcome, SubscribeOutcome, UnsubscribeOutcome,
+    use crate::application::subscription_admin::filter::SetFilterOutcome;
+    use crate::application::subscription_admin::query::{
+        DaemonStatsOutcome, ListSubsOutcome, SubStatsOutcome,
     };
+    use crate::application::subscription_admin::replay::ReplayOutcome;
+    use crate::application::subscription_admin::subscribe::SubscribeOutcome;
+    use crate::application::subscription_admin::toggle::SubToggleOutcome;
+    use crate::application::subscription_admin::unsubscribe::UnsubscribeOutcome;
     use crate::domain::subscription::{
         FilterRule, LagPolicy, SubId, SubscriberStats, SubscriptionLifetime,
     };

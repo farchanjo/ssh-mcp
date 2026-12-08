@@ -248,7 +248,7 @@ buffers and closes the channel. `health_check` maps `timed_out` to
 `DomainError::Timeout`.
 
 **Acceptance.**
-`crate::adapters::ssh::internal::client::tests::deadline_covers_channel_open_and_exec`
+`crate::adapters::ssh::internal::command::tests::deadline_covers_channel_open_and_exec`
 drives a command whose open never resolves and asserts the call returns
 `timed_out` inside the timeout plus slack.
 `crate::adapters::ssh::russh_adapter::tests::health_check_timeout_maps_to_timeout`

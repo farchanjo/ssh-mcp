@@ -14,6 +14,7 @@ specScopeGlobs = [
   "docs/**",
   "Cargo.toml",
   "Cargo.lock",
+  "Dockerfile",
   "README.md",
   "CHANGELOG.md",
   "llms.txt",

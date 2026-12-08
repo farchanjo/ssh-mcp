@@ -38,7 +38,7 @@ in this phase.
   per-URI and a global slot, a `sub_list` / `sub_stats` row and one debouncer
   task, and the ninth such lane on one URI is refused with a cap error that
   names the wrong cause
-  (`crate::application::subscription_admin::tests::unknown_resource_lane_still_consumes_a_cap_slot_and_a_stats_row`,
+  (`crate::application::subscription_admin::subscribe::tests::unknown_resource_lane_still_consumes_a_cap_slot_and_a_stats_row`,
   not in the tree; it pins eight accepted lanes and the ninth
   `MaxSubsPerUriExceeded` on `shell://ghost/output`).
 - `resources/subscribe` already refuses the four repository-backed kinds
@@ -324,7 +324,7 @@ or global reservation is taken (`src/adapters/subscription/subscriber_lane.rs:81
 (`src/adapters/subscription/memory_registry.rs:371-410`).
 
 **Acceptance.**
-`crate::application::subscription_admin::tests::refused_sub_open_leaves_no_lane_and_no_debouncer_sync`
+`crate::application::subscription_admin::subscribe::tests::refused_sub_open_leaves_no_lane_and_no_debouncer_sync`
 uses a real `SubscriberLaneAdapter` and a `DebouncerActivator` stub that
 records URIs; it asserts the error, `list_subs().is_empty()`, no recorded URI
 and that the per-URI cap is still fully available (the same URI opens after
@@ -341,7 +341,7 @@ for the reasons at `src/application/subscribe_resource.rs:175-188`. A guarded
 producer ever wrote the id.
 
 **Acceptance.**
-`crate::application::subscription_admin::tests::forward_serial_and_rsync_stay_permissive_sync`
+`crate::application::subscription_admin::subscribe::tests::forward_serial_and_rsync_stay_permissive_sync`
 runs the guarded use case for the three schemes and asserts one lane each. It
 is a sync `#[test]` wrapper. `subscribe_to_forward_uri_always_succeeds`
 (`src/application/subscribe_resource.rs:545`) stays green for the shared
@@ -561,7 +561,7 @@ therefore present and accepted: a completed command and a completed transfer
 both open, and so does a shell row whose close has not removed it yet.
 
 **Acceptance.**
-`crate::application::subscription_admin::tests::completed_command_row_is_accepted_sync`
+`crate::application::subscription_admin::subscribe::tests::completed_command_row_is_accepted_sync`
 and `...::completed_transfer_row_is_accepted_sync` seed a row through the real
 `DashMap` repository, set `Completed` through `update`, run the guarded use
 case and assert it opens. Both are sync `#[test]` wrappers and both pass on the base
@@ -875,7 +875,7 @@ The guard is a repository `get`. Rows are removed only by an explicit
 `remove` (disconnect, close, cancel); the command, transfer and shell TTLs at
 `src/ports/config.rs:35`, `:38`, `:41` have no consumer, so a terminal row
 stays until the resource is removed. Probe tests
-`crate::application::subscription_admin::tests::completed_command_row_is_accepted_sync`
+`crate::application::subscription_admin::subscribe::tests::completed_command_row_is_accepted_sync`
 and `...::completed_transfer_row_is_accepted_sync` set a terminal status through the
 real `DashMap` repositories and the guarded use case still opens; both pass.
 "Exists" therefore means "the row is present", terminal or not.

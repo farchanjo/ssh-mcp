@@ -73,9 +73,10 @@ use tracing::{debug, warn};
 
 use crate::adapters::sftp::russh_sftp_adapter::SshHandleRegistry;
 use crate::adapters::ssh::internal::async_command::RunningCommand;
-use crate::adapters::ssh::internal::client::{
-    connect_to_ssh_with_retry, execute_ssh_command, execute_ssh_command_async,
-    execute_ssh_command_async_pty, open_pty_shell,
+use crate::adapters::ssh::internal::client::connect_to_ssh_with_retry;
+use crate::adapters::ssh::internal::command::execute_ssh_command;
+use crate::adapters::ssh::internal::command_async::{
+    execute_ssh_command_async, execute_ssh_command_async_pty, open_pty_shell,
 };
 use crate::adapters::ssh::internal::session::SshClientHandler;
 use crate::adapters::ssh::internal::shell::{

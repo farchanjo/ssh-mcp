@@ -18,6 +18,8 @@ pub(crate) mod async_command;
 pub(crate) mod auth;
 pub(crate) mod chunked;
 pub(crate) mod client;
+pub(crate) mod command;
+pub(crate) mod command_async;
 pub(crate) mod error;
 pub mod session;
 pub(crate) mod shell;

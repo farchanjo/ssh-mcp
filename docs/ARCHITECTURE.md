@@ -196,9 +196,10 @@ All three spawn the peer-GC task on `SSH_MCP_PEER_GC_INTERVAL_S` (default 30 s).
 | `RusshAdapter` | `SshClientPort` | `ssh/russh_adapter.rs` |
 | `RusshSftpAdapter` | `SftpClientPort` | `sftp/russh_sftp_adapter.rs` |
 | `DashMap*Repo` | `*Repository` (5) | `repo/dashmap/{session,command,shell,transfer,forward}.rs` |
-| `RmcpNotifier` + `RmcpPeerHandle` + `PeerTable` | `NotifierPort` + `PeerHandle` | `notifier/{rmcp_adapter,rmcp_peer}.rs` |
+| `RmcpNotifier` + `RmcpPeerHandle` + `PeerTable` | `NotifierPort` + `PeerHandle` | `notifier/{rmcp_adapter,rmcp_peer,rmcp_peer_handle}.rs` |
 | `MemoryRegistry<N>` | `SubscriberRegistryPort` + `SubscriberRegistryAsync` | `subscription/memory_registry.rs` |
 | `RefcountedLifecycleAdapter` (v5) | `LifecyclePolicyPort` + async slice | `lifecycle/{mod,refcount,grace_timer,cascade}.rs` |
+| `LeakWatcher` (stdio) | internal — `LeakWatcherProbe` | `lifecycle/{leak_watcher,leak_risk}.rs` |
 | `SubscriberLane` (v5) | `SubscriberLanePort` + async slice | `subscription/subscriber_lane.rs` |
 | `ChannelMux` (v5) | `ChannelMuxPort` | `subscription/channel_mux.rs` |
 | `FilterPipeline` (v5) | internal to lane | `subscription/filter.rs` |
@@ -245,7 +246,7 @@ Each runtime adapter owns its private internals under `internal/` (the v4.1 deep
 
 | File | Owner adapter | Role |
 |------|---------------|------|
-| `src/adapters/ssh/internal/{client,session,async_command,shell,types,error}.rs` | SSH | russh wiring — `connect_to_ssh_with_retry`, `execute_ssh_command`, `open_pty_shell`, `RunningCommand`, `RunningShell` + `RingBuffer`, retry classification. |
+| `src/adapters/ssh/internal/{client,command,command_async,session,async_command,shell,types,error}.rs` | SSH | russh wiring — `connect_to_ssh_with_retry`, sync `execute_ssh_command` and async exec/collect/PTY/timeout paths, `open_pty_shell`, `RunningCommand`, `RunningShell` + `RingBuffer`, retry classification. |
 | `src/adapters/ssh/internal/auth/{traits,password,key,agent,chain}.rs` | SSH | Internal auth chain (PasswordAuth -> KeyAuth -> AgentAuth) statically dispatched through an enum (no `async-trait`). |
 | `src/adapters/sftp/internal/{sftp,transfer,types}.rs` | SFTP | Streaming SFTP session helpers; `RunningTransfer` lock-free state. |
 | `src/adapters/config/internal/mod.rs` | Config | Env-var resolvers (40 tunables in v5/v6). |

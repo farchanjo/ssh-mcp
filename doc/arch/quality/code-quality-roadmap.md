@@ -20,18 +20,22 @@ when a rule is right (D-02).
 ## Baseline
 
 Measured on 2026-12-07 from `master` at `acc1d06` with
-`speckit validate --offline`: 6,237 findings. The five recurrence items fire
-in 48 of the last 50 runs (`speckit missing --offline`). Counts below are
-findings, not files, unless a column says otherwise.
+`speckit validate --offline`: 6,237 findings. After features 011 and 012 the
+same census reads 6,272: `switch.type-code` and `module.special-general-mix`
+are zero, `module.shallow` is 60 (+2: `command.rs`, `command_async.rs`) and
+`one-type-per-file` is 110 (+6: feature 012 split files); the rest of the
+delta is files that fell inside the validator scan horizon. The five
+recurrence items fire in 48 of the last 50 runs (`speckit missing --offline`).
+Counts below are findings, not files, unless a column says otherwise.
 
 | Rule | Findings | Production | Test modules | Files |
 | --- | ---: | ---: | ---: | ---: |
-| `switch.type-code` | 3 | 3 | 0 | 3 |
-| `module.special-general-mix` | 4 | 4 | 0 | 4 |
+| `switch.type-code` | 0 | 0 | 0 | 0 |
+| `module.special-general-mix` | 0 | 0 | 0 | 0 |
 | `module.pass-through` | 26 | 26 | 0 | 12 |
-| `module.shallow` | 58 | 58 | 0 | 58 |
+| `module.shallow` | 60 | 60 | 0 | 60 |
 | `name.hard-to-describe` | 1,268 | 367 | 901 | 186 |
-| `calisthenics-code.one-type-per-file` | 104 | 104 | 0 | 104 |
+| `calisthenics-code.one-type-per-file` | 110 | 110 | 0 | 110 |
 | `calisthenics-code.getter-setter` | 36 | 23 | 13 | 16 |
 | `calisthenics-code.nesting-depth` | 26 | 23 | 3 | 9 |
 | `calisthenics-code.no-else` | 161 | 157 | 4 | 62 |
@@ -103,7 +107,10 @@ the later rename and move features then use.
 - Port-touching features use `findReferences` before a rename and update every
   implementor, fake and call site in the same commit.
 - Renamed tests keep their proof role; the Gherkin scenario and the `spec.md`
-  acceptance citation move with the name.
+  acceptance citation move with the name. A move greps every `doc/arch/**`
+  citation for the moved module path and updates it.
+- Full unfiltered `speckit verify` is green (0 failed, 0 unbound). A filtered
+  run can hide another feature's citation that this feature's move broke.
 - Hot-path state stays lock-free (P-02); an extracted type is `Copy` or
   `Arc`-owned and adds no `Mutex`/`RwLock`.
 
@@ -118,11 +125,11 @@ low, medium or high on blast radius and rollback difficulty.
 | ID | Slug | Rule | Scope | Depends on | Wire | Port | ADR | Risk | Proof |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | F-01 | `switch-type-code-enums` | `switch.type-code` | 3 sites: `src/domain/lifecycle.rs:83` (`from_u8`), `src/adapters/rsync/wire/io.rs:132` (`from_wire`), `src/adapters/serial/state.rs:538` (`into_tokio_data_bits`) | ADR 0015 | no (rsync bytes fixed) | no | 0015, 0016 | medium | unit round-trip tests per site; validate count 3 -> 0 on two runs; v7 snapshot unchanged |
-| F-02 | `module-special-general-split` | `module.special-general-mix` | 4 files: `adapters/lifecycle/leak_watcher.rs`, `adapters/notifier/rmcp_peer.rs`, `adapters/ssh/internal/client.rs`, `application/subscription_admin.rs` | ADR 0014 | no | no | 0014 | medium | module split with `crate::` imports (D-06); existing tests green; count 4 -> 0 |
+| F-02 | `module-special-general-split` | `module.special-general-mix` | 4 files: `adapters/lifecycle/leak_watcher.rs`, `adapters/notifier/rmcp_peer.rs`, `adapters/ssh/internal/client.rs`, `application/subscription_admin.rs` | ADR 0014 | no | no | 0014, 0017 | medium | module split with `crate::` imports (D-06); existing tests green; count 4 -> 0 |
 | F-03a | `pass-through-domain-ports` | `module.pass-through` | 11 sites: `domain/rsync.rs` 7, `domain/session.rs` 2, `ports/connect_flight.rs` 2 | F-01 | no | no | 0015 | medium | inline or give the wrapper a decision; count under the three files -> 0 |
 | F-03b | `pass-through-adapters` | `module.pass-through` | 15 sites: `ssh/fake.rs` 6, `rsync/fake/transport.rs` 2, `sftp/fake.rs` 1, `clock/fake.rs` 1, `capability/registry.rs` 1, `lifecycle/cascade.rs` 1, `subscription/flush_state.rs` 1, `subscription/subscriber_lane.rs` 1, `sftp/russh_sftp_adapter.rs` 1 | F-03a | no | no | 0015 | medium | fake forwards become the fake's decision; count 26 -> 0 on two runs |
 | F-04a | `shallow-ports-application` | `module.shallow` | 12 files: `ports/` 8, `application/` 4 | F-03b | no | no | 0014 | medium | fold or widen; count under `ports/` and `application/` -> 0 |
-| F-04b | `shallow-adapters-runtime` | `module.shallow` | 21 files: `adapters/repo/` 6, `adapters/ssh/` 3, `adapters/sftp/` 3, `adapters/rsync/` 9 | F-04a | no | no | 0014 | medium | fold or widen; count under those trees -> 0 |
+| F-04b | `shallow-adapters-runtime` | `module.shallow` | 23 files: `adapters/repo/` 6, `adapters/ssh/` 3 plus `internal/command.rs` and `internal/command_async.rs` (feature 012), `adapters/sftp/` 3, `adapters/rsync/` 9 | F-04a | no | no | 0014 | medium | fold or widen; count under those trees -> 0 |
 | F-04c | `shallow-adapters-services` | `module.shallow` | 12 files: `adapters/subscription/` 6, `adapters/lifecycle/` 2, `adapters/config/` 1, `adapters/notifier/` 1, `adapters/auth/` 1, `adapters/connect_flight/` 1 | F-04b | no | no | 0014 | medium | fold or widen; count under those trees -> 0 |
 | F-04d | `shallow-infra-embed-composition` | `module.shallow` | 13 files: `infra/mcp/` 5, `embed/` 5, `composition/` 3 | F-04c | no | no | 0014 | medium | fold or widen; count 58 -> 0 on two runs |
 | F-05a | `names-production-domain-ports` | `name.hard-to-describe` | all production findings under `src/domain/` (21) and `src/ports/` | F-04d | no | no | 0015 | medium | rename with `findReferences`; public paths updated; count under both trees -> 0 |
@@ -140,8 +147,8 @@ low, medium or high on blast radius and rollback difficulty.
 | ID | Slug | Rule | Scope | Depends on | Wire | Port | ADR | Risk | Proof |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | F-06a | `one-type-domain-ports` | `one-type-per-file` | 20 findings: `domain/` 13, `ports/` 7 | F-05i | no | no (module paths only) | 0014 | medium | move the second type to its own module with `crate::` imports; count under both -> 0 |
-| F-06b | `one-type-application` | `one-type-per-file` | 25 findings under `application/` | F-06a | no | no | 0014 | medium | same |
-| F-06c | `one-type-adapters-rsync-ssh` | `one-type-per-file` | 23 findings: `adapters/rsync/` 15, `adapters/ssh/` 8 | F-06b | no | no | 0014 | medium | same |
+| F-06b | `one-type-application` | `one-type-per-file` | 25 findings under `application/`, plus the feature 012 subscription split files | F-06a | no | no | 0014 | medium | same |
+| F-06c | `one-type-adapters-rsync-ssh` | `one-type-per-file` | 23 findings: `adapters/rsync/` 15, `adapters/ssh/` 8, plus the feature 012 `command.rs`/`command_async.rs` | F-06b | no | no | 0014 | medium | same |
 | F-06d | `one-type-adapters-rest` | `one-type-per-file` | 16 findings under the remaining adapters | F-06c | no | no | 0014 | medium | same |
 | F-06e | `one-type-infra-embed-composition` | `one-type-per-file` | 20 findings: `infra/` 12, `embed/` 6, `composition/` 2 | F-06d | no | no | 0014 | medium | same; total 104 -> 0 |
 | F-07a | `noun-port-methods` | `getter-setter` | 3 port methods and every implementor/fake/caller: `RsyncSftpFsPort::set_metadata`, `SubscriberLanePort/LocalSubscriberLaneAsync::set_filter`, `set_inline_push`; rmcp `get_info`/`get_prompt` excepted | ADR 0013, F-06e | no | yes | 0013 | high | `findReferences` per method; all implementors updated; count in `ports/` and the three adapters -> 0 |

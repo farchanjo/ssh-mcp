@@ -2,7 +2,7 @@
 //! rmcp MCP transport.
 //!
 //! The adapter itself lives under
-//! [`crate::adapters::notifier::rmcp_peer`] (it is paired with the
+//! [`crate::adapters::notifier::rmcp_peer_handle`] (it is paired with the
 //! [`crate::adapters::notifier::rmcp_adapter::RmcpNotifier`] and shares
 //! the per-process
 //! [`crate::adapters::notifier::rmcp_peer::PeerTable`]). This module

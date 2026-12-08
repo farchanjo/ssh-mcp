@@ -8,7 +8,7 @@
 
 use serde_json::{Value, json};
 
-use crate::adapters::lifecycle::leak_watcher::LeakRiskAlert;
+use crate::adapters::lifecycle::leak_risk::LeakRiskAlert;
 use crate::application::cancel_command::CancelCommandOutcome;
 use crate::application::execute_command::ExecuteOutcome;
 use crate::application::get_command_output::GetCommandOutputResult;
@@ -958,7 +958,7 @@ mod tests {
     // -- v5 Phase 3 — SUB_LEAK_RISK warnings -----------------------------
 
     use super::{list_commands_render_with_warnings, list_commands_structured_with_warnings};
-    use crate::adapters::lifecycle::leak_watcher::{LeakRiskAlert, LeakRiskSeverity};
+    use crate::adapters::lifecycle::leak_risk::{LeakRiskAlert, LeakRiskSeverity};
     use crate::ports::subscriber_registry::ResourceKind;
 
     fn warn_alert(kind: ResourceKind, id: &str, age_ms: u64) -> LeakRiskAlert {

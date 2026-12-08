@@ -162,7 +162,7 @@ intervening write, and
 asserts none. `crate::adapters::subscription::lane_bridge::tests::adapter_and_bridge_are_released_after_drop_sync`
 holds weak handles to the adapter and the bridge, drops both, and asserts the
 weak handles are dead. The use case's own rule is proved in its module:
-`crate::application::subscription_admin::tests::resume_of_a_paused_lane_notifies_once_with_its_sub_id`
+`crate::application::subscription_admin::toggle::tests::resume_of_a_paused_lane_notifies_once_with_its_sub_id`
 records exactly one `notify_lane` with that `sub_id`,
 `...::resume_of_a_running_lane_does_not_notify` records none, and
 `...::resume_unknown_does_not_notify` returns `SUB_NOT_FOUND` and records

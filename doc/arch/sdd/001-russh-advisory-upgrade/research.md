@@ -458,9 +458,9 @@ build real values, and `backoff_starts_at_100ms_and_caps_at_one_second`
 cd /tmp/ssh-mcp-russh-probe2 && cargo nextest run --lib --offline -E 'test(exhaustion_reasons_are_transient) | test(other_reasons_and_errors_are_not_transient) | test(backoff_starts_at_100ms_and_caps_at_one_second)'
 ```
 ```
-        PASS [   0.003s] (1/3) ssh-mcp adapters::ssh::internal::client::tests::transient_open_errors::backoff_starts_at_100ms_and_caps_at_one_second
-        PASS [   0.004s] (2/3) ssh-mcp adapters::ssh::internal::client::tests::transient_open_errors::exhaustion_reasons_are_transient
-        PASS [   0.004s] (3/3) ssh-mcp adapters::ssh::internal::client::tests::transient_open_errors::other_reasons_and_errors_are_not_transient
+        PASS [   0.003s] (1/3) ssh-mcp adapters::ssh::internal::command::tests::transient_open_errors::backoff_starts_at_100ms_and_caps_at_one_second
+        PASS [   0.004s] (2/3) ssh-mcp adapters::ssh::internal::command::tests::transient_open_errors::exhaustion_reasons_are_transient
+        PASS [   0.004s] (3/3) ssh-mcp adapters::ssh::internal::command::tests::transient_open_errors::other_reasons_and_errors_are_not_transient
      Summary [   0.005s] 3 tests run: 3 passed, 2113 skipped
 EXIT=0
 ```

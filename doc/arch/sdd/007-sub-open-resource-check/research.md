@@ -22,10 +22,10 @@ tests and the integration file):
 
 ```
 cargo nextest run --lib --test-threads num-cpus --no-fail-fast \
-  'application::subscription_admin::tests::subscribe_unknown_' \
-  'application::subscription_admin::tests::refused_' \
-  'application::subscription_admin::tests::forward_serial' \
-  'application::subscription_admin::tests::completed_'
+  'application::subscription_admin::subscribe::tests::subscribe_unknown_' \
+  'application::subscription_admin::subscribe::tests::refused_' \
+  'application::subscription_admin::subscribe::tests::forward_serial' \
+  'application::subscription_admin::subscribe::tests::completed_'
 cargo nextest run --lib --test-threads num-cpus --no-fail-fast \
   'infra::mcp::tool_router::tests::sub_open_refusal'
 cargo nextest run --test sub_open_resource_check --test-threads num-cpus

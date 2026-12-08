@@ -399,7 +399,7 @@ open. Expiry uses the same close path as `sub_close`, so the close sink and
 the resource-end operation run. A close after expiry answers `SUB_NOT_FOUND`.
 
 **Acceptance.**
-`crate::application::subscription_admin::tests::auto_close_lane_is_reaped_after_grace_window_sync`
+`crate::application::subscription_admin::subscribe::tests::auto_close_lane_is_reaped_after_grace_window_sync`
 (adapted from `/var/tmp/ssh-mcp/sub-repro.patch`),
 `...::lease_lane_outlives_its_ttl_sync` (adapted, now asserting the close),
 `...::auto_close_activity_extends_the_grace_window_sync`,
