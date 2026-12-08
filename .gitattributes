@@ -1,0 +1,19 @@
+# Keep every text file LF in the index and in every checkout, so a Windows
+# checkout is byte-identical to Linux for the include_str! record tests.
+# Attributes here override core.autocrlf for every path they match.
+* text=auto eol=lf
+
+# Binary assets: never normalized, never diffed or merged as text. Git
+# auto-detects these today; the explicit rules keep a future file safe.
+*.png binary
+*.ico binary
+*.jpg binary
+*.jpeg binary
+*.gif binary
+*.pdf binary
+*.zip binary
+*.gz binary
+*.bin binary
+
+# Windows-native scripts need CRLF. The repository ships none today; add
+# `*.bat eol=crlf`, `*.cmd eol=crlf` or `*.ps1 eol=crlf` when one lands.
