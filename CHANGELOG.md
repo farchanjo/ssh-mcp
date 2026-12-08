@@ -7,10 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-Wire-additive and code-quality: existing tool names, argument names, response
-keys, env vars, error codes, push schemes and defaults stay as they are. Two
-opt-in `ssh_sessions` arguments are added; the public library paths of the
-renamed functions and the moved types changed.
+## [7.3.0] — 2026-12-08
+
+Minor release. One additive wire change: the opt-in `ssh_sessions` `summary` and
+`probe` flags make a fan-out inventory cheap. The rest is internal refactoring
+and build repair — the calisthenics renames, type moves and `else` flattening,
+and the Windows build fix — with the public library module paths of the moved
+types changed. **Fully backwards compatible with `[7.2.0]`** — no tool string,
+response envelope, structured-content key, error code, env-var default or push
+scheme changed, and both flags default to today's output. The `[Cargo.toml]`
+package version is bumped from `7.2.0` to `7.3.0`; `[Cargo.lock]` is refreshed
+in lockstep.
 
 ### Added
 

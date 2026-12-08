@@ -41,7 +41,7 @@ flowchart LR
 | [v7.1.4 → v7.1.5](#v714--v715-subscription-stability) | MCP host operators | Three optional subscription / read env vars with a `0` escape, terminal resources release their state, bounded reads, chunked producer buffers, `curve25519-dalek` 5.1.0 (RUSTSEC-2026-0620); wire-unchanged |
 | [v7.1.5 → v7.1.6](#v715--v716-ci-and-test-patch) | MCP host operators | CI release asset upload (newline-separated `UPLOAD_FILES`) and a Windows-timer-tick-proof cooldown test; wire-unchanged |
 | [v7.1.6 → v7.2.0](#v716--v720-session-reuse-safety) | MCP host operators | `ssh_run` keeps a session it reused (`DISCONNECTED: false`), single-flight `ssh_connect(reuse=auto)`, end-to-end bound health probe; wire-unchanged |
-| [v7.2.0 → unreleased](#v720--unreleased-ssh_sessions-summary-and-probe-flags) | MCP host operators | Opt-in `ssh_sessions` flags `summary` and `probe` for count-only, probe-free listing; wire-additive, defaults unchanged |
+| [v7.2.0 → v7.3.0](#v720--v730-ssh_sessions-summary-and-probe-flags) | MCP host operators | Opt-in `ssh_sessions` flags `summary` and `probe` for count-only, probe-free listing; wire-additive, defaults unchanged |
 
 The 11 ADRs at [adr/](./adr/) are the canonical source for every design decision. Read in order: [0001 rmcp](./adr/0001-migrate-to-rmcp.md), [0002 hexagonal](./adr/0002-adopt-hexagonal-architecture.md), [0003 lifecycle](./adr/0003-lifecycle-binding.md), [0004 mux+sub_id](./adr/0004-channel-mux-fairness.md), [0005 LLM UX](./adr/0005-llm-ux-priorities.md), [0006 backpressure](./adr/0006-backpressure-policies.md), [0007 errors](./adr/0007-error-taxonomy.md), [0008 daemon](./adr/0008-ndjson-daemon-protocol.md), [0009 serial](./adr/0009-serial-transport.md), [0010 SFTP resume](./adr/0010-sftp-resume.md), [0011 rsync hybrid transport](./adr/0011-rsync-hybrid-transport.md).
 
@@ -881,11 +881,13 @@ Operational follow-on:
 - [RESOURCES.md](./RESOURCES.md) — resource scheme contract.
 - [CONFIGURATION.md](./CONFIGURATION.md) — full env var table.
 
-## v7.2.0 → unreleased (ssh_sessions summary and probe flags)
+## v7.2.0 → v7.3.0 (ssh_sessions summary and probe flags)
 
 For **everyone** on v7.2.0. **Nothing to change** — both flags are optional and
 the default call is byte-identical to v7.2.0. No tool string, response line,
-structured-content key, status value or error code moves.
+structured-content key, status value or error code moves. Crate users also see
+the public library module paths of the moved types change, without a `pub use`
+shim; the MCP wire is unaffected.
 
 - **`ssh_sessions summary=true`** drops the per-session entries and returns
   `TOTAL: <n>` from the text block and `sessions: []`, `count: 0`, `total: <n>`,
