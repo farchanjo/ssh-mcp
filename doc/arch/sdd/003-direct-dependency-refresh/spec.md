@@ -291,16 +291,11 @@ that warning.
 ### FR-008 The gate is green on the moved set, with the reference counts
 
 The verified-change gate of P-06 (`doc/arch/memory/constitution.md:109-112`)
-passes: `cargo fmt --all -- --check`, `cargo clippy --all-features -- -D
-warnings`, `cargo nextest run --test-threads num-cpus --lib` (at least 2122
-passing), `cargo nextest run --test-threads num-cpus --tests --features
-test-fixtures` (at least 2295 passing), `cargo build --no-default-features --target-dir target/no-default-features`, the
-five Python suites under `/root/dev/ssh-mcp/.venv/bin/python -m pytest -rs`
-(`scripts/test_http.py`, `scripts/test_transfer_progress.py`,
-`scripts/test_v7_rsync_http.py`, `scripts/test_v47_subscriptions.py` and
-`scripts/test_v47_idempotency.py`), and `cargo audit`. No lint is disabled, no
-`#[allow]` is added, no test is ignored, removed or weakened. The one test line
-of FR-003 is the only permitted edit to an existing test.
+is green on the moved set at 2122 lib and 2295 integration tests; the command
+block itself is `doc/arch/quality/verification-baseline.md` § Gate Floors. No
+lint is disabled, no `#[allow]` is added, no test is ignored, removed or
+weakened. The one test line of FR-003 is the only permitted edit to an
+existing test.
 
 **Acceptance.** Each command exits 0; the two nextest runs report at least the
 counts above; `git diff` shows no `#[ignore]`, no removed test and no
@@ -335,7 +330,9 @@ re-anchoring cases under the conformity item.
 
 ### FR-010 `speckit validate` adds no finding to the baseline
 
-The baseline is the one recorded in `doc/arch/sdd/002-rmcp-sdk-upgrade/spec.md` FR-014: exit 6, 70 errors, the same rule set, no warning.
+The baseline is the feature-003 row of
+`doc/arch/quality/verification-baseline.md` § Validate Baseline: exit 6, 70
+errors, the same rule set, no warning.
 
 **Acceptance.** `speckit validate` reports 70 errors with that rule set and no
 warning, and no finding names a file of this feature.
@@ -412,15 +409,15 @@ Then  the span name, the `method`, `path`, `latency` and `status` fields and the
 levels are unchanged, and the parenting difference is absent or recorded in
 `docs/MIGRATION.md` (FR-006).
 
-Given the moved dependency set
-When  `cargo audit` reads `Cargo.lock`
-Then  no vulnerability is reported and the only finding is the `chrono`
+Given `Cargo.lock` on the moved set
+When  `cargo audit` runs
+Then  no vulnerability is reported; the only finding stays the `chrono`
 unmaintained warning under RUSTSEC-2026-0543 (FR-007).
 
 Given the moved set and the current source tree
 When  the gate commands of FR-008 run
-Then  each exits 0 with at least 2122 lib tests and 2295 tests with the
-integration suites, and no lint, `#[allow]`, `#[ignore]` or removed test
+Then  the feature-003 floor of `doc/arch/quality/verification-baseline.md`
+§ Gate Floors is met, and no lint, `#[allow]`, `#[ignore]` or removed test
 appears (FR-008).
 
 Given the change landed
@@ -432,8 +429,8 @@ And   `session.md` lists the three re-anchoring cases under the conformity item
 
 Given the feature's artifacts on disk
 When  `speckit validate` runs over the corpus
-Then  the FR-010 baseline of `doc/arch/sdd/002-rmcp-sdk-upgrade/spec.md` FR-014
-holds: 70 errors, the same rule set, no warning (FR-010).
+Then  the feature-003 row of `doc/arch/quality/verification-baseline.md` is
+met (FR-010).
 
 Given the moved set
 When  `make tools-export-check` runs and the `initialize` result is read

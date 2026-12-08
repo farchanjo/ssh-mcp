@@ -289,12 +289,9 @@ that set; `make tools-export-check` exits 0 and prints `unchanged` twice.
 
 ### FR-008 `speckit validate` adds no finding to the baseline
 
-The baseline before this feature is exit 6 with 70 errors and no warning:
-`fqcn.relative-super` 46, `branch.else` 8, `pin.ci.unpinned-action` 5,
-`pin.docker.unpinned-image` 2, and one each of `readme.mermaid.missing`,
-`readme.index.missing`, `readme.image.missing`, `readme.arch-link.missing`,
-`pin.cargo.lockfile-missing`, `llms-txt.file.missing`, `fqcn.glob-import`,
-`crew.roster.dangling` and `ci.gitlab.missing`.
+The baseline before this feature is the feature-004 row of
+`doc/arch/quality/verification-baseline.md` § Validate Baseline: exit 6 with
+70 errors and no warning.
 
 **Acceptance.** `speckit validate` reports 70 errors with that rule set, no
 warning, and no finding that names a file of this feature.
@@ -392,7 +389,8 @@ And   both catalogues are `unchanged` (FR-007).
 
 Given the feature's artifacts on disk
 When  `speckit validate` runs over the corpus
-Then  the error count stays at 70 with the same rule set and no warning fires (FR-008).
+Then  the feature-004 row of `doc/arch/quality/verification-baseline.md` is
+met (FR-008).
 
 Given `session.md` after the change
 When  the two sections are read

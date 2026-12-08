@@ -8,11 +8,9 @@ from the measured spike at `/var/tmp/ssh-mcp/deb-spike`; the reference patch is
 `8737f2c57e4538ffed147550d6ff0d0f21e9353adc250ead77def92d2e1ecc4f`.
 Every file named below is in the file map of `plan.md`.
 
-Build rules for every task that builds: `RUSTC_WRAPPER=sccache` and
-`CARGO_BUILD_JOBS=4` stay exported; no `-j`, no `--release`, no
-`nice`/`taskset`; tests run with `cargo nextest run --test-threads num-cpus`,
-never `cargo test`; no test is ignored, removed or weakened. The standard test
-module allowance in `plan.md` §5 is the only new lint allowance.
+Build rules for every task that builds: `doc/arch/quality/verification-baseline.md`
+§ Build Rules. The standard test module allowance in `plan.md` §5 is the only
+new lint allowance.
 
 - [x] **T001 Extend the lane close signal with the removed lane URI.**
   - **Files:** `src/adapters/subscription/subscriber_lane.rs`,

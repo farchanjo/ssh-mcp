@@ -32,12 +32,9 @@ recorded in `research.md` §5. Every task below was replayed in order in
 `/var/tmp/ssh-mcp/lane-replay`; the exit statuses and summary lines are in
 `research.md` §9.
 
-Build rules for every task that builds: `RUSTC_WRAPPER=sccache` and
-`CARGO_BUILD_JOBS=4` stay exported; no `-j`, no `--release`, no
-`nice`/`taskset`; tests run with `cargo nextest run --test-threads num-cpus`,
-never `cargo test`; no `#[allow]` and no `#[expect]` is added; no test is
-ignored or weakened. The spike at `/var/tmp/ssh-mcp/lane-spike` is the
-reference for every hunk; the closing task compares against it.
+Build rules for every task that builds: `doc/arch/quality/verification-baseline.md`
+§ Build Rules. The spike at `/var/tmp/ssh-mcp/lane-spike` is the reference for
+every hunk; the closing task compares against it.
 
 - [x] **T001 Add the six proving tests in their base form and record the base
   results.**

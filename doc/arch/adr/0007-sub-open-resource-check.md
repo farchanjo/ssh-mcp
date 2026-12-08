@@ -113,10 +113,10 @@ with `is_error: Some(true)` (`src/infra/mcp/helpers/structured.rs:105-111`);
 (`src/infra/mcp/tool_router.rs:519-533`), so a retry with the same key
 re-runs the check.
 
-The decision was taken by the orchestrator under the owner's instruction to
-proceed and is recorded for the owner's review, not as the owner's own choice.
-The owner may still choose Option B; the specification names every place the
-choice reaches.
+Provenance as in `0006-resources-subscribe-lane-removal.md` § Decision
+Outcome: decided by the orchestrator on the owner's instruction to proceed, for
+the owner's review. The owner may still choose Option B; the specification
+names every place the choice reaches.
 
 ### Consequences
 

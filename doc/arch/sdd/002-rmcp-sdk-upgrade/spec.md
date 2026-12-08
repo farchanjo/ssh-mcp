@@ -155,19 +155,7 @@ the three facts.
 `get_info` advertises `ProtocolVersion::V_2025_06_18`
 (`src/infra/mcp/tool_router.rs:4184`) and the server echoes the requested
 revision today. Two ceilings were measured against the base binary on
-2026-11-22 (`research.md` §6):
-
-| Requested | Base 1.8.0 | Ceiling `2025-06-18` | Ceiling `2025-11-25` |
-| --- | --- | --- | --- |
-| `2024-11-05` | `2024-11-05` | `2024-11-05` | `2024-11-05` |
-| `2025-03-26` | `2025-03-26` | `2025-03-26` | `2025-03-26` |
-| `2025-06-18` | `2025-06-18` | `2025-06-18` | `2025-06-18` |
-| `2025-11-25` | `2025-11-25` | `2025-06-18` | `2025-11-25` |
-| `2026-07-28` | `2026-07-28` (false) | `2025-06-18` | `2025-11-25` |
-| `2024-10-07` (unknown) | `2025-06-18` | `2025-06-18` | `2025-11-25` |
-| `1999-01-01` (unknown) | `2025-06-18` | `2025-06-18` | `2025-11-25` |
-| `2027-01-01` (unknown) | `2025-06-18` | `2025-06-18` | `2025-11-25` |
-| `garbage` (unknown) | `2025-06-18` | `2025-06-18` | `2025-11-25` |
+2026-11-22; the full request/answer matrix is the table of `research.md` §6.
 
 A revision the server does not know is answered with the version
 `get_info` carries. The MCP lifecycle specifies: "If the server supports the
@@ -260,14 +248,12 @@ both requests through the non-deprecated API, or the amendment is recorded.
 
 ### FR-009 The project gate is green on the new library
 
-The verified-change gate of P-06 (`doc/arch/memory/constitution.md:109-112`)
-passes on the moved library: `cargo fmt --all -- --check`,
-`cargo clippy --all-features -- -D warnings`,
-`cargo nextest run --test-threads num-cpus --lib` and
-`cargo nextest run --test-threads num-cpus --tests --features test-fixtures`.
-The reference measured after feature 001 is 2116 passing lib tests and 2283
-passing with the integration suites. No test is ignored or removed and no lint
-disabled (P-03, `doc/arch/memory/constitution.md:97-100`).
+Four commands, the P-06 gate (`doc/arch/memory/constitution.md:109-112`), run
+on the moved library: the full command list is
+`doc/arch/quality/verification-baseline.md` § Gate Floors. The reference
+measured after feature 001 is 2116 passing lib tests and 2283 passing with the
+integration suites. No test is ignored or removed and no lint disabled (P-03,
+`doc/arch/memory/constitution.md:97-100`).
 
 **Acceptance.** Each of the four commands exits 0; the lib run reports at least
 2116 passing tests and the test-fixtures run at least 2283; no new
@@ -336,12 +322,9 @@ of `scripts/test_transfer_progress.py` skips itself on fast machines.
 
 ### FR-014 `speckit validate` adds no finding to the baseline
 
-The baseline measured before this feature is exit 6 with 70 errors and no
-warning: `fqcn.relative-super` 46, `branch.else` 8, `pin.ci.unpinned-action` 5,
-`pin.docker.unpinned-image` 2, and one each of `readme.mermaid.missing`,
-`readme.index.missing`, `readme.image.missing`, `readme.arch-link.missing`,
-`pin.cargo.lockfile-missing`, `llms-txt.file.missing`, `fqcn.glob-import`,
-`crew.roster.dangling` and `ci.gitlab.missing`.
+The baseline measured before this feature is the feature-002 row of
+`doc/arch/quality/verification-baseline.md` § Validate Baseline: exit 6 with
+70 errors and no warning.
 
 **Acceptance.** `speckit validate` reports 70 errors with that rule set and no
 warning, and no finding names a file of this feature.
@@ -446,10 +429,10 @@ Then  no deprecation warning is printed, no allow attribute is added, and the
 daemon subscribe and unsubscribe use the non-deprecated request path or the
 specification is amended (FR-008).
 
-Given the moved library and the current source tree
-When  the four gate commands run
-Then  each exits 0 with at least 2116 lib tests and 2283 tests with the
-integration suites, no lint disabled and no test ignored or removed (FR-009).
+Given the four gate commands
+When  the moved library is gated
+Then  the feature-002 row of `doc/arch/quality/verification-baseline.md`
+§ Gate Floors is met, with no lint off and no test dropped (FR-009).
 
 Given the crate on the moved library
 When  `cargo build --no-default-features` runs
@@ -470,8 +453,8 @@ Then  each named suite exits 0 (FR-013).
 
 Given the feature's artifacts on disk
 When  `speckit validate` runs over the corpus
-Then  the error count stays at 70 with the same rule set and no warning fires
-(FR-014).
+Then  the feature-002 baseline of `doc/arch/quality/verification-baseline.md`
+holds (FR-014).
 
 Given the change landed
 When  a reader opens `CHANGELOG.md`, `docs/MIGRATION.md`, entry TM-021 or

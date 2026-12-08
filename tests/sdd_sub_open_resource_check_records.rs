@@ -132,8 +132,26 @@ fn the_catalogue_keeps_the_frozen_description() {
 
 #[test]
 fn the_validate_baseline_is_recorded() {
-    assert!(SPEC.contains("exit 6 with 68 errors"));
-    assert!(SPEC.contains("`fqcn.relative-super` 46"));
+    let baseline = include_str!("../doc/arch/quality/verification-baseline.md");
+    let row = baseline
+        .lines()
+        .find(|line| line.starts_with("| 005, 006, 007 |"))
+        .expect("the feature-007 row");
+    assert!(row.contains("| 68 |"));
+    assert!(row.contains("the 70-error set with `branch.else` at 6"));
+    assert!(row.contains("`llm-context.regeneration.drift`"));
+    let origin = baseline
+        .lines()
+        .find(|line| line.starts_with("| 002, 003, 004 |"))
+        .expect("the 70-error set");
+    assert!(origin.contains("`fqcn.relative-super` 46"));
+    assert!(origin.contains("`pin.ci.unpinned-action` 5"));
+    assert!(origin.contains("`pin.docker.unpinned-image` 2"));
+    assert!(baseline.contains("may neither add a finding nor waive a rule"));
+    assert!(SPEC.contains("the feature-007 row of"));
+    assert!(SPEC.contains("`doc/arch/quality/verification-baseline.md` § Validate Baseline"));
+    let flat = SPEC.split_whitespace().collect::<Vec<_>>().join(" ");
+    assert!(flat.contains("no warning"));
 }
 
 #[test]

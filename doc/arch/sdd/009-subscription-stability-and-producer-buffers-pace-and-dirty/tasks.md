@@ -6,11 +6,9 @@ Six batches, in the order they run. Every file named below is in the file map
 of `plan.md`; every test is in the acceptance set of `spec.md`. The plan
 decisions D-1 to D-9 are settled and are not reopened here.
 
-Build rules for every task that builds: `RUSTC_WRAPPER=sccache` and
-`CARGO_BUILD_JOBS=4` stay exported; no `-j`, no `--release`, no
-`nice`/`taskset`; tests run with `cargo nextest run --test-threads num-cpus`,
-never `cargo test`; no test is ignored, removed or weakened. The standard test
-module allowance of `plan.md` §12 is the only new lint allowance.
+Build rules for every task that builds: `doc/arch/quality/verification-baseline.md`
+§ Build Rules. The standard test module allowance of `plan.md` §12 is the only
+new lint allowance.
 
 Batches 1, 2 and 3 land in this order because the terminal path reads the
 pending state (batch 1) and the read cap needs compensation (batch 3). Batch 4

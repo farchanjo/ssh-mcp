@@ -159,8 +159,22 @@ fn the_historical_records_stay_as_written() {
 
 #[test]
 fn the_validate_baseline_is_recorded() {
-    assert!(SPEC.contains("exit 6, 70 errors"));
-    assert!(SPEC.contains("`doc/arch/sdd/002-rmcp-sdk-upgrade/spec.md` FR-014"));
+    let baseline = include_str!("../doc/arch/quality/verification-baseline.md");
+    let row = baseline
+        .lines()
+        .find(|line| line.starts_with("| 002, 003, 004 |"))
+        .expect("the feature-003 row");
+    assert!(row.contains("| 70 |"));
+    assert!(row.contains("`fqcn.relative-super` 46"));
+    assert!(row.contains("`branch.else` 8"));
+    assert!(row.contains("`pin.ci.unpinned-action` 5"));
+    assert!(row.contains("`pin.docker.unpinned-image` 2"));
+    assert!(row.contains("one each of the nine rules above"));
+    assert!(baseline.contains("may neither add a finding nor waive a rule"));
+    assert!(SPEC.contains("the feature-003 row of"));
+    assert!(SPEC.contains("`doc/arch/quality/verification-baseline.md` § Validate Baseline"));
+    let flat = SPEC.split_whitespace().collect::<Vec<_>>().join(" ");
+    assert!(flat.contains("no warning"));
 }
 
 #[test]

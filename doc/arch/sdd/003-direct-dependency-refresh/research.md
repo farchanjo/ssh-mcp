@@ -1,9 +1,7 @@
 # Research: Direct Dependency Refresh
 
-Evidence for `plan.md`. Every measurement was taken on 2026-11-22 in
-`/var/tmp/ssh-mcp/` with `RUSTC_WRAPPER=sccache` and `CARGO_BUILD_JOBS=4` as
-exported, one cargo invocation at a time, no `-j` and no `--release`.
-`df -h /tmp /var/tmp` was read before the first build and after the last.
+Evidence for `plan.md`. Method: `doc/arch/quality/verification-baseline.md`
+§ Measurement Method, row 003.
 
 ## 1. Setup
 

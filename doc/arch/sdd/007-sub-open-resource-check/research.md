@@ -1,11 +1,7 @@
 # Research: Sub Open Resource Check
 
-Evidence for `plan.md`. Every measurement was taken on 2026-11-22 in
-`/var/tmp/ssh-mcp/guard-spike` with `RUSTC_WRAPPER=sccache` and
-`CARGO_BUILD_JOBS=4` as exported, one cargo invocation at a time, no `-j`, no
-`--release`, no `nice` and no `taskset`. `df -h /tmp /var/tmp` was read before
-the first build and after the last; the spike's `target` was deleted when the
-results were recorded.
+Evidence for `plan.md`, using `doc/arch/quality/verification-baseline.md`
+§ Measurement Method, row 007.
 
 ## 1. Setup
 
@@ -129,10 +125,9 @@ Each was applied, the named test run, then the files restored.
 ## 6. Validate in the spike
 
 `SPECKIT_PROJECT_ROOT=/var/tmp/ssh-mcp/guard-spike speckit validate` exits 6
-with 68 errors and no warning, the same rule set as the repository baseline
-(46 `fqcn.relative-super`, 6 `branch.else`, 5 `pin.ci.unpinned-action`, 2
-`pin.docker.unpinned-image`, one each of the remaining nine). No finding names
-a file of the feature or `session.md`. Log
+with 68 errors and no warning, the feature-007 baseline of
+`doc/arch/quality/verification-baseline.md` § Validate Baseline. No finding
+names a file of the feature or `session.md`. Log
 `/var/tmp/ssh-mcp/logs/guard-spike-validate.log`. The change removes no
 baseline finding and adds none.
 

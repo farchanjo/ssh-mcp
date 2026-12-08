@@ -45,25 +45,7 @@ written and stay.
 No code name and no `data` cross the wire; the message is the domain `Display`.
 The category table is `resource_error_category` (`:96-145`).
 
-| Request | `DomainError` | Category | JSON-RPC | Display (`src/domain/error.rs`) |
-| --- | --- | --- | --- | --- |
-| subscribe | `InvalidArgument` (`src/application/subscribe_resource.rs:146`) | `InvalidParams` (`:98-100`) | -32602 `invalid_params` | `invalid argument: {0}` (`:78-79`) |
-| subscribe | `ShellNotFound` (`src/application/subscribe_resource.rs:233`) | `NotFound` (`:103-115`) | -32002 `resource_not_found` | `shell not found: {0}` (`:26-27`) |
-| subscribe | `CommandNotFound` (`src/application/subscribe_resource.rs:244`) | `NotFound` | -32002 | `command not found: {0}` (`:22-23`) |
-| subscribe | `TransferNotFound` (`src/application/subscribe_resource.rs:255`) | `NotFound` | -32002 | `transfer not found: {0}` (`:30-31`) |
-| subscribe | `SessionNotFound` (`src/application/subscribe_resource.rs:266`) | `NotFound` | -32002 | `session not found: {0}` (`:18-19`) |
-| subscribe | `ResourceGone` (`src/adapters/lifecycle/refcount.rs:420`, `:484`) | `NotFound` | -32002 | `resource gone: {0}` (`:130-131`) |
-| subscribe | `MaxSubsPerUriExceeded` (`src/adapters/subscription/memory_registry.rs:552`; `src/adapters/subscription/subscriber_lane.rs:531`) | `Internal` (`:130-131`) | -32603 `internal_error` | `max subs per URI exceeded for {uri} (limit {limit})` (`:161-167`) |
-| subscribe | `MaxSubsTotalExceeded` (`src/adapters/subscription/memory_registry.rs:558`; `src/adapters/subscription/subscriber_lane.rs:470`) | `Internal` | -32603 | `max subs total exceeded (limit {limit})` (`:171-175`) |
-| unsubscribe | `InvalidArgument` (`src/application/unsubscribe_resource.rs:100`) | `InvalidParams` | -32602 | `invalid argument: {0}` |
-| unsubscribe | `Internal` (`src/adapters/lifecycle/refcount.rs:552-554`) | `Internal` | -32603 | `internal error: {0}` (`:123-124`) |
-| read | `InvalidArgument` (`src/application/read_resource.rs:437`, `:472-479`; `src/infra/mcp/resource_handlers.rs:749-751`) | `InvalidParams` | -32602 | `invalid argument: {0}` |
-| read | `ShellNotFound` (`src/application/read_resource.rs:501`; `src/adapters/output_stream/russh_output.rs:142`) | `NotFound` | -32002 | `shell not found: {0}` |
-| read | `CommandNotFound` (`src/application/read_resource.rs:536`; `src/adapters/output_stream/russh_output.rs:121`) | `NotFound` | -32002 | `command not found: {0}` |
-| read | `TransferNotFound` (`src/application/read_resource.rs:594`) | `NotFound` | -32002 | `transfer not found: {0}` |
-| read | `SessionNotFound` (`src/application/read_resource.rs:631`) | `NotFound` | -32002 | `session not found: {0}` |
-| read | `ForwardNotFound` (`src/application/read_resource.rs:672`) | `NotFound` | -32002 | `forward not found: {0}` (`:34-35`) |
-| read | `ResourceGone` (`src/infra/mcp/resource_handlers.rs:531`, rsync read) | `NotFound` | -32002 | `resource gone: {0}` |
+The full request/error table is under FR-002 in `spec.md`.
 
 Cap values: `DEFAULT_MAX_SUBS_PER_URI` 16
 (`src/adapters/config/internal/mod.rs:200`), `DEFAULT_MAX_SUBS_TOTAL` 1024

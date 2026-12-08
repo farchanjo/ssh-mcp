@@ -305,9 +305,7 @@ in `docs/MIGRATION.md`.
 
 ## FR-015 Statement List
 
-Reference rule: a `file:line` for code that exists before the change is the
-repository line today; code the change adds is named by its symbol and, where a
-line is given, the line is marked as after the change.
+Reference rule: `research.md` §13.
 
 Each statement names an SDK version or explains a workaround by one. "True on
 3.11.0" is judged against the docs; historical records stay as written.

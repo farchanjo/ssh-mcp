@@ -8,10 +8,7 @@ and the commit plan close. Every task leaves `cargo check --all-features
 --all-targets` at exit 0, measured in `research.md` §5 and §6.
 
 Every file named below is in the file map of `plan.md`. Build rules for every
-task that builds: `RUSTC_WRAPPER=sccache` and `CARGO_BUILD_JOBS=4` stay
-exported; no `-j`, no `--release`, no `nice`/`taskset`; tests run with `cargo
-nextest run --test-threads num-cpus`, never `cargo test`; no `#[allow]` and no
-`#[expect]` is added; no test is ignored, deleted or weakened.
+task that builds: `doc/arch/quality/verification-baseline.md` § Build Rules.
 
 - [x] **T001 Pin the three wire outputs with known-answer tests, before any
   crate moves.**

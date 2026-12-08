@@ -121,45 +121,10 @@ and hands it to the handler. `russh::keys` re-exports the whole `ssh-key` crate
 dependency and `PublicKeyOrCertificate` has a `From<Certificate>` impl
 (`https://docs.rs/russh/0.65.4/russh/keys/struct.Certificate.html`).
 
-The production test is the throwaway test proven in `research.md`, moved into
-the `tests` module of `src/adapters/ssh/internal/session.rs`:
-
-```rust
-    #[tokio::test]
-    async fn certificate_is_rejected_and_not_recorded(
-    ) -> Result<(), Box<dyn std::error::Error>> {
-        use russh::client::Handler as _;
-        use russh::keys::ssh_key::certificate::{Builder, CertType};
-        use russh::keys::PublicKeyOrCertificate;
-
-        let dir = tempdir()?;
-        let known_hosts_path = dir.path().join("known_hosts");
-        let authority = PrivateKey::random(&mut rand::rng(), Algorithm::Ed25519)?;
-        let subject = PrivateKey::random(&mut rand::rng(), Algorithm::Ed25519)?;
-        let mut builder = Builder::new(
-            b"probe".to_vec(),
-            subject.public_key().clone(),
-            0,
-            u64::MAX,
-        )?;
-        builder.cert_type(CertType::Host)?;
-        builder.key_id("probe")?;
-        builder.all_principals_valid()?;
-        let certificate = builder.sign(&authority)?;
-        let presented = PublicKeyOrCertificate::Certificate(certificate);
-
-        let mut handler = make_handler("example.invalid", 22, known_hosts_path.clone());
-        let accepted = handler.check_server_key(&presented).await?;
-        let recorded = std::fs::read_to_string(&known_hosts_path).unwrap_or_default();
-
-        assert!(!accepted, "a host certificate must be rejected");
-        assert!(
-            recorded.is_empty(),
-            "no known_hosts record may be written for a certificate"
-        );
-        Ok(())
-    }
-```
+The production test is the throwaway test proven in `research.md` §3, moved
+into the `tests` module of `src/adapters/ssh/internal/session.rs`; its body is
+the `certificate_is_rejected_and_not_recorded` block there, without the
+`/tmp/probe-cert-065.txt` write.
 
 The `Builder` setters borrow `&mut self` and `sign` consumes the builder, so the
 calls are made in statements rather than in one chain (measured; the chained
@@ -176,27 +141,7 @@ the repository documents at `CHANGELOG.md:24`, `CHANGELOG.md:71`,
 `:686-687`. The decision is to repair the classification in this change.
 
 `is_transient_open_error` (`src/adapters/ssh/internal/client.rs:684-694`)
-becomes a classifier over the typed error:
-
-```rust
-/// Classify a `channel_open_session` error as transient (slot may reopen soon).
-///
-/// The decision reads the typed error and never its rendered text, so a
-/// `reason` string supplied by the peer cannot decide a retry. OpenSSH
-/// surfaces `MaxSessions` exhaustion as `ConnectFailed` /
-/// `Administratively prohibited`, and `RESOURCE_SHORTAGE` is the RFC label
-/// for a peer out of slots; all three are transient.
-const fn is_transient_open_error(err: &russh::Error) -> bool {
-    matches!(
-        err,
-        russh::Error::ChannelOpenFailure(
-            russh::ChannelOpenFailure::ConnectFailed
-                | russh::ChannelOpenFailure::AdministrativelyProhibited
-                | russh::ChannelOpenFailure::ResourceShortage
-        )
-    )
-}
-```
+becomes the typed classifier of `research.md` §4.
 
 Why this construct passes the lint table without a suppression:
 

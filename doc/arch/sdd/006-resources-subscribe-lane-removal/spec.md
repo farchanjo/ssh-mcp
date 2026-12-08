@@ -430,24 +430,10 @@ scenario binds.
 
 ### FR-008 The gate is green with the reference counts plus the new tests
 
-The verified-change gate of P-06 (`doc/arch/memory/constitution.md:109-112`)
-passes, run from `/root/dev/ssh-mcp`:
-
-- `cargo fmt --all -- --check`
-- `cargo clippy --all-features -- -D warnings`
-- `cargo nextest run --test-threads num-cpus --lib` (at least 2142 passing;
-  2141 on the feature-005 tree, −5 tests that leave, +6 that arrive)
-- `cargo nextest run --test-threads num-cpus --tests --features test-fixtures`
-  (at least 2316 passing; the same arithmetic over 2315)
-- `cargo build --no-default-features --target-dir target/no-default-features`
-- `/root/dev/ssh-mcp/.venv/bin/python -m pytest -rs scripts/test_http.py`
-- `/root/dev/ssh-mcp/.venv/bin/python -m pytest -rs scripts/test_transfer_progress.py`
-- `/root/dev/ssh-mcp/.venv/bin/python -m pytest -rs scripts/test_v7_rsync_http.py`
-- `/root/dev/ssh-mcp/.venv/bin/python -m pytest -rs scripts/test_v47_subscriptions.py`
-- `/root/dev/ssh-mcp/.venv/bin/python -m pytest -rs scripts/test_v47_idempotency.py`
-- `cargo audit`
-
-No lint is disabled and no `#[allow]` or `#[expect]` is added. Coverage is
+The P-06 gate (`doc/arch/memory/constitution.md:109-112`) is green at 2142 lib
+and 2316 integration tests (2141 − 5 + 6 on the feature-005 tree); the command
+block is `doc/arch/quality/verification-baseline.md` § Gate Floors. No lint is
+disabled and no `#[allow]` or `#[expect]` is added. Coverage is
 governed by the two fate tables: no test is ignored or weakened, and no test
 is removed except those the tables mark removed or replaced; every
 replacement asserts at least the coverage it replaces. Patch tests marked
@@ -458,17 +444,11 @@ the gate.
 counts above; `git diff` shows no `#[ignore]`, no test removed outside the
 tables, and no new `#[allow]` or `#[expect]`. The scenario binds.
 
-### FR-009 `speckit validate` adds no finding to the baseline
+### FR-009 No new validate finding
 
-The baseline is the error set `speckit validate` reports on the tree before
-this feature with the binary in use, `speckit v0.49.0`
-(`cdb45907 2026-11-22T08:38:26Z`): exit 6 with 68 errors and no warning.
-Rules: `fqcn.relative-super` 46, `branch.else` 6,
-`pin.ci.unpinned-action` 5, `pin.docker.unpinned-image` 2, and one each of
-`readme.mermaid.missing`, `readme.index.missing`, `readme.image.missing`,
-`readme.arch-link.missing`, `pin.cargo.lockfile-missing`,
-`llms-txt.file.missing`, `fqcn.glob-import`, `crew.roster.dangling` and
-`ci.gitlab.missing`. No rule is waived and no feature-006 file is named.
+See FR-010 of `doc/arch/sdd/005-subscription-pause-delivery/spec.md`; the
+feature-006 baseline is row 006 of
+`doc/arch/quality/verification-baseline.md` § Validate Baseline.
 
 **Acceptance.** `speckit validate` reports 68 errors with that rule set and no
 warning, and no finding names a file of this feature. The scenario stays
@@ -563,12 +543,13 @@ Then  both catalogue files are `unchanged` (FR-007).
 
 Given the repaired tree
 When  the gate commands of FR-008 run
-Then  each exits 0 with at least 2142 lib tests and 2316 tests with the
-integration suites (FR-008).
+Then  the feature-006 floor of `doc/arch/quality/verification-baseline.md`
+§ Gate Floors is reached (FR-008).
 
 Given the feature's artifacts on disk
 When  `speckit validate` runs over the corpus
-Then  the error count stays at 68 with the same rule set and no warning fires (FR-009).
+Then  the feature-006 baseline of `doc/arch/quality/verification-baseline.md`
+still holds (FR-009).
 
 Given the change landed
 When  a reader opens `session.md`

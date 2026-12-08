@@ -430,28 +430,11 @@ scenario binds.
 
 ### FR-008 The gate is green with the new tests
 
-The verified-change gate of P-06 (`doc/arch/memory/constitution.md:109-112`)
-passes, run from `/root/dev/ssh-mcp`, with the feature-007 floors and scripts:
-
-- `cargo fmt --all -- --check`
-- `cargo check --all-features --all-targets`
-- `cargo clippy --all-features -- -D warnings`
-- `cargo build --bins`
-- `cargo nextest run --test-threads num-cpus --lib` (at least 2174 passing)
-- `cargo nextest run --test-threads num-cpus --tests --features test-fixtures`
-  (at least 2349 passing)
-- `cargo build --no-default-features --target-dir target/no-default-features`
-- `/root/dev/ssh-mcp/.venv/bin/python -m pytest -rs scripts/test_http.py`
-- `/root/dev/ssh-mcp/.venv/bin/python -m pytest -rs scripts/test_transfer_progress.py`
-- `/root/dev/ssh-mcp/.venv/bin/python -m pytest -rs scripts/test_v7_rsync_http.py`
-- `/root/dev/ssh-mcp/.venv/bin/python -m pytest -rs scripts/test_v47_subscriptions.py`
-- `/root/dev/ssh-mcp/.venv/bin/python -m pytest -rs scripts/test_v47_idempotency.py`
-- `PYTHONPATH=scripts SSH_MCP_STDIO_BIN=$PWD/target/debug/ssh-mcp-stdio SSH_MCP_BIN=$PWD/target/debug/ssh-mcp SSH_MCP_TAIL_BIN=$PWD/target/debug/ssh-mcp-tail /root/dev/ssh-mcp/.venv/bin/python -m pytest -q scripts/test_v5_adversarial.py` (63 passed)
-- `PYTHONPATH=scripts SSH_MCP_STDIO_BIN=$PWD/target/debug/ssh-mcp-stdio SSH_MCP_BIN=$PWD/target/debug/ssh-mcp SSH_MCP_TAIL_BIN=$PWD/target/debug/ssh-mcp-tail /root/dev/ssh-mcp/.venv/bin/python -m pytest -q scripts/test_v51_flush_bytes.py` (1 passed)
-- `cargo audit`
-
-No lint is disabled and no `#[allow]` or `#[expect]` is added. The floors are
-the feature-007 totals; this feature adds tests and removes none.
+The P-06 gate (`doc/arch/memory/constitution.md:109-112`) is green at the
+feature-008 floors (2174 lib, 2349 integration); the command block is
+`doc/arch/quality/verification-baseline.md` § Gate Floors. No lint is disabled
+and no `#[allow]` or `#[expect]` is added. The floors are the feature-007
+totals; this feature adds tests and removes none.
 
 **Acceptance.** Each command exits 0; the nextest runs report at least the
 floors; `git diff` shows no `#[ignore]`, no removed test and no new `#[allow]`
@@ -459,14 +442,12 @@ or `#[expect]`. The scenario binds.
 
 ### FR-009 `speckit validate` has no feature finding
 
-The feature-007 baseline was exit 6 with 68 errors and no warning. Landing
-hygiene then pinned `Cargo.lock` and completed the README architecture link,
-image, table of contents and Mermaid diagram, removing five baseline findings.
-The final baseline is 63 errors: `fqcn.relative-super` 46, `branch.else` 6,
-`pin.ci.unpinned-action` 5, `pin.docker.unpinned-image` 2, and one each of
-`llms-txt.file.missing`, `fqcn.glob-import`, `crew.roster.dangling` and
-`ci.gitlab.missing`. No finding names a file of this feature or `session.md`;
-no warning fires.
+The feature-008 row of `doc/arch/quality/verification-baseline.md`
+§ Validate Baseline records the post-landing baseline: landing hygiene pinned
+`Cargo.lock` and completed the README architecture link, image, table of
+contents and Mermaid diagram, removing five of its findings, so the baseline
+is 63 errors. No finding names a file of this feature or
+`session.md`; no warning fires.
 
 **Acceptance.** `speckit validate` reports 63 errors with that rule set and no
 warning, and no error or warning names
@@ -643,13 +624,13 @@ Then  both catalogue files are `unchanged` (FR-007).
 
 Given the repaired tree
 When  the gate commands of FR-008 run
-Then  each exits 0 with at least 2174 lib tests and 2349 tests with the
-integration suites (FR-008).
+Then  the feature-008 floor of `doc/arch/quality/verification-baseline.md`
+§ Gate Floors is met (FR-008).
 
 Given the feature's artifacts on disk
 When  `speckit validate` runs over the corpus
-Then  the error count stays at 68 with the same rule set and no warning fires
-(FR-009).
+Then  the feature-008 baseline of `doc/arch/quality/verification-baseline.md`
+is met (FR-009).
 
 Given the change landed
 When  a reader opens `session.md`

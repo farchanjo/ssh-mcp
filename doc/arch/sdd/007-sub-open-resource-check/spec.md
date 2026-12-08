@@ -500,28 +500,11 @@ scenario binds.
 
 ### FR-009 The gate is green with the reference counts plus the new tests
 
-The verified-change gate of P-06 (`doc/arch/memory/constitution.md:109-112`)
-passes, run from `/root/dev/ssh-mcp`:
-
-- `cargo fmt --all -- --check`
-- `cargo check --all-features --all-targets`
-- `cargo clippy --all-features -- -D warnings`
-- `cargo build --bins`
-- `cargo nextest run --test-threads num-cpus --lib` (at least 2154 passing)
-- `cargo nextest run --test-threads num-cpus --tests --features test-fixtures`
-  (at least 2329 passing)
-- `cargo build --no-default-features --target-dir target/no-default-features`
-- `/root/dev/ssh-mcp/.venv/bin/python -m pytest -rs scripts/test_http.py`
-- `/root/dev/ssh-mcp/.venv/bin/python -m pytest -rs scripts/test_transfer_progress.py`
-- `/root/dev/ssh-mcp/.venv/bin/python -m pytest -rs scripts/test_v7_rsync_http.py`
-- `/root/dev/ssh-mcp/.venv/bin/python -m pytest -rs scripts/test_v47_subscriptions.py`
-- `/root/dev/ssh-mcp/.venv/bin/python -m pytest -rs scripts/test_v47_idempotency.py`
-- `PYTHONPATH=scripts SSH_MCP_STDIO_BIN=$PWD/target/debug/ssh-mcp-stdio SSH_MCP_BIN=$PWD/target/debug/ssh-mcp SSH_MCP_TAIL_BIN=$PWD/target/debug/ssh-mcp-tail /root/dev/ssh-mcp/.venv/bin/python -m pytest -q scripts/test_v5_adversarial.py` (63 passed)
-- `PYTHONPATH=scripts SSH_MCP_STDIO_BIN=$PWD/target/debug/ssh-mcp-stdio SSH_MCP_BIN=$PWD/target/debug/ssh-mcp SSH_MCP_TAIL_BIN=$PWD/target/debug/ssh-mcp-tail /root/dev/ssh-mcp/.venv/bin/python -m pytest -q scripts/test_v51_flush_bytes.py` (1 passed)
-- `cargo audit`
-
-No lint is disabled and no `#[allow]` or `#[expect]` is added. The two
-nextest floors are 2154 and 2329: the feature-006 totals plus the twelve new lib tests and the one integration test.
+The P-06 gate (`doc/arch/memory/constitution.md:109-112`) is green at the
+feature-007 floors (2154 lib, 2329 integration: the feature-006 totals plus
+twelve lib and one integration test), and the two adapted scripts report 63 and
+1 passed; the command block is `doc/arch/quality/verification-baseline.md`
+§ Gate Floors. No lint is disabled and no `#[allow]` or `#[expect]` is added.
 The fate table has no removal. The adapted Python cases are exactly the five
 adversarial cases and the one flush-bytes case of the fate table; the two files
 are gate commands so the adaptation is proven. `scripts/chaos_v5_subscribe.py`
@@ -534,14 +517,11 @@ and no new `#[allow]` or `#[expect]`. The scenario binds.
 
 ### FR-010 `speckit validate` adds no finding to the baseline
 
-The baseline is the error set on the feature-006 tree with the binary in use,
-`speckit v0.49.0` (`cdb45907 2026-11-22T08:38:26Z`): exit 6 with 68 errors and
-no warning. Rules: `fqcn.relative-super` 46, `branch.else` 6,
-`pin.ci.unpinned-action` 5, `pin.docker.unpinned-image` 2, and one each of
-`readme.mermaid.missing`, `readme.index.missing`, `readme.image.missing`,
-`readme.arch-link.missing`, `pin.cargo.lockfile-missing`,
-`llms-txt.file.missing`, `fqcn.glob-import`, `crew.roster.dangling` and
-`ci.gitlab.missing`. No rule is waived and no feature-007 file is named.
+The baseline is the feature-007 row of
+`doc/arch/quality/verification-baseline.md` § Validate Baseline: exit 6 with
+68 errors on the feature-006 tree with `speckit v0.49.0`
+(`cdb45907 2026-11-22T08:38:26Z`) and no warning. No rule is waived and no
+feature-007 file is named.
 
 **Acceptance.** `speckit validate` reports 68 errors with that rule set and no
 warning, and no finding names a file of this feature or `session.md`. The
@@ -662,14 +642,13 @@ Then  both catalogue files are `unchanged` (FR-008).
 
 Given the repaired tree
 When  the gate commands of FR-009 run
-Then  each exits 0 with at least 2154 lib tests and 2329 tests with the
-integration suites, and the two adapted scripts report 63 passed and 1 passed
-(FR-009).
+Then  the feature-007 floor of `doc/arch/quality/verification-baseline.md`
+§ Gate Floors holds, including the two adapted script counts (FR-009).
 
 Given the feature's artifacts on disk
 When  `speckit validate` runs over the corpus
-Then  the error count stays at 68 with the same rule set and no warning fires
-(FR-010).
+Then  the feature-007 row of `doc/arch/quality/verification-baseline.md` is
+unchanged (FR-010).
 
 Given the change landed
 When  a reader opens `session.md`

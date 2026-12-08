@@ -105,13 +105,39 @@ fn the_residual_defect_entry_exists() {
 
 #[test]
 fn the_validate_baseline_is_recorded() {
-    assert!(SPEC.contains("exit 6 with 68 errors and no warning"));
-    assert!(SPEC.contains("`fqcn.relative-super` 46"));
+    let baseline = include_str!("../doc/arch/quality/verification-baseline.md");
+    let row = baseline
+        .lines()
+        .find(|line| line.starts_with("| 005, 006, 007 |"))
+        .expect("the feature-005 row");
+    assert!(row.contains("| 68 |"));
+    assert!(row.contains("the 70-error set with `branch.else` at 6"));
+    assert!(row.contains("`llm-context.regeneration.drift`"));
+    let origin = baseline
+        .lines()
+        .find(|line| line.starts_with("| 002, 003, 004 |"))
+        .expect("the 70-error set");
+    assert!(origin.contains("`fqcn.relative-super` 46"));
+    assert!(origin.contains("`pin.ci.unpinned-action` 5"));
+    assert!(origin.contains("`pin.docker.unpinned-image` 2"));
+    assert!(baseline.contains("may neither add a finding nor waive a rule"));
+    assert!(SPEC.contains("row 005 of"));
+    assert!(SPEC.contains("doc/arch/quality/verification-baseline.md"));
+    assert!(SPEC.contains("§ Validate"));
+    let flat = SPEC.split_whitespace().collect::<Vec<_>>().join(" ");
+    assert!(flat.contains("no warning"));
 }
 
 #[test]
 fn the_gate_reference_counts_are_recorded() {
-    assert!(SPEC.contains("2141 passing"));
-    assert!(SPEC.contains("2315 passing"));
-    assert!(SPEC.contains("no `#[allow]` or `#[expect]` is added"));
+    let baseline = include_str!("../doc/arch/quality/verification-baseline.md");
+    let row = baseline
+        .lines()
+        .find(|line| line.starts_with("| 005 |") && line.contains("2315"))
+        .expect("the feature-005 floor row");
+    assert!(row.contains("| 2141 | 2315 |"));
+    assert!(baseline.contains("no `#[allow]`\nand no `#[expect]` is added"));
+    assert!(SPEC.contains("the feature-005 floors (2141 lib, 2315 integration"));
+    assert!(SPEC.contains("`doc/arch/quality/verification-baseline.md` § Gate Floors"));
+    assert!(SPEC.contains("No lint is\ndisabled, no `#[allow]` or `#[expect]` is added"));
 }

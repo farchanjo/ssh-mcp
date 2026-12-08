@@ -8,8 +8,8 @@ gate lands; the four gates and their tests follow; the loom comment, the
 records, the gate and the commit plan close.
 
 Every file named below is in the file map of `plan.md`. The build rules for
-every task that builds are recorded once in the Task Breakdown intro of
-`doc/arch/sdd/003-direct-dependency-refresh/tasks.md`.
+every task that builds are in `doc/arch/quality/verification-baseline.md`
+§ Build Rules.
 
 - [x] **T001 Pin the resume outcome, the release and the residual, with the
   two port signatures they need.**
@@ -145,8 +145,9 @@ every task that builds are recorded once in the Task Breakdown intro of
 
 ## Commit Plan
 
-The owner commits; no task stages, commits or pushes. Each row is one commit,
-its files, and the state at that commit: the tree compiles and the gate holds.
+Commit plan convention: `doc/arch/sdd/003-direct-dependency-refresh/tasks.md`
+§ Commit Plan (owner commits; one commit per row, with its files and the tree
+state at that commit).
 
 | # | Header | Files |
 | --- | --- | --- |

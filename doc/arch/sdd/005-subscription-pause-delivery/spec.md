@@ -270,26 +270,12 @@ stay green with their assertions unchanged. The scenario is bound to
 
 ### FR-008 The gate is green with the reference counts plus the new tests
 
-The verified-change gate of P-06 (`doc/arch/memory/constitution.md:109-112`)
-passes, run from `/root/dev/ssh-mcp`:
-
-- `cargo fmt --all -- --check`
-- `cargo clippy --all-features -- -D warnings`
-- `cargo nextest run --test-threads num-cpus --lib` (at least 2141 passing;
-  2125 base plus the sixteen tests of FR-001 to FR-006 and FR-011)
-- `cargo nextest run --test-threads num-cpus --tests --features test-fixtures`
-  (at least 2315 passing)
-- `cargo build --no-default-features --target-dir target/no-default-features`
-- `/root/dev/ssh-mcp/.venv/bin/python -m pytest -rs scripts/test_http.py`
-- `/root/dev/ssh-mcp/.venv/bin/python -m pytest -rs scripts/test_transfer_progress.py`
-- `/root/dev/ssh-mcp/.venv/bin/python -m pytest -rs scripts/test_v7_rsync_http.py`
-- `/root/dev/ssh-mcp/.venv/bin/python -m pytest -rs scripts/test_v47_subscriptions.py`
-- `/root/dev/ssh-mcp/.venv/bin/python -m pytest -rs scripts/test_v47_idempotency.py`
-- `cargo audit`
-
-No lint is disabled, no `#[allow]` or `#[expect]` is added, no test is
-ignored, removed or weakened. The only edit to the reproduction test is its
-final assertion, which counts the resume notification (FR-002).
+`doc/arch/quality/verification-baseline.md` § Gate Floors carries the command
+block; the run is green at the feature-005 floors (2141 lib, 2315 integration:
+2125 base plus the sixteen tests of FR-001 to FR-006 and FR-011). No lint is
+disabled, no `#[allow]` or `#[expect]` is added, no test is ignored, removed or
+weakened. The only edit to the reproduction test is its final assertion, which
+counts the resume notification (FR-002).
 
 P-02 (`doc/arch/memory/constitution.md:93-96`) asks a change that touches a
 hot-path atomic for a loom invariant. The gate is an `Acquire` load of the
@@ -356,22 +342,11 @@ prints only `:631` and `:632`, under the v5.0 heading above;
 doc/arch/runbooks/incident-push-delivery-lost.md` prints nothing. The
 scenario binds.
 
-### FR-010 `speckit validate` adds no finding to the baseline
+### FR-010 The validate baseline is unchanged
 
-The baseline is the error set `speckit validate` reports on the tree before
-this feature with the binary in use, `speckit v0.49.0`
-(`cdb45907 2026-11-22T08:38:26Z`): exit 6 with 68 errors and no warning.
-Rules: `fqcn.relative-super` 46, `branch.else` 6,
-`pin.ci.unpinned-action` 5, `pin.docker.unpinned-image` 2, and one each of
-`readme.mermaid.missing`, `readme.index.missing`, `readme.image.missing`,
-`readme.arch-link.missing`, `pin.cargo.lockfile-missing`,
-`llms-txt.file.missing`, `fqcn.glob-import`, `crew.roster.dangling` and
-`ci.gitlab.missing`. The earlier features record 70 because the binary was
-replaced during this session (they ran `v0.48.2`): `v0.49.0` no longer
-reports the two `let ... else { return; }` sites as `branch.else`, and it
-adds one `llm-context.regeneration.drift` error against `AGENTS.md`, which
-`speckit generate agents` closed before this baseline. No rule is waived and
-no feature-005 file is named.
+Baseline: row 005 of `doc/arch/quality/verification-baseline.md` § Validate
+Baseline; FR-009 of
+`doc/arch/sdd/006-resources-subscribe-lane-removal/spec.md` continues it.
 
 **Acceptance.** `speckit validate` reports 68 errors with that rule set and
 no warning, and no finding names a file of this feature. The scenario stays
@@ -454,8 +429,8 @@ Then  both catalogue files are `unchanged` and the render assertions hold (FR-00
 
 Given the repaired tree
 When  the gate commands of FR-008 run
-Then  each exits 0 with at least 2141 lib tests and 2315 tests with the
-integration suites (FR-008).
+Then  the feature-005 floor of `doc/arch/quality/verification-baseline.md`
+§ Gate Floors is kept (FR-008).
 
 Given the change landed
 When  a reader opens `CHANGELOG.md`, `docs/MIGRATION.md` or `session.md`
@@ -467,7 +442,8 @@ Then  the peer event arrives and the lane counters stay at zero (FR-011).
 
 Given the feature's artifacts on disk
 When  `speckit validate` runs over the corpus
-Then  the error count stays at 70 with the same rule set and no warning fires (FR-010).
+Then  no finding exceeds the feature-005 baseline of
+`doc/arch/quality/verification-baseline.md` (FR-010).
 
 ## Accepted Risks
 

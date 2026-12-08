@@ -46,8 +46,23 @@ fn gate_runs_four_commands_with_no_retries() {
 
 #[test]
 fn the_validate_baseline_is_recorded() {
-    assert!(SPEC.contains("The final baseline is 63 errors"));
-    assert!(SPEC.contains("`fqcn.relative-super` 46"));
+    let baseline = include_str!("../doc/arch/quality/verification-baseline.md");
+    let row = baseline
+        .lines()
+        .find(|line| line.starts_with("| 008 |") && line.contains("| 63 |"))
+        .expect("the feature-008 row");
+    assert!(row.contains("| 63 |"));
+    assert!(row.contains("`fqcn.relative-super` 46"));
+    assert!(row.contains("`branch.else` 6"));
+    assert!(row.contains("`pin.ci.unpinned-action` 5"));
+    assert!(row.contains("`pin.docker.unpinned-image` 2"));
+    assert!(row.contains("five landing-hygiene findings"));
+    assert!(row.contains("`llms-txt.file.missing`"));
+    assert!(row.contains("`ci.gitlab.missing`"));
+    assert!(baseline.contains("may neither add a finding nor waive a rule"));
+    assert!(SPEC.contains("The feature-008 row of `doc/arch/quality/verification-baseline.md`"));
+    assert!(SPEC.contains("§ Validate Baseline records the post-landing baseline"));
+    assert!(SPEC.contains("no warning fires"));
 }
 
 #[test]

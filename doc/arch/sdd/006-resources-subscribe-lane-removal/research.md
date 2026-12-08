@@ -1,11 +1,7 @@
 # Research: Resources Subscribe Lane Removal
 
-Evidence for `plan.md`. Every measurement was taken on 2026-11-22 in
-`/var/tmp/ssh-mcp/lane-spike` with `RUSTC_WRAPPER=sccache` and
-`CARGO_BUILD_JOBS=4` as exported, one cargo invocation at a time, no `-j`, no
-`--release`, no `nice` and no `taskset`. `df -h /tmp /var/tmp` was read before
-the first build and after the last; the spike's `target` was deleted when the
-results were recorded.
+Evidence for `plan.md`, measured with the method of
+`doc/arch/quality/verification-baseline.md` § Measurement Method, row 006.
 
 ## 1. Setup
 
@@ -81,13 +77,8 @@ hunks:
 Python suites, from the spike with `SSH_MCP_BIN`, `SSH_MCP_STDIO_BIN` and
 `SSH_MCP_TAIL_BIN` on its `target/debug` binaries:
 
-| Suite | Result |
-| --- | --- |
-| `scripts/test_http.py` | 15 passed |
-| `scripts/test_transfer_progress.py` | 2 passed |
-| `scripts/test_v7_rsync_http.py` | 10 passed |
-| `scripts/test_v47_subscriptions.py` | 20 passed |
-| `scripts/test_v47_idempotency.py` | 9 passed |
+The five suites keep the feature-005 results (15, 2, 10, 20 and 9 passed) in
+`doc/arch/sdd/005-subscription-pause-delivery/research.md` §6.
 
 Totals: 2141 − 5 removed-or-replaced + 6 added = 2142 lib; 2315 − 5 + 6 =
 2316 with integration.
@@ -106,11 +97,11 @@ Each was applied, the named test run, then the files restored.
 ## 6. Validate in the spike
 
 `SPECKIT_PROJECT_ROOT=/var/tmp/ssh-mcp/lane-spike speckit validate` exits 6
-with 68 errors and no warning, the same rule set as the repository baseline
-(46 `fqcn.relative-super`, 6 `branch.else`, 5 `pin.ci.unpinned-action`, 2
-`pin.docker.unpinned-image`, one each of the remaining nine). No finding names
-a file of the feature. Log `/var/tmp/ssh-mcp/logs/lane-spike-validate.log`.
-The change removes no baseline finding and adds none.
+with 68 errors and no warning, the feature-006 baseline of
+`doc/arch/quality/verification-baseline.md` § Validate Baseline. No finding
+names a file of the feature. Log
+`/var/tmp/ssh-mcp/logs/lane-spike-validate.log`. The change removes no
+baseline finding and adds none.
 
 ## 7. Patch
 

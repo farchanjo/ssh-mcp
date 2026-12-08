@@ -17,12 +17,9 @@ spike and are recorded in `research.md` §5. Every task below was replayed in or
 `/var/tmp/ssh-mcp/guard-replay`; the exit statuses, warning counts and summary
 lines are in `research.md` §9.
 
-Build rules for every task that builds: `RUSTC_WRAPPER=sccache` and
-`CARGO_BUILD_JOBS=4` stay exported; no `-j`, no `--release`, no
-`nice`/`taskset`; tests run with `cargo nextest run --test-threads num-cpus`,
-never `cargo test`; no `#[allow]` and no `#[expect]` is added; no test is
-ignored or weakened. The spike at `/var/tmp/ssh-mcp/guard-spike` is the
-reference for every hunk; the closing task compares against it.
+Build rules for every task that builds: `doc/arch/quality/verification-baseline.md`
+§ Build Rules. The spike at `/var/tmp/ssh-mcp/guard-spike` is the reference
+for every hunk; the closing task compares against it.
 
 - [x] **T001 Add the guard module and register it.**
   - **Files:** `src/application/resource_guard.rs` (new: `ResourceGuard`,
