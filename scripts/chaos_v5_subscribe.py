@@ -5,10 +5,10 @@ This suite spawns 10..100 concurrent client threads against a single
 
 - No panic on the server stderr.
 - No deadlock (every worker thread joins within the deadline).
-- No leaked subscriptions (final ``ssh_sub_list`` reports a quiescent
+- No leaked subscriptions (final ``sub_list`` reports a quiescent
   state).
-- The daemon stays responsive — a sentinel ``ssh_sub_list`` /
-  ``ssh_daemon_stats`` call returns OK after the storm.
+- The daemon stays responsive — a sentinel ``sub_list`` /
+  ``sub_stats_all`` call returns OK after the storm.
 
 How to run::
 
@@ -115,9 +115,9 @@ def _join_all(threads: list[threading.Thread], deadline: float) -> None:
 def _final_sanity(client: McpClient) -> None:
     """The daemon must be responsive after the storm."""
     text = _call_text(client, "sub_list", {})
-    assert "SSH_SUB_LIST: OK" in text, text
+    assert "SUB_LIST: OK" in text, text
     text = _call_text(client, "sub_stats_all", {})
-    assert "SSH_DAEMON_STATS: OK" in text, text
+    assert "SUB_STATS_ALL: OK" in text, text
 
 
 @pytest.fixture
@@ -151,7 +151,7 @@ def test_chaos_burst_subscribe_unsubscribe_50_threads() -> None:
 
         def worker(idx: int) -> None:
             try:
-                sub_id = _subscribe(client, f"shell://burst50-{idx}/output")
+                sub_id = _subscribe(client, f"forward://burst50-{idx}/events")
                 if not sub_id:
                     with lock:
                         errors.append(f"subscribe-{idx}: empty sub_id")
@@ -192,7 +192,7 @@ def test_chaos_concurrent_pause_resume_5_subs() -> None:
     every lane (no torn reads).
     """
     with chaos_client() as client:
-        sub_ids = [_subscribe(client, f"shell://pause-{i}/output") for i in range(5)]
+        sub_ids = [_subscribe(client, f"forward://pause-{i}/events") for i in range(5)]
         assert all(sub_ids), sub_ids
 
         errors: list[str] = []
@@ -282,7 +282,7 @@ def test_chaos_filter_hot_reload_under_emission(
 
             # Lane stats still readable.
             stats = _call_text(client, "sub_stats", {"sub_id": sub_id})
-            assert "SSH_SUB_STATS: OK" in stats, stats
+            assert "SUB_STATS: OK" in stats, stats
             _unsubscribe(client, sub_id)
         finally:
             _call_text(client, "ssh_exec_cancel", {"command_id": cid})
@@ -433,7 +433,7 @@ def test_chaos_lifecycle_grace_vs_resubscribe_race() -> None:
         for i in range(100):
             sub_id = _subscribe(
                 client,
-                f"shell://race-{i}/output",
+                f"forward://race-{i}/events",
                 lifetime="auto_close",
                 grace_ms=20,
             )
@@ -445,7 +445,7 @@ def test_chaos_lifecycle_grace_vs_resubscribe_race() -> None:
             # accept (treating it as a fresh lane after unsub).
             sub_id2 = _subscribe(
                 client,
-                f"shell://race-{i}/output",
+                f"forward://race-{i}/events",
                 lifetime="auto_close",
                 grace_ms=20,
             )
@@ -465,7 +465,7 @@ def test_chaos_lifecycle_grace_vs_resubscribe_race() -> None:
 
 
 def test_chaos_daemon_signal_storm_during_subs() -> None:
-    """20 threads hammer ssh_sub_list / ssh_daemon_stats / ssh_subscribe / ssh_unsubscribe at once.
+    """20 threads hammer sub_list / sub_stats_all / sub_open / sub_close at once.
 
     Verifies the daemon-stats aggregator is read-write safe under
     contention with the registry mutators.
@@ -480,7 +480,7 @@ def test_chaos_daemon_signal_storm_during_subs() -> None:
             try:
                 while not stop.is_set():
                     sub_id = _subscribe(client,
-                                        f"shell://storm-{uuid.uuid4()}/output")
+                                        f"forward://storm-{uuid.uuid4()}/events")
                     if sub_id:
                         with lock:
                             sub_ids.append(sub_id)
