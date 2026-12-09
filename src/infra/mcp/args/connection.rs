@@ -64,7 +64,7 @@ const fn default_max_items() -> Option<usize> {
     reason = "serde requires the fn return type to match the field type Option<T>"
 )]
 const fn default_summary() -> Option<bool> {
-    Some(false)
+    Some(true)
 }
 
 #[expect(
@@ -110,8 +110,11 @@ pub struct SshSessionsArgs {
     #[schemars(default = "default_max_items")]
     pub max_items: Option<usize>,
 
-    /// Return the total session count only, with no per-session entries.
-    /// Default: false.
+    /// Return a bounded grouped summary (total plus counts by agent, host
+    /// and health) instead of the per-session entries. Default: true.
+    /// Pass `false` when entry identity or per-entry fields (`SESSION_ID`,
+    /// host, health) are needed; the detail reply is O(N) over sessions
+    /// while the summary is bounded by the number of groups.
     #[schemars(default = "default_summary")]
     pub summary: Option<bool>,
 
@@ -126,8 +129,12 @@ pub struct SshSessionsArgs {
 mod tests {
     use super::{ReusePolicy, SshSessionsArgs};
     use crate::infra::mcp::args::connection::DomainReusePolicy;
+    use crate::infra::mcp::args::execute::SshCommandsArgs;
+    use crate::infra::mcp::args::serial_list_open_args::SerialListOpenArgs;
+    use crate::infra::mcp::args::serial_list_ports_args::SerialListPortsArgs;
     use crate::infra::mcp::args::ssh_connect_args::SshConnectArgs;
     use crate::infra::mcp::args::ssh_disconnect_many_args::SshDisconnectManyArgs;
+    use crate::infra::mcp::args::sub_list_args::SubListArgs;
     use schemars::schema_for;
     use serde_json::Value;
 
@@ -258,12 +265,34 @@ mod tests {
         let schema_json = serde_json::to_value(&schema).expect("schema -> json");
         assert_eq!(
             property_default(&schema_json, "summary"),
-            Some(&Value::from(false))
+            Some(&Value::from(true))
         );
         assert_eq!(
             property_default(&schema_json, "probe"),
             Some(&Value::from(true))
         );
+    }
+
+    #[test]
+    fn summary_defaults_to_true_on_all_five_args() {
+        let sessions = serde_json::to_value(schema_for!(SshSessionsArgs)).expect("sessions");
+        let commands = serde_json::to_value(schema_for!(SshCommandsArgs)).expect("commands");
+        let subs = serde_json::to_value(schema_for!(SubListArgs)).expect("subs");
+        let ports = serde_json::to_value(schema_for!(SerialListPortsArgs)).expect("ports");
+        let open = serde_json::to_value(schema_for!(SerialListOpenArgs)).expect("open");
+        for (tool, schema_json) in [
+            ("ssh_sessions", &sessions),
+            ("ssh_commands", &commands),
+            ("sub_list", &subs),
+            ("serial_scan", &ports),
+            ("serial_active", &open),
+        ] {
+            assert_eq!(
+                property_default(schema_json, "summary"),
+                Some(&Value::Bool(true)),
+                "{tool} must default summary to true"
+            );
+        }
     }
 
     #[test]

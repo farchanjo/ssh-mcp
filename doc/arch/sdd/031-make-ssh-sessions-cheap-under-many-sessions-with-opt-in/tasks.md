@@ -30,7 +30,7 @@ Build rules: `CARGO_BUILD_JOBS=4`, dev profile, nextest only, `make gates`.
   - **Do:** skip the probe on `probe=false` and report unknown health; on
     `summary=true` return `sessions: []`, `count: 0`, `total` and the compact
     text. Keep the default path untouched.
-  - **Runs:** summary render proof `summary_render_emits_total_and_no_count_line_at_n_100`; probe proof async `probe_false_never_calls_health_check` (needs a `_sync` wrapper for the scenario). Default snapshot unchanged.
+  - **Runs:** summary render proof `summary_render_groups_sessions_under_500_bytes_at_n_100`; probe proof async `probe_false_never_calls_health_check` (needs a `_sync` wrapper for the scenario). Default snapshot unchanged.
   - **Check:** the default snapshot bytes are unchanged; summary < 500 B at
     N=100; `make gates`.
 

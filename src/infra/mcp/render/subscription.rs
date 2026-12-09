@@ -13,6 +13,8 @@
 
 use crate::application::subscription_admin::daemon_stats_outcome::DaemonStatsOutcome;
 use crate::application::subscription_admin::list_subs_outcome::ListSubsOutcome;
+use crate::application::subscription_admin::list_subs_outcome::SchemeCounts;
+use crate::application::subscription_admin::list_subs_outcome::SubCounts;
 use crate::application::subscription_admin::query::summary_kind_str;
 use crate::application::subscription_admin::replay_outcome::ReplayOutcome;
 use crate::application::subscription_admin::set_filter_outcome::SetFilterOutcome;
@@ -362,12 +364,85 @@ pub fn replay_structured(outcome: &ReplayOutcome) -> Value {
 pub fn list_render(outcome: &ListSubsOutcome) -> String {
     let mut out = String::with_capacity(256);
     out.push_str("SUB_LIST: OK\nSUBS_TOTAL: ");
-    out.push_str(&outcome.subs.len().to_string());
+    out.push_str(&outcome.total.to_string());
     for s in &outcome.subs {
         append_summary_line(&mut out, s);
     }
     append_next(&mut out, "sub_stats | sub_close | sub_open");
     out
+}
+
+/// Render a grouped [`ListSubsOutcome`] summary block: `SUBS_TOTAL`, the
+/// closed `BY_SCHEME` and `BY_STATE` lines (every key, zero included) and
+/// the successor line.
+#[must_use]
+pub fn list_summary_render(outcome: &ListSubsOutcome) -> String {
+    let empty = SubCounts::default();
+    let counts = outcome.counts.as_ref().unwrap_or(&empty);
+    let mut out = String::with_capacity(256);
+    out.push_str("SUB_LIST: OK\nSUBS_TOTAL: ");
+    out.push_str(&outcome.total.to_string());
+    append_scheme_counts(&mut out, &counts.by_scheme);
+    out.push_str("\nBY_STATE: active=");
+    out.push_str(&counts.active.to_string());
+    out.push_str(" paused=");
+    out.push_str(&counts.paused.to_string());
+    append_next(&mut out, "sub_stats | sub_close | sub_open");
+    out
+}
+
+/// Append the closed `BY_SCHEME` line in the canonical scheme order.
+fn append_scheme_counts(out: &mut String, counts: &SchemeCounts) {
+    out.push_str("\nBY_SCHEME:");
+    for (scheme, n) in [
+        ("shell", counts.shell),
+        ("command", counts.command),
+        ("transfer", counts.transfer),
+        ("session", counts.session),
+        ("forward", counts.forward),
+        ("serial", counts.serial),
+        ("rsync", counts.rsync),
+    ] {
+        out.push(' ');
+        out.push_str(scheme);
+        out.push('=');
+        out.push_str(&n.to_string());
+    }
+}
+
+fn scheme_counts_json(counts: &SchemeCounts) -> Value {
+    json!({
+        "shell":    counts.shell,
+        "command":  counts.command,
+        "transfer": counts.transfer,
+        "session":  counts.session,
+        "forward":  counts.forward,
+        "serial":   counts.serial,
+        "rsync":    counts.rsync,
+    })
+}
+
+/// Build the grouped structured payload mirroring [`list_summary_render`].
+/// `subs_total` keeps its meaning; `subs` is empty and `counts` carries
+/// the groups.
+#[must_use]
+pub fn list_summary_structured(outcome: &ListSubsOutcome) -> Value {
+    let empty = SubCounts::default();
+    let counts = outcome.counts.as_ref().unwrap_or(&empty);
+    json!({
+        "tool": "sub_list",
+        "status": "ok",
+        "subs_total": outcome.total,
+        "subs": [],
+        "counts": {
+            "by_scheme": scheme_counts_json(&counts.by_scheme),
+            "by_state": {
+                "active": counts.active,
+                "paused": counts.paused,
+            },
+        },
+        "summary": true,
+    })
 }
 
 fn append_summary_line(out: &mut String, s: &SubSummary) {
@@ -405,7 +480,7 @@ pub fn list_structured(outcome: &ListSubsOutcome) -> Value {
     json!({
         "tool": "sub_list",
         "status": "ok",
-        "subs_total": outcome.subs.len(),
+        "subs_total": outcome.total,
         "subs": subs,
     })
 }
@@ -528,11 +603,12 @@ pub fn daemon_stats_structured(outcome: &DaemonStatsOutcome) -> Value {
 #[cfg(test)]
 mod tests {
     use super::{
-        HintStrength, append_hint, append_hygiene, append_next, daemon_stats_render,
+        HintStrength, SubCounts, append_hint, append_hygiene, append_next, daemon_stats_render,
         daemon_stats_structured, filter_render, filter_structured, list_render, list_structured,
-        pause_render, pause_structured, replay_render, replay_structured, resume_render,
-        resume_structured, sub_stats_render, sub_stats_structured, subscribe_render,
-        subscribe_structured, unsubscribe_render, unsubscribe_structured,
+        list_summary_render, list_summary_structured, pause_render, pause_structured,
+        replay_render, replay_structured, resume_render, resume_structured, sub_stats_render,
+        sub_stats_structured, subscribe_render, subscribe_structured, unsubscribe_render,
+        unsubscribe_structured,
     };
     use crate::domain::lag_policy::LagPolicy;
     use crate::domain::subscriber_stats::SubscriberStats;
@@ -719,6 +795,8 @@ mod tests {
                 sample_summary("a", ResourceKind::Shell, false),
                 sample_summary("b", ResourceKind::Shell, true),
             ],
+            total: 2,
+            counts: None,
         };
         let body = list_render(&outcome);
         assert!(body.contains("SUB_LIST: OK"));
@@ -733,6 +811,8 @@ mod tests {
     fn list_structured_carries_array_of_subs() {
         let outcome = ListSubsOutcome {
             subs: vec![sample_summary("a", ResourceKind::Shell, false)],
+            total: 1,
+            counts: None,
         };
         let json = list_structured(&outcome);
         assert_eq!(json["subs_total"], 1);
@@ -796,12 +876,55 @@ mod tests {
 
     #[test]
     fn list_render_with_zero_subs_emits_zero_total() {
-        let outcome = ListSubsOutcome { subs: Vec::new() };
+        let outcome = ListSubsOutcome {
+            subs: Vec::new(),
+            total: 0,
+            counts: None,
+        };
         let body = list_render(&outcome);
         assert!(body.contains("SUBS_TOTAL: 0"));
         let json = list_structured(&outcome);
         assert_eq!(json["subs_total"], 0);
         assert_eq!(json["subs"].as_array().map(Vec::len), Some(0));
+    }
+
+    #[test]
+    fn list_summary_groups_scheme_and_state() {
+        let mut counts = SubCounts::default();
+        counts.by_scheme.shell = 2;
+        counts.by_scheme.command = 1;
+        counts.active = 2;
+        counts.paused = 1;
+        let outcome = ListSubsOutcome {
+            subs: Vec::new(),
+            total: 3,
+            counts: Some(counts),
+        };
+        let body = list_summary_render(&outcome);
+        assert!(
+            body.contains(
+                "\nBY_SCHEME: shell=2 command=1 transfer=0 session=0 forward=0 serial=0 rsync=0\n"
+            ),
+            "{body}"
+        );
+        assert!(body.contains("\nBY_STATE: active=2 paused=1\n"), "{body}");
+        assert!(
+            !body.contains("\nSUB "),
+            "summary must omit entries: {body}"
+        );
+        let json = list_summary_structured(&outcome);
+        assert_eq!(json["subs_total"], 3);
+        assert_eq!(json["summary"], true);
+        assert_eq!(json["subs"].as_array().map(Vec::len), Some(0));
+        let by_scheme = &json["counts"]["by_scheme"];
+        let sum = by_scheme["shell"].as_u64().unwrap_or(0)
+            + by_scheme["command"].as_u64().unwrap_or(0)
+            + by_scheme["transfer"].as_u64().unwrap_or(0)
+            + by_scheme["session"].as_u64().unwrap_or(0)
+            + by_scheme["forward"].as_u64().unwrap_or(0)
+            + by_scheme["serial"].as_u64().unwrap_or(0)
+            + by_scheme["rsync"].as_u64().unwrap_or(0);
+        assert_eq!(sum, 3);
     }
 
     #[test]

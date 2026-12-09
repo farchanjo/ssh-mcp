@@ -2,6 +2,8 @@
 
 Complete API reference for the **39 MCP tools** (or 38 without `port_forward`) split across three semantic eixos — **`ssh_*`** (24), **`sub_*`** (9), **`serial_*`** (6) — the **7 resource subscribe schemes** (`shell` · `command` · `transfer` · `session` · `forward` · `serial` · `rsync`), and the v4.7 inter-tool conversation surface (`structured_content` JSON channel, `resources/templates/list`, `notifications/progress`, `prompts/*` catalog, idempotency cache, NOT_FOUND closest-match suggestions, `INITIAL_BUFFER` line) exposed by the v7.0 ssh-mcp server (rmcp 3.11, protocol `V_2025_11_25` ceiling). Text channel is byte-compatible with v3.0.0 / v4.x / v5.x / v6.x on every legacy tool; v5.0 added 9 net-new `sub_*` tools, v5.2 added 6 native `serial_*` tools ([ADR 0009](./adr/0009-serial-transport.md)), v6.0 renamed tool strings, v6.1 added `resume` + `verify` to `ssh_upload` / `ssh_download` ([ADR 0010](./adr/0010-sftp-resume.md)), and **v7.0 adds 3 net-new rsync tools** (`ssh_rsync` / `ssh_rsync_cancel` / `ssh_rsync_stats`) plus the `rsync://` push lane ([ADR 0011](./adr/0011-rsync-hybrid-transport.md)). Resource URIs / push narrative / structured-content payloads / env vars carry forward byte-identical from v6.0 except for the additive `rsync://` scheme and 8 new error codes (2 v6.1 resume codes + 6 v7.0 rsync codes). v4.8 lifted typed `output_schema` advertisement to all carry-over tools; v5.x / v7.0 extends it to every new tool. See [ARCHITECTURE.md](./ARCHITECTURE.md) and [MIGRATION.md → v6.1 → v7.0](./MIGRATION.md#v61--v70).
 
+> **v8.0.0 — default summary on five listing tools.** `ssh_sessions`, `ssh_commands`, `sub_list`, `serial_scan` and `serial_active` reply with a bounded grouped summary unless the call passes `summary=false`; the per-entry reply stays byte-identical. See [MIGRATION.md → v7.3.0 → v8.0.0](./MIGRATION.md#v730--v800-default-summary-listings).
+
 > **v7.0 — wire-additive on tool name strings.** Resource URI schemes (now 7 with `rsync://`), `_meta` envelope, structured-content schemas, error taxonomy (56 codes total — 38 base + 2 v6.1 + 6 v7.0 + 10 v7.1), and env vars are byte-identical to v6.x except for the additive deltas. Existing v6.0 / v6.1 hosts work unchanged; opt into rsync by calling the new `ssh_rsync*` tools.
 
 > **v4.7 conversation surface.** Every tool emits Markdown + typed JSON (`structured_content`). v4.8 expanded `output_schema` advertisement from 9 / 21 to 21 / 21 tools. Errors render as `{ tool, status: "error", code, reason, detail }` on the structured channel. See [LLM_GUIDE.md section K](./LLM_GUIDE.md#k-structured_content-channel-v47).
@@ -193,23 +195,28 @@ List active SSH sessions with health-check metadata.
 | Field | Type | Default | Description |
 |-------|------|---------|-------------|
 | `agent_id` | `string?` | — | Filter to a single `AGENT_ID`. Omit to list every agent. |
-| `max_items` | `usize?` | `500` | Cap entries (env `SSH_MCP_LIST_MAX_ITEMS`, hard cap `SSH_MCP_LIST_MAX_ITEMS_CAP=10000`). Ignored under `summary=true`. |
-| `summary` | `bool?` | `false` | Count only: no per-session entries. See [Summary](#ssh_sessions-summary). |
+| `max_items` | `usize?` | `500` | Cap entries (env `SSH_MCP_LIST_MAX_ITEMS`, hard cap `SSH_MCP_LIST_MAX_ITEMS_CAP=10000`). Truncates detail only; the default summary counts the full filtered set. |
+| `summary` | `bool?` | `true` | Bounded grouped summary (total plus counts by agent, host and health) with no per-session entries. Pass `false` for the per-entry listing. See [Summary](#ssh_sessions-summary). |
 | `probe` | `bool?` | `true` | Run the per-session health probe. `false` skips it, reports health as unknown and purges nothing. See [Skipping the probe](#ssh_sessions-skipping-the-probe). |
 
-By default the tool runs an `echo 1` health probe against every candidate session and removes any that fail before returning. The whole probe is bounded end to end by the 10 s health-probe timeout, including the channel open and the exec request; a timeout counts as a failed probe and the session is purged. Each successful probe also fires a `HealthEvent::Healthy` so subscribers of `session://<id>/health` see a fresh tick. Omitting both flags keeps the reply byte-identical to earlier releases.
+By default the tool replies with the grouped summary and runs an `echo 1` health probe against every candidate session, removing any that fail before returning. The whole probe is bounded end to end by the 10 s health-probe timeout, including the channel open and the exec request; a timeout counts as a failed probe and the session is purged. Each successful probe also fires a `HealthEvent::Healthy` so subscribers of `session://<id>/health` see a fresh tick. Passing `summary=false` returns the v7.3.0 per-session reply byte-identically.
 
 <a id="ssh_sessions-summary"></a>
-**Summary (`summary=true`)**: return the count only. No per-session entries are rendered, and the structured twin carries `sessions: []`, `count: 0`, `total: <n>`, `summary: true` and `next: null`. `count` keeps its usual meaning (entries in `sessions`, so `0`); `total` is the pre-cap count and `max_items` is not applied. The probe still runs unless `probe=false`, so a dead session is purged before the count. The text line still carries the `ssh_connect(...)` successor.
+**Summary (default, `summary=true`)**: return a bounded grouped count. No per-session entries are rendered. The text block is `SSH_SESSIONS: OK`, `TOTAL: <n>`, `BY_AGENT: <agent>=<n> ...`, `BY_HOST: <host>=<n> ...`, `BY_HEALTH: healthy=<n> unhealthy=<n> unknown=<n>`, then any `WARN: SUB_LEAK_RISK` lines, then `NEXT:`. Sessions without an agent group under `(none)`; keys sort deterministically. Health renders `unknown` when the probe was skipped (`probe=false`). The structured twin carries `sessions: []`, `count: 0`, `total: <n>`, `summary: true`, `hint: null`, `next: null` and `counts: {by_agent, by_host, by_health}`. `count` keeps its usual meaning (entries in `sessions`, so `0`); `total` is the full filtered count, taken before any `max_items` cap. The probe still runs unless `probe=false`, so a dead session is purged before counting.
 
 ```
 SSH_SESSIONS: OK
 TOTAL: 3
+BY_AGENT: (none)=1 host=2
+BY_HOST: prod-db=1 stage-db=2
+BY_HEALTH: healthy=3 unhealthy=0 unknown=0
 NEXT: ssh_connect(address=..., username=..., agent_id=..., reuse=auto) (then sub_open uri=session://<SESSION_ID>/health for health monitoring)
 ```
 
+Pass `summary=false` when entry identity or per-entry fields (`SESSION_ID`, host, health) are needed. The detail reply is O(N) over sessions while the summary is bounded by the number of groups.
+
 <a id="ssh_sessions-skipping-the-probe"></a>
-**Skipping the probe (`probe=false`)**: no health round-trip runs and no session is purged. Every entry reports `health: unknown` in the text block and `healthy: null` in the structured twin. The count may include sessions that died since the last probed list, so treat it as a snapshot of the repository, not as liveness.
+**Skipping the probe (`probe=false`)**: no health round-trip runs and no session is purged. Every entry reports `health: unknown` in the text block and `healthy: null` in the structured twin, and the summary counts every session under `unknown`. The count may include sessions that died since the last probed list, so treat it as a snapshot of the repository, not as liveness.
 
 ```
 SSH_SESSIONS: OK
@@ -219,11 +226,11 @@ COUNT: 2
 NEXT: sub_open uri=session://a3f2b1d7-.../health | ssh_disconnect(session_id=a3f2b1d7-...)
 ```
 
-For "how many sessions", pass `summary=true, probe=false` for an instant answer, or `summary=true` alone when the count must exclude dead sessions. Latency with `probe=false` is independent of the session count; a summary reply is a fixed size.
+For "how many sessions", the default `summary=true, probe=false` is an instant answer; keep `probe=true` when the count must exclude dead sessions. Latency with `probe=false` is independent of the session count; a summary reply is a fixed size.
 
 **Status values**: `OK`.
 
-**Response**:
+**Response — detail (`summary=false`)**:
 ```
 SSH_SESSIONS: OK
 COUNT: 2
@@ -385,9 +392,22 @@ List async commands across one or all sessions.
 |-------|------|---------|-------------|
 | `session_id` | `string?` | — | Filter to a single session. |
 | `status` | `"running" \| "completed" \| "cancelled" \| "failed"?` | — | Filter by status (typed enum — typos rejected at deserialisation). |
-| `max_items` | `usize?` | `500` | Cap entries; hard cap `10 000`. |
+| `max_items` | `usize?` | `500` | Cap entries; hard cap `10 000`. Truncates detail only; the default summary counts the full filtered set. |
+| `summary` | `bool?` | `true` | Bounded count per status with no per-command entries. Pass `false` for the per-entry listing. |
 
-**Response**:
+**Response — summary (default, `summary=true`)**:
+```
+SSH_COMMANDS: OK
+TOTAL: 2
+BY_STATUS: running=1 completed=1 cancelled=0 failed=0
+NEXT: ssh_exec(session_id=..., command=...) (then sub_open uri=command://<COMMAND_ID>/output)
+```
+
+`BY_STATUS` always names all four statuses, zero included, so the block keeps a stable shape. The structured twin carries `commands: []`, `count: 0`, `total: <n>`, `summary: true`, `warnings` and `counts: {by_status}`; `total` and the counts describe the full filtered set, before any `max_items` cap. Leak `WARN:` lines render under summary exactly as under detail.
+
+Pass `summary=false` when entry identity or per-entry fields (`COMMAND_ID`, session, command line, `started_at`) are needed: the detail reply is O(N) over commands while the summary is bounded by the four statuses.
+
+**Response — detail (`summary=false`)**:
 ```
 SSH_COMMANDS: OK
 COUNT: 2
@@ -911,7 +931,7 @@ Open a serial port and start its lock-free reader / writer tasks. Returns `SERIA
 
 | Field | Type | Default | Notes |
 |---|---|---|---|
-| `path` | string | required | `/dev/ttyUSB0` / `/dev/ttyACM0`, `/dev/tty.usbserial-XXXX`, `COM3`, … |
+| `path` | string | required | `/dev/ttyUSB0` / `/dev/ttyACM0`, `/dev/tty.usbserial-XXXX`, `/dev/cu.usbserial-XXXX`, `COM3`, … |
 | `baud_rate` | u32 | `115_200` | 9 600 / 19 200 / 38 400 / 57 600 / 115 200 / 230 400 / 460 800 / 921 600 |
 | `data_bits` | u8 | `8` | 5 / 6 / 7 / 8 |
 | `stop_bits` | string | `"1"` | `"1"` / `"2"` |
@@ -967,17 +987,54 @@ Send a named control keystroke without crafting bytes manually. Optional `repeat
 
 ### serial_scan (v5.2)
 
-Snapshot the OS-visible serial devices. Returns the device paths the caller can pass to `serial_open`. No state mutation.
+Snapshot the OS-visible serial devices. No state mutation.
+
+| Field | Type | Default | Description |
+|-------|------|---------|-------------|
+| `summary` | `bool?` | `true` | Bounded count per device family with no path entries. Pass `false` for the path list. |
+
+**Response — summary (default, `summary=true`)**:
+```
+SERIAL_SCAN: OK
+TOTAL: 2
+BY_DEVICE: ttyUSB=2 ttyACM=0 ttyS=0 cu=0 COM=0 other=0
+NEXT: serial_open path=<PORT> baud_rate=115200 | serial_active (already-open ports)
+```
+
+`BY_DEVICE` always names all six families, zero included; `NEXT:` is emitted only when the list is non-empty. The family is derived from the path: `ttyUSB`, `ttyACM`, `ttyS`, `cu`, `COM` (a `COM<n>` name) or `other`. macOS `tty.*` dial-in names (`/dev/tty.usbserial-*`, `/dev/tty.usbmodem*`) count as `cu` alongside the `/dev/cu.*` callout names. Every visible path falls in exactly one family and an unknown prefix counts as `other`. The structured twin carries `paths: []`, `total: <n>`, `summary: true` and `counts: {by_device}`.
+
+Pass `summary=false` when entry identity (the path strings) is needed: the detail reply is O(N) over devices while the summary is bounded by the six families.
+
+**Response — detail (`summary=false`)**: `SERIAL_SCAN: OK` plus one `PORT: <path>` row per visible device, ready to pass to `serial_open`.
 
 **Status values:** OK.
-**Cost:** 1 OS enumeration (typically <5 ms).
+**Cost:** 1 OS enumeration (typically <5 ms) in detail; constant size under the default `summary=true`.
 
 ### serial_active (v5.2)
 
-Snapshot every serial port currently held by this process. Returns `SERIAL_ID`, path, baud rate, optional label, and the subscribe URI for each. No state mutation.
+Snapshot every serial port currently held by this process. No state mutation.
+
+| Field | Type | Default | Description |
+|-------|------|---------|-------------|
+| `summary` | `bool?` | `true` | Bounded count per baud rate and label with no port entries. Pass `false` for the port list. |
+
+**Response — summary (default, `summary=true`)**:
+```
+SERIAL_ACTIVE: OK
+TOTAL: 2
+BY_BAUD: 9600=1 115200=1
+BY_LABEL: (unlabelled)=1 gps=1
+NEXT: sub_open uri=serial://<SERIAL_ID>/output | serial_write serial_id=<SERIAL_ID> | serial_close serial_id=<SERIAL_ID>
+```
+
+`BY_BAUD` sorts numerically ascending; unlabelled ports group under `(unlabelled)` and a duplicate label groups into one count. `NEXT:` is emitted only when the list is non-empty. The structured twin carries `ports: []`, `total: <n>`, `summary: true` and `counts: {by_baud, by_label}`.
+
+Pass `summary=false` when entry identity or per-entry fields (`SERIAL_ID`, path, baud, label, uri) are needed: the detail reply is O(N) over open ports while the summary is bounded by the distinct baud rates and labels.
+
+**Response — detail (`summary=false`)**: `SERIAL_ACTIVE: OK` plus one `SERIAL_ID: <id> PATH=<path> BAUD=<n> [LABEL=<label>]` row per open port.
 
 **Status values:** OK.
-**Cost:** O(N) over the per-process registry.
+**Cost:** O(N) over the per-process registry in detail; constant size under the default `summary=true`.
 
 ## Rsync (3, v7.0 — ADR 0011)
 
@@ -1201,8 +1258,22 @@ List every lane in scope. Optional URI prefix and peer-id filters (peer-id reser
 |-------|------|---------|-------------|
 | `uri_prefix` | string? | `null` | Filter to lanes whose canonical URI starts with this prefix. |
 | `peer_id` | string? | `null` | Reserved — currently a no-op placeholder. |
+| `summary` | bool? | `true` | Bounded count per scheme and state with no lane entries. Pass `false` for the per-lane listing. |
 
-**Response**: `SUB_LIST: OK` plus per-lane rows (`SUB_ID`, `URI`, `LIFETIME`, `LAG_POLICY`, `events_sent`, `bytes_sent`). **Cost**: O(N) over the lane registry.
+**Response — summary (default, `summary=true`)**:
+```
+SUB_LIST: OK
+SUBS_TOTAL: 2
+BY_SCHEME: shell=1 command=1 transfer=0 session=0 forward=0 serial=0 rsync=0
+BY_STATE: active=2 paused=0
+NEXT: sub_stats | sub_close | sub_open
+```
+
+`BY_SCHEME` names all seven schemes and `BY_STATE` both states, zero included. A `uri_prefix` filter narrows the counted set. The structured twin carries `subs: []`, `subs_total: <n>`, `summary: true` and `counts: {by_scheme, by_state}`.
+
+Pass `summary=false` when entry identity or per-entry fields (`SUB_ID`, uri, `lag_policy`, paused) are needed: the detail reply is O(N) over lanes while the summary is bounded by scheme and state.
+
+**Response — detail (`summary=false`)**: `SUB_LIST: OK` plus one `SUB <SUB_ID> <scheme> <uri> lag=<policy> paused=<bool>` row per lane; the structured twin carries the `subs` array with `sub_id`, `kind`, `resource_id`, `uri`, `lag_policy`, `paused`, `events_sent` and `bytes_sent`. **Cost**: O(N) over the lane registry in detail; constant size under the default `summary=true`.
 
 ### sub_stats
 

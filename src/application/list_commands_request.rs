@@ -15,4 +15,6 @@ pub struct ListCommandsRequest {
     /// [`crate::ports::config::ConfigPort::list_items_default`]; supplied values are clamped
     /// to `1..=ConfigPort::list_items_cap`.
     pub max_items: Option<usize>,
+    /// Return a bounded grouped count with an empty entry list.
+    pub summary: bool,
 }

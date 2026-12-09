@@ -82,6 +82,13 @@ const fn default_output_bytes() -> Option<usize> {
 const fn default_max_items() -> Option<usize> {
     Some(500)
 }
+#[expect(
+    clippy::unnecessary_wraps,
+    reason = "serde requires the fn return type to match the field type Option<T>"
+)]
+const fn default_summary() -> Option<bool> {
+    Some(true)
+}
 
 // ssh_run / ssh_exec_batch defaults --------------------------------
 #[expect(
@@ -205,6 +212,14 @@ pub struct SshCommandsArgs {
     /// `SSH_MCP_LIST_MAX_ITEMS` / `SSH_MCP_LIST_MAX_ITEMS_CAP`.
     #[schemars(default = "default_max_items")]
     pub max_items: Option<usize>,
+
+    /// Return a bounded count per status instead of the per-command
+    /// entries. Default: true. Pass `false` when entry identity or
+    /// per-entry fields (`COMMAND_ID`, session, command line, `started_at`)
+    /// are needed; the detail reply is O(N) over commands while the
+    /// summary is bounded by the four statuses.
+    #[schemars(default = "default_summary")]
+    pub summary: Option<bool>,
 }
 
 /// Arguments for the `ssh_exec_cancel` MCP tool.

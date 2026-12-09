@@ -29,7 +29,8 @@
 //!    `req.max_items.unwrap_or(default).clamp(1, cap)`, where the default and
 //!    cap come from [`ConfigPort::list_items_default`] and
 //!    [`ConfigPort::list_items_cap`]. Under [`ListSessionsRequest::summary`]
-//!    the entry list is emptied after the count is captured.
+//!    the filtered set is grouped by agent, host and health and the entry
+//!    list is emptied after `total` is captured.
 //!
 //! # Concurrency contract
 //!
@@ -39,6 +40,7 @@
 //! client port consumes / returns owned types only.
 
 use crate::application::list_sessions_outcome::ListSessionsOutcome;
+use crate::application::list_sessions_outcome::SessionCounts;
 use crate::application::list_sessions_request::ListSessionsRequest;
 use crate::domain::agent_id::AgentId;
 use crate::domain::error::DomainError;
@@ -110,6 +112,7 @@ where
         // Newest first matches the v3 ordering used by the rmcp builder.
         healthy.sort_by_key(|entry| Reverse(entry.connected_at));
         let total = healthy.len();
+        let counts = req.summary.then(|| session_counts(&healthy));
         if req.summary {
             healthy.clear();
         } else {
@@ -120,6 +123,7 @@ where
             healthy,
             removed_dead,
             total,
+            counts,
         })
     }
 
@@ -218,6 +222,26 @@ where
         let cap = self.config.list_items_cap();
         requested.unwrap_or(default).clamp(1, cap)
     }
+}
+
+/// Count the filtered set by agent, host and health. Sessions without an
+/// agent group under `(none)`; a missing verdict counts as `unknown`.
+fn session_counts(entries: &[SessionEntity]) -> SessionCounts {
+    let mut counts = SessionCounts::default();
+    for entry in entries {
+        let agent = entry.agent_id.as_ref().map_or("(none)", AgentId::as_str);
+        *counts.by_agent.entry(agent.to_string()).or_insert(0) += 1;
+        *counts
+            .by_host
+            .entry(entry.address.host().to_string())
+            .or_insert(0) += 1;
+        match entry.healthy {
+            Some(true) => counts.by_health.healthy += 1,
+            Some(false) => counts.by_health.unhealthy += 1,
+            None => counts.by_health.unknown += 1,
+        }
+    }
+    counts
 }
 
 #[cfg(test)]
@@ -323,6 +347,7 @@ mod tests {
                 healthy: vec![],
                 removed_dead: vec![],
                 total: 0,
+                counts: None,
             }
         );
         // No SSH calls were issued because there were no candidates.
@@ -493,6 +518,7 @@ mod tests {
                 healthy: vec![],
                 removed_dead: vec![],
                 total: 0,
+                counts: None,
             }
         );
         // No probes issued because the secondary index returned no ids.
@@ -777,6 +803,59 @@ mod tests {
         let outcome = uc.execute(req).await.expect("execute");
         assert_eq!(outcome.total, 3, "max_items must not shrink the total");
         assert!(outcome.healthy.is_empty());
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn summary_counts_group_agent_host_and_health() {
+        let (uc, _ssh, repo, _clock) = build_use_case();
+        seed(&repo, entity("a-1", 2024, Some("agent-A"))).await;
+        seed(&repo, entity("a-2", 2025, Some("agent-A"))).await;
+        seed(&repo, entity("orphan", 2026, None)).await;
+        let req = ListSessionsRequest {
+            summary: true,
+            probe: false,
+            ..ListSessionsRequest::default()
+        };
+        let outcome = uc.execute(req).await.expect("execute");
+        let counts = outcome.counts.expect("summary carries counts");
+        assert_eq!(counts.by_agent.get("agent-A"), Some(&2));
+        assert_eq!(counts.by_agent.get("(none)"), Some(&1));
+        assert_eq!(counts.by_health.unknown, 3);
+        assert_eq!(counts.by_agent.values().sum::<usize>(), outcome.total);
+        assert_eq!(counts.by_host.values().sum::<usize>(), outcome.total);
+        assert!(outcome.healthy.is_empty());
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn summary_health_counts_cover_the_probed_set() {
+        let (uc, ssh, repo, _clock) = build_use_case();
+        seed(&repo, entity("alive", 2024, None)).await;
+        seed(&repo, entity("dead", 2025, None)).await;
+        ssh.queue_health_ok();
+        ssh.queue_health_fail(DomainError::Transport("dead".to_string()));
+        let req = ListSessionsRequest {
+            summary: true,
+            ..ListSessionsRequest::default()
+        };
+        let outcome = uc.execute(req).await.expect("execute");
+        let counts = outcome.counts.expect("summary carries counts");
+        let health = &counts.by_health;
+        assert_eq!(
+            health.healthy + health.unhealthy + health.unknown,
+            outcome.total
+        );
+        assert_eq!(health.unknown, 0, "an active probe always decides");
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn detail_path_carries_no_counts() {
+        let (uc, ssh, repo, _clock) = build_use_case();
+        seed(&repo, entity("s-1", 2024, None)).await;
+        ssh.queue_health_ok();
+        let outcome = uc.execute(empty_request()).await.expect("execute");
+        assert!(outcome.counts.is_none());
+        assert_eq!(outcome.healthy.len(), 1);
+        assert_eq!(outcome.total, 1);
     }
 
     #[tokio::test(flavor = "multi_thread")]

@@ -10,6 +10,7 @@ use crate::adapters::lifecycle::leak_risk::LeakRiskAlert;
 use crate::application::cancel_command_outcome::CancelCommandOutcome;
 use crate::application::execute_outcome::ExecuteOutcome;
 use crate::application::get_command_output_result::GetCommandOutputResult;
+use crate::application::list_commands_outcome::CommandCounts;
 use crate::application::list_commands_outcome::ListCommandsOutcome;
 use crate::domain::agent_id::AgentId;
 use crate::domain::command::CommandEntity;
@@ -166,7 +167,11 @@ pub fn list_commands_render(outcome: ListCommandsOutcome) -> String {
 /// <uri>` line per supplied [`LeakRiskAlert`].
 #[must_use]
 pub fn commands_warned_render(outcome: ListCommandsOutcome, alerts: &[LeakRiskAlert]) -> String {
-    let ListCommandsOutcome { commands, total } = outcome;
+    let ListCommandsOutcome {
+        commands,
+        total,
+        counts: _,
+    } = outcome;
     if commands.is_empty() && total == 0 && alerts.is_empty() {
         return String::from(
             "SSH_COMMANDS: OK\nCOUNT: 0\nNEXT: ssh_exec(session_id=..., command=...) (then sub_open uri=command://<COMMAND_ID>/output)",
@@ -189,6 +194,61 @@ pub fn commands_warned_render(outcome: ListCommandsOutcome, alerts: &[LeakRiskAl
     append_leak_warnings(&mut out, alerts);
     append_next_running(&mut out, &commands);
     out
+}
+
+/// Successor line for a summary reply: there is no entry id to reference,
+/// so only the spawn-plus-subscribe shape is advertised.
+const NEXT_COMMANDS_HINT: &str =
+    "ssh_exec(session_id=..., command=...) (then sub_open uri=command://<COMMAND_ID>/output)";
+
+/// Render a grouped [`ListCommandsOutcome`] summary block: `TOTAL`, the
+/// closed `BY_STATUS` line (every status, zero included), the leak `WARN:`
+/// tail and the successor line.
+#[must_use]
+pub fn commands_summary_render(outcome: &ListCommandsOutcome, alerts: &[LeakRiskAlert]) -> String {
+    let empty = CommandCounts::default();
+    let counts = outcome.counts.as_ref().unwrap_or(&empty);
+    let mut out = String::with_capacity(192 + alerts.len() * 96);
+    out.push_str("SSH_COMMANDS: OK\nTOTAL: ");
+    out.push_str(&outcome.total.to_string());
+    out.push_str("\nBY_STATUS: running=");
+    out.push_str(&counts.running.to_string());
+    out.push_str(" completed=");
+    out.push_str(&counts.completed.to_string());
+    out.push_str(" cancelled=");
+    out.push_str(&counts.cancelled.to_string());
+    out.push_str(" failed=");
+    out.push_str(&counts.failed.to_string());
+    append_leak_warnings(&mut out, alerts);
+    out.push_str("\nNEXT: ");
+    out.push_str(NEXT_COMMANDS_HINT);
+    out
+}
+
+/// Build the grouped structured payload mirroring
+/// [`commands_summary_render`]. `count` keeps its meaning (entries in
+/// `commands`, so `0`); `total` is the pre-cap command count.
+#[must_use]
+pub fn commands_summary_json(outcome: &ListCommandsOutcome, alerts: &[LeakRiskAlert]) -> Value {
+    let empty = CommandCounts::default();
+    let counts = outcome.counts.as_ref().unwrap_or(&empty);
+    json!({
+        "tool":   "ssh_commands",
+        "status": "ok",
+        "commands": [],
+        "count":   0,
+        "total":   outcome.total,
+        "warnings": warnings_value(alerts),
+        "counts": {
+            "by_status": {
+                "running":   counts.running,
+                "completed": counts.completed,
+                "cancelled": counts.cancelled,
+                "failed":    counts.failed,
+            },
+        },
+        "summary": true,
+    })
 }
 
 /// Append a `NEXT:` line steering toward `sub_open` (preferred) for
@@ -702,9 +762,12 @@ fn append_batch_block(
 #[cfg(test)]
 mod tests {
     use super::{
+        CommandCounts, commands_summary_json, commands_summary_render, commands_warned_json,
+        commands_warned_render,
+    };
+    use super::{
         cancel_command_render, command_output_render, execute_render, list_commands_render,
     };
-    use super::{commands_warned_json, commands_warned_render};
     use crate::adapters::lifecycle::leak_risk_severity::LeakRiskSeverity;
     use crate::application::execute_outcome::ExecuteOutcome;
     use crate::application::get_command_output_result::GetCommandOutputResult;
@@ -735,6 +798,7 @@ mod tests {
         let outcome = ListCommandsOutcome {
             commands: vec![],
             total: 0,
+            counts: None,
         };
         let body = list_commands_render(outcome);
         assert!(body.starts_with("SSH_COMMANDS: OK\nCOUNT: 0"));
@@ -961,6 +1025,7 @@ mod tests {
         let outcome = ListCommandsOutcome {
             commands: vec![],
             total: 0,
+            counts: None,
         };
         let alerts = vec![warn_alert(ResourceKind::Command, "leaky-cmd", 4_500)];
         let body = commands_warned_render(outcome, &alerts);
@@ -975,6 +1040,7 @@ mod tests {
         let outcome = ListCommandsOutcome {
             commands: vec![],
             total: 0,
+            counts: None,
         };
         let body = commands_warned_render(outcome, &[]);
         assert!(body.starts_with("SSH_COMMANDS: OK\nCOUNT: 0"));
@@ -983,10 +1049,57 @@ mod tests {
     }
 
     #[test]
+    fn commands_summary_names_all_statuses() {
+        let outcome = ListCommandsOutcome {
+            commands: vec![],
+            total: 7,
+            counts: Some(CommandCounts {
+                running: 4,
+                completed: 1,
+                cancelled: 1,
+                failed: 1,
+            }),
+        };
+        let body = commands_summary_render(&outcome, &[]);
+        assert!(
+            body.contains("\nBY_STATUS: running=4 completed=1 cancelled=1 failed=1\n"),
+            "{body}"
+        );
+        assert!(!body.contains("\n- "), "summary must omit entries: {body}");
+        let json = commands_summary_json(&outcome, &[]);
+        assert_eq!(json["count"], 0);
+        assert_eq!(json["total"], 7);
+        assert_eq!(json["summary"], true);
+        let by_status = &json["counts"]["by_status"];
+        let sum: usize = ["running", "completed", "cancelled", "failed"]
+            .iter()
+            .filter_map(|key| by_status.get(*key).and_then(serde_json::Value::as_u64))
+            .map(|n| usize::try_from(n).unwrap_or(0))
+            .sum();
+        assert_eq!(sum, 7);
+    }
+
+    #[test]
+    fn commands_summary_render_appends_warn_before_next() {
+        let outcome = ListCommandsOutcome {
+            commands: vec![],
+            total: 0,
+            counts: Some(CommandCounts::default()),
+        };
+        let alerts = vec![warn_alert(ResourceKind::Command, "leaky", 1_000)];
+        let body = commands_summary_render(&outcome, &alerts);
+        let warn = body.find("WARN: SUB_LEAK_RISK").expect("warn line");
+        let next = body.find("NEXT: ").expect("next line");
+        assert!(warn < next, "WARN must precede NEXT: {body}");
+        assert!(body.contains("BY_STATUS: running=0 completed=0 cancelled=0 failed=0"));
+    }
+
+    #[test]
     fn commands_warned_json_includes_array() {
         let outcome = ListCommandsOutcome {
             commands: vec![],
             total: 0,
+            counts: None,
         };
         let alerts = vec![warn_alert(ResourceKind::Command, "leaky", 3_000)];
         let json = commands_warned_json(&outcome, &alerts);

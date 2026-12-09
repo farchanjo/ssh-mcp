@@ -17,9 +17,10 @@
 //!    compatible.
 //! 3. Capture `total = filtered.len()` **before** truncation so callers can
 //!    render a "showing N of M" hint without losing the unbounded figure.
-//! 4. Truncate the result to `req.max_items.unwrap_or(default).clamp(1, cap)`,
-//!    where the default and cap come from
-//!    [`ConfigPort::list_items_default`] and
+//! 4. Under [`ListCommandsRequest::summary`] count the filtered set per
+//!    status and clear the entry vector; otherwise truncate the result to
+//!    `req.max_items.unwrap_or(default).clamp(1, cap)`, where the default
+//!    and cap come from [`ConfigPort::list_items_default`] and
 //!    [`ConfigPort::list_items_cap`].
 //!
 //! # Concurrency contract
@@ -28,8 +29,11 @@
 //! `.await` is performed outside any repository / fake guard. The repository
 //! port returns owned values so no shard-spanning borrows escape.
 
+use crate::application::list_commands_outcome::CommandCounts;
 use crate::application::list_commands_outcome::ListCommandsOutcome;
 use crate::application::list_commands_request::ListCommandsRequest;
+use crate::domain::command::CommandEntity;
+use crate::domain::command_status::CommandStatus;
 use crate::domain::error::DomainError;
 use crate::ports::command_repo::CommandRepository;
 use crate::ports::config::ConfigPort;
@@ -76,11 +80,17 @@ where
             .await?;
         filtered.sort_by_key(|entity| entity.started_at);
         let total = filtered.len();
-        let cap = self.resolve_max_items(req.max_items);
-        filtered.truncate(cap);
+        let counts = req.summary.then(|| command_counts(&filtered));
+        if req.summary {
+            filtered.clear();
+        } else {
+            let cap = self.resolve_max_items(req.max_items);
+            filtered.truncate(cap);
+        }
         Ok(ListCommandsOutcome {
             commands: filtered,
             total,
+            counts,
         })
     }
 
@@ -93,6 +103,21 @@ where
         let cap = self.config.list_items_cap();
         requested.unwrap_or(default).clamp(1, cap)
     }
+}
+
+/// Count the filtered set per status. Every variant is counted so the
+/// closed block always sums to `total`.
+fn command_counts(entries: &[CommandEntity]) -> CommandCounts {
+    let mut counts = CommandCounts::default();
+    for entry in entries {
+        match entry.status {
+            CommandStatus::Running => counts.running += 1,
+            CommandStatus::Completed => counts.completed += 1,
+            CommandStatus::Cancelled => counts.cancelled += 1,
+            CommandStatus::Failed => counts.failed += 1,
+        }
+    }
+    counts
 }
 
 #[cfg(test)]
@@ -370,6 +395,44 @@ mod tests {
         let outcome = uc.execute(req).await.expect("execute");
         assert!(outcome.commands.is_empty());
         assert_eq!(outcome.total, 0);
+    }
+
+    // --- Summary counts -------------------------------------------------
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn summary_counts_every_status_and_omits_entries() {
+        let (uc, repo) = build_use_case();
+        let _ = seed(&repo, "c1", "s1", CommandStatus::Running, ts(2025, 1, 1)).await;
+        let _ = seed(&repo, "c2", "s1", CommandStatus::Completed, ts(2025, 1, 2)).await;
+        let _ = seed(&repo, "c3", "s1", CommandStatus::Cancelled, ts(2025, 1, 3)).await;
+        let _ = seed(&repo, "c4", "s1", CommandStatus::Failed, ts(2025, 1, 4)).await;
+        let req = ListCommandsRequest {
+            summary: true,
+            ..Default::default()
+        };
+        let outcome = uc.execute(req).await.expect("execute");
+        let counts = outcome.counts.expect("summary carries counts");
+        assert_eq!(counts.running, 1);
+        assert_eq!(counts.completed, 1);
+        assert_eq!(counts.cancelled, 1);
+        assert_eq!(counts.failed, 1);
+        assert_eq!(
+            counts.running + counts.completed + counts.cancelled + counts.failed,
+            outcome.total
+        );
+        assert!(outcome.commands.is_empty());
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn detail_path_carries_no_counts() {
+        let (uc, repo) = build_use_case();
+        let _ = seed(&repo, "c1", "s1", CommandStatus::Running, ts(2025, 1, 1)).await;
+        let outcome = uc
+            .execute(ListCommandsRequest::default())
+            .await
+            .expect("execute");
+        assert!(outcome.counts.is_none());
+        assert_eq!(outcome.commands.len(), 1);
     }
 
     /// Convert a small `usize` to the calendar-day component used by

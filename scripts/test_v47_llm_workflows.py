@@ -617,7 +617,9 @@ def test_w06_multi_agent_coexistence(ssh_target) -> None:
 
         # ssh_list_sessions filters by agent_id.
         list_a = parse_block(
-            call_tool_text(client_a, "ssh_sessions", {"agent_id": "w6-A"})
+            call_tool_text(
+                client_a, "ssh_sessions", {"agent_id": "w6-A", "summary": False}
+            )
         )
         assert list_a.get("count", 0) == 1, list_a
         # B's session is on a separate stdio server, so neither client can
@@ -632,7 +634,9 @@ def test_w06_multi_agent_coexistence(ssh_target) -> None:
 
         # B's session is still alive — verify by listing on B.
         list_b = parse_block(
-            call_tool_text(client_b, "ssh_sessions", {"agent_id": "w6-B"})
+            call_tool_text(
+                client_b, "ssh_sessions", {"agent_id": "w6-B", "summary": False}
+            )
         )
         assert list_b.get("count", 0) == 1, list_b
 
@@ -750,7 +754,9 @@ def test_w08_ssh_run_equivalence(stdio_client: McpClient, ssh_target) -> None:
     assert structured.get("disconnected") is True, structured
 
     # Confirm the disconnect_after=true side-effect: no listed session.
-    list_text = call_tool_text(stdio_client, "ssh_sessions", {"agent_id": "w8-run"})
+    list_text = call_tool_text(
+        stdio_client, "ssh_sessions", {"agent_id": "w8-run", "summary": False}
+    )
     assert parse_block(list_text).get("count", 0) == 0, list_text
 
     # Branch 2: ssh_run with disconnect_after=false leaves a live session.
@@ -765,7 +771,9 @@ def test_w08_ssh_run_equivalence(stdio_client: McpClient, ssh_target) -> None:
     sid = parsed2.get("session_id")
     assert sid, parsed2
 
-    list_keep = call_tool_text(stdio_client, "ssh_sessions", {"agent_id": "w8-keep"})
+    list_keep = call_tool_text(
+        stdio_client, "ssh_sessions", {"agent_id": "w8-keep", "summary": False}
+    )
     assert parse_block(list_keep).get("count", 0) == 1, list_keep
 
     # Branch 3: equivalent connect + execute + wait pipeline.
@@ -997,7 +1005,7 @@ def test_w11_cancel_mid_flight(stdio_client: McpClient, ssh_target) -> None:
         # MUST surface the command in CANCELLED status. This anchors the
         # diagnostic — the row is reachable, only snapshot_command fails.
         list_text = call_tool_text(
-            stdio_client, "ssh_commands", {"session_id": sid}
+            stdio_client, "ssh_commands", {"session_id": sid, "summary": False}
         )
         list_parsed = parse_block(list_text)
         listed = [c for c in (list_parsed.get("commands") or []) if c.get("command_id") == cid]

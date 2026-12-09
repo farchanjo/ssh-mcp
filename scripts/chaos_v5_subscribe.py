@@ -217,7 +217,7 @@ def test_chaos_concurrent_pause_resume_5_subs() -> None:
 
         # Verify every sub_id is still listed and shows a stable
         # paused= flag (no torn reads).
-        text = _call_text(client, "sub_list", {})
+        text = _call_text(client, "sub_list", {"summary": False})
         for sub_id in sub_ids:
             assert sub_id in text, f"sub_id {sub_id} missing from list: {text}"
         for sub_id in sub_ids:

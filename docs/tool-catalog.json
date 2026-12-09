@@ -7,16 +7,24 @@
     {
       "name": "serial_active",
       "title": "List currently open serial ports",
-      "description": "Snapshot every serial port currently held by this process. Returns SERIAL_ID, path, baud_rate, optional label, and the subscribe URI (`serial://<SERIAL_ID>/output`) for each. No state mutation.\n\nWhen to use:\n- Inventory before reconnect / cleanup decisions.\n- Pair with sub_list to correlate active ports with their subscription lanes.\n- Detect SUB_LEAK_RISK candidates (active port without a corresponding lane in sub_list).\n\nWorkflow:\n1. serial_active (no args; pure registry snapshot).\n2. Cross-reference returned SERIAL_IDs with sub_list to find leaked ports.\n3. serial_close per SERIAL_ID for cleanup.\n\nOverlap guidance:\n- Prefer serial_active for in-process port inventory. For OS-level discovery (paths not yet opened), use serial_scan.\n- For sub-lane status across all schemes, use sub_list.\n\nStatus values: OK.\n\nErrors: STORAGE_ERROR.\n\nCost: O(N) over the per-process registry.",
+      "description": "Snapshot every serial port currently held by this process. Detail mode returns SERIAL_ID, path, baud_rate, optional label, and the subscribe URI (`serial://<SERIAL_ID>/output`) for each. No state mutation.\n\nWhen to use:\n- Inventory before reconnect / cleanup decisions.\n- Pair with sub_list to correlate active ports with their subscription lanes.\n- Detect SUB_LEAK_RISK candidates (active port without a corresponding lane in sub_list).\n\nSummary (default): `summary` defaults to true and the reply is a bounded count per baud rate and label (`TOTAL`, `BY_BAUD`, `BY_LABEL`) with no port entries; unlabelled ports group under `(unlabelled)`. Pass `summary=false` when entry identity or per-entry fields (SERIAL_ID, path, baud, label, uri) are needed: the detail reply is O(N) over open ports while the summary is bounded by the distinct baud rates and labels.\n\nWorkflow:\n1. serial_active (optional `summary`; pure registry snapshot).\n2. Cross-reference returned SERIAL_IDs with sub_list to find leaked ports.\n3. serial_close per SERIAL_ID for cleanup.\n\nOverlap guidance:\n- Prefer serial_active for in-process port inventory. For OS-level discovery (paths not yet opened), use serial_scan.\n- For sub-lane status across all schemes, use sub_list.\n\nStatus values: OK.\n\nErrors: STORAGE_ERROR.\n\nCost: O(N) over the per-process registry in detail; constant size under the default `summary=true`.",
       "annotations": {
         "readOnlyHint": true,
         "destructiveHint": false,
         "idempotentHint": true
       },
-      "parameters": [],
+      "parameters": [
+        {
+          "name": "summary",
+          "type": "['boolean', 'null']",
+          "required": false,
+          "description": "Return a bounded count per baud rate and label instead of the\nport entries. Default: true. Pass `false` when entry identity or\nper-entry fields (`SERIAL_ID`, path, baud, label, uri) are needed;\nthe detail reply is O(N) over open ports while the summary is\nbounded by the distinct baud rates and labels.",
+          "default": true
+        }
+      ],
       "additionalProperties": false,
       "defs": [],
-      "outputSchemaBytes": 1108
+      "outputSchemaBytes": 1986
     },
     {
       "name": "serial_close",
@@ -178,16 +186,24 @@
     {
       "name": "serial_scan",
       "title": "List OS-visible serial devices",
-      "description": "Snapshot the OS-visible serial devices. Returns `path` strings the caller can pass to serial_open. No state mutation.\n\nWhen to use:\n- Discover available UART / TTY / COM ports before serial_open.\n- Diagnose missing-device cases (USB-serial unplugged, permission denied at the kernel layer).\n\nPath format by OS:\n- Linux: `/dev/ttyUSB*`, `/dev/ttyACM*`, `/dev/ttyS*`.\n- macOS: `/dev/tty.usbserial-*`, `/dev/tty.usbmodem*`, `/dev/cu.*` (callout side preferred for clients).\n- Windows: `COM1`, `COM2`, ...\n\nWorkflow:\n1. serial_scan (no args; pure OS enumeration).\n2. Pick a path; serial_open path=... baud_rate=...\n\nOverlap guidance:\n- Prefer serial_scan for discovery (OS-level). For an inventory of ports already opened by this process, use serial_active.\n- serial_scan is read-only; safe to call repeatedly.\n\nStatus values: OK.\n\nErrors: SERIAL_ERROR (rare \u2014 OS enumeration failed).\n\nCost: 1 OS enumeration (typically <5 ms).",
+      "description": "Snapshot the OS-visible serial devices. Detail mode returns `path` strings the caller can pass to serial_open. No state mutation.\n\nWhen to use:\n- Discover available UART / TTY / COM ports before serial_open.\n- Diagnose missing-device cases (USB-serial unplugged, permission denied at the kernel layer).\n\nSummary (default): `summary` defaults to true and the reply is a bounded count per device family (`TOTAL`, `BY_DEVICE`) with no path entries; every family renders, zero included. Pass `summary=false` when entry identity (the path strings) is needed: the detail reply is O(N) over devices while the summary is bounded by the six families.\n\nPath format by OS:\n- Linux: `/dev/ttyUSB*`, `/dev/ttyACM*`, `/dev/ttyS*`.\n- macOS: `/dev/tty.usbserial-*`, `/dev/tty.usbmodem*`, `/dev/cu.*` (callout side preferred for clients).\n- Windows: `COM1`, `COM2`, ...\n\nWorkflow:\n1. serial_scan (optional `summary`; pure OS enumeration).\n2. Pick a path; serial_open path=... baud_rate=...\n\nOverlap guidance:\n- Prefer serial_scan for discovery (OS-level). For an inventory of ports already opened by this process, use serial_active.\n- serial_scan is read-only; safe to call repeatedly.\n\nStatus values: OK.\n\nErrors: SERIAL_ERROR (rare \u2014 OS enumeration failed).\n\nCost: 1 OS enumeration (typically <5 ms) in detail; constant size under the default `summary=true`.",
       "annotations": {
         "readOnlyHint": true,
         "destructiveHint": false,
         "idempotentHint": true
       },
-      "parameters": [],
+      "parameters": [
+        {
+          "name": "summary",
+          "type": "['boolean', 'null']",
+          "required": false,
+          "description": "Return a bounded count per device family instead of the device\npaths. Default: true. Pass `false` when entry identity (the path\nstrings) is needed; the detail reply is O(N) over devices while\nthe summary is bounded by the six families.",
+          "default": true
+        }
+      ],
       "additionalProperties": false,
       "defs": [],
-      "outputSchemaBytes": 611
+      "outputSchemaBytes": 1291
     },
     {
       "name": "serial_write",
@@ -227,7 +243,7 @@
     {
       "name": "ssh_commands",
       "title": "List async commands",
-      "description": "List asynchronous commands tracked on the server.\n\nWhen to use:\n- One-shot inventory of every command (optionally filtered by session and/or status).\n- For RUNNING entries the response NEXT line steers you to `sub_open uri=command://<COMMAND_ID>/output` \u2014 strictly preferred over chained ssh_exec_output(wait=true) polling.\n\nWorkflow:\n1. Optional `session_id` to narrow to one session.\n2. Optional `status` filter (`running`, `completed`, `cancelled`, `failed`).\n3. Optional `max_items` cap (default 500).\n4. For each running command_id, open a push lane via sub_open before consuming output.\n\nStatus values: OK.\n\nErrors: STORAGE_ERROR.\n\nCost: O(N) over async commands. Cheap.",
+      "description": "List asynchronous commands tracked on the server.\n\nWhen to use:\n- One-shot inventory of every command (optionally filtered by session and/or status).\n- For RUNNING entries the response NEXT line steers you to `sub_open uri=command://<COMMAND_ID>/output` \u2014 strictly preferred over chained ssh_exec_output(wait=true) polling.\n\nSummary (default): `summary` defaults to true and the reply is a bounded count by status (`TOTAL`, `BY_STATUS`) with no entries; every status renders, zero included. Pass `summary=false` when entry identity or per-entry fields (COMMAND_ID, session, command line, started_at) are needed: the detail reply is O(N) over commands while the summary is bounded by the four statuses.\n\nWorkflow:\n1. Optional `session_id` to narrow to one session.\n2. Optional `status` filter (`running`, `completed`, `cancelled`, `failed`).\n3. Optional `max_items` cap (default 500); it truncates detail only.\n4. For each running command_id, open a push lane via sub_open before consuming output.\n\nStatus values: OK.\n\nErrors: STORAGE_ERROR.\n\nCost: O(N) over async commands in detail; constant size under the default `summary=true`.",
       "annotations": {
         "readOnlyHint": true,
         "destructiveHint": false,
@@ -260,13 +276,20 @@
             "cancelled",
             "failed"
           ]
+        },
+        {
+          "name": "summary",
+          "type": "['boolean', 'null']",
+          "required": false,
+          "description": "Return a bounded count per status instead of the per-command\nentries. Default: true. Pass `false` when entry identity or\nper-entry fields (`COMMAND_ID`, session, command line, `started_at`)\nare needed; the detail reply is O(N) over commands while the\nsummary is bounded by the four statuses.",
+          "default": true
         }
       ],
       "additionalProperties": null,
       "defs": [
         "CommandStatus"
       ],
-      "outputSchemaBytes": 1514
+      "outputSchemaBytes": 2705
     },
     {
       "name": "ssh_connect",
@@ -954,7 +977,7 @@
     {
       "name": "ssh_sessions",
       "title": "List SSH sessions",
-      "description": "List active SSH sessions on the server.\n\nWhen to use:\n- One-shot inventory of sessions known to this server (optionally narrowed to one agent).\n- Asking only how many sessions exist: pass `summary=true` for a count with no entries.\n- Just connected and trusting the transport: pass `probe=false` to skip the health round-trip; `summary=true` plus `probe=false` answers instantly.\n- For LIVE health observation prefer `sub_open uri=session://<SESSION_ID>/health` per session \u2014 push delivers HealthEvent ticks without poll loops.\n\nWorkflow:\n1. Optional `agent_id` filter to scope the list to sessions tagged with that AGENT_ID.\n2. Optional `max_items` cap (default 500, env `SSH_MCP_LIST_MAX_ITEMS`).\n3. Optional `summary=true` returns counts only; `probe=false` reports health as unknown and skips the dead-session purge.\n4. Each session id can be wrapped in `sub_open uri=session://<id>/health` for live monitoring; cancel via sub_close when done.\n\nStatus values: OK.\n\nErrors: STORAGE_ERROR.\n\nCost: O(N) over current sessions. Constant size under `summary=true`; `probe=false` removes the per-session round-trip.",
+      "description": "List active SSH sessions on the server.\n\nWhen to use:\n- One-shot inventory of sessions known to this server (optionally narrowed to one agent).\n- Asking only how many sessions exist: the default summary is a grouped count with no entries.\n- Just connected and trusting the transport: pass `probe=false` to skip the health round-trip; the default summary plus `probe=false` answers instantly.\n- For LIVE health observation prefer `sub_open uri=session://<SESSION_ID>/health` per session \u2014 push delivers HealthEvent ticks without poll loops.\n\nSummary (default): `summary` defaults to true and the reply is a bounded grouped count (`TOTAL`, `BY_AGENT`, `BY_HOST`, `BY_HEALTH`) with no entries; sessions without an agent group under `(none)` and health is `unknown` under `probe=false`. Pass `summary=false` when entry identity or per-entry fields (SESSION_ID, host, health) are needed: the detail reply is O(N) over sessions while the summary is bounded by the number of groups.\n\nWorkflow:\n1. Optional `agent_id` filter to scope the list to sessions tagged with that AGENT_ID.\n2. Optional `max_items` cap (default 500, env `SSH_MCP_LIST_MAX_ITEMS`); it truncates detail only.\n3. `probe=false` reports health as unknown and skips the dead-session purge.\n4. Each session id can be wrapped in `sub_open uri=session://<id>/health` for live monitoring; cancel via sub_close when done.\n\nStatus values: OK.\n\nErrors: STORAGE_ERROR.\n\nCost: O(N) over current sessions in detail; constant size under the default `summary=true`, and `probe=false` removes the per-session round-trip.",
       "annotations": {
         "readOnlyHint": true,
         "destructiveHint": false,
@@ -987,13 +1010,13 @@
           "name": "summary",
           "type": "['boolean', 'null']",
           "required": false,
-          "description": "Return the total session count only, with no per-session entries.\nDefault: false.",
-          "default": false
+          "description": "Return a bounded grouped summary (total plus counts by agent, host\nand health) instead of the per-session entries. Default: true.\nPass `false` when entry identity or per-entry fields (`SESSION_ID`,\nhost, health) are needed; the detail reply is O(N) over sessions\nwhile the summary is bounded by the number of groups.",
+          "default": true
         }
       ],
       "additionalProperties": null,
       "defs": [],
-      "outputSchemaBytes": 2823
+      "outputSchemaBytes": 4196
     },
     {
       "name": "ssh_shell_close",
@@ -1485,7 +1508,7 @@
     {
       "name": "sub_list",
       "title": "List active subscription lanes",
-      "description": "Snapshot the per-`SubId` lane registry. Returns sub_id, uri, lag_policy, lifetime, filter (if any), state (active/paused), creation_at, last_push_at.\n\nWhen to use:\n- Discover SubIds on reconnect / debugging.\n- Audit pre-cleanup before sub_close batches.\n- Pair with sub_stats / sub_stats_all for live counters.\n\nOptional `uri_prefix` filter narrows the result (e.g. `shell://` for PTY lanes only).\n\nWorkflow:\n1. sub_list [uri_prefix=<scheme>://] (cheap snapshot, no mutation).\n2. Iterate the response and call sub_close on each leaked SUB_ID.\n3. Pair with sub_stats per-SubId for queue / lag counters.\n\nOverlap guidance:\n- Prefer sub_list for an inventory snapshot. For aggregate counters across all lanes, use sub_stats_all (single tool call, no per-lane fan-out).\n- For per-lane drop / queue diagnostics, use sub_stats sub_id=<id>.\n\nStatus values: OK.\n\nErrors: STORAGE_ERROR.\n\nCost: O(N) over open lanes. Cheap.",
+      "description": "Snapshot the per-`SubId` lane registry. Detail mode returns sub_id, uri, lag_policy, lifetime, filter (if any), state (active/paused), creation_at, last_push_at.\n\nWhen to use:\n- Discover SubIds on reconnect / debugging.\n- Audit pre-cleanup before sub_close batches.\n- Pair with sub_stats / sub_stats_all for live counters.\n\nSummary (default): `summary` defaults to true and the reply is a bounded count by scheme and state (`SUBS_TOTAL`, `BY_SCHEME`, `BY_STATE`) with no lane entries; every scheme and both states render, zero included. Pass `summary=false` when entry identity or per-entry fields (SUB_ID, uri, lag_policy, paused) are needed: the detail reply is O(N) over lanes while the summary is bounded by scheme and state.\n\nOptional `uri_prefix` filter narrows the counted set (e.g. `shell://` for PTY lanes only).\n\nWorkflow:\n1. sub_list [uri_prefix=<scheme>://] (cheap snapshot, no mutation).\n2. Iterate the response and call sub_close on each leaked SUB_ID.\n3. Pair with sub_stats per-SubId for queue / lag counters.\n\nOverlap guidance:\n- Prefer sub_list for an inventory snapshot. For aggregate counters across all lanes, use sub_stats_all (single tool call, no per-lane fan-out).\n- For per-lane drop / queue diagnostics, use sub_stats sub_id=<id>.\n\nStatus values: OK.\n\nErrors: STORAGE_ERROR.\n\nCost: O(N) over open lanes in detail; constant size under the default `summary=true`.",
       "annotations": {
         "readOnlyHint": true,
         "destructiveHint": false,
@@ -1497,6 +1520,13 @@
           "type": "['string', 'null']",
           "required": false,
           "description": "Optional peer-id filter. Currently a placeholder \u2014 lanes are\nnot peer-keyed today; reserved for future peer-aware filtering."
+        },
+        {
+          "name": "summary",
+          "type": "['boolean', 'null']",
+          "required": false,
+          "description": "Return a bounded count per scheme and state instead of the lane\nentries. Default: true. Pass `false` when entry identity or\nper-entry fields (`SUB_ID`, uri, `lag_policy`, paused) are needed;\nthe detail reply is O(N) over lanes while the summary is bounded\nby scheme and state.",
+          "default": true
         },
         {
           "name": "uri_prefix",

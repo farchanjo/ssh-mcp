@@ -1,6 +1,6 @@
 # Migration Guide
 
-Single source for every migration path through ssh-mcp's history. Six self-contained sections cover the v2 → v3 client migration, the v3 → v4 contributor migration (including the v4.1 deep-decouple addendum and the v4.7 → v4.8 / v4.8 → v4.8.1 addenda), the v4 → v5 host migration, the v5 → v6.0 tool-name-eixos migration, the v6.0 → v6.1 SFTP-resume addendum, and the **v6.1 → v7.0 rsync hybrid transport** migration.
+Single source for every migration path through ssh-mcp's history. Six self-contained sections cover the v2 → v3 client migration, the v3 → v4 contributor migration (including the v4.1 deep-decouple addendum and the v4.7 → v4.8 / v4.8 → v4.8.1 addenda), the v4 → v5 host migration, the v5 → v6.0 tool-name-eixos migration, the v6.0 → v6.1 SFTP-resume addendum, the **v6.1 → v7.0 rsync hybrid transport** migration, and the **v7.3.0 → v8.0.0 default summary listings** migration.
 
 ```mermaid
 %%{init: {'theme':'dark','themeVariables':{'primaryColor':'#1f6feb','primaryTextColor':'#f0f6fc','primaryBorderColor':'#388bfd','lineColor':'#8b949e','secondaryColor':'#161b22','tertiaryColor':'#21262d','background':'#0d1117','mainBkg':'#161b22','secondBkg':'#21262d','tertiaryBkg':'#0d1117','nodeTextColor':'#f0f6fc','edgeLabelBackground':'#21262d','clusterBkg':'#161b22','clusterBorder':'#30363d','titleColor':'#f0f6fc'}}}%%
@@ -42,6 +42,7 @@ flowchart LR
 | [v7.1.5 → v7.1.6](#v715--v716-ci-and-test-patch) | MCP host operators | CI release asset upload (newline-separated `UPLOAD_FILES`) and a Windows-timer-tick-proof cooldown test; wire-unchanged |
 | [v7.1.6 → v7.2.0](#v716--v720-session-reuse-safety) | MCP host operators | `ssh_run` keeps a session it reused (`DISCONNECTED: false`), single-flight `ssh_connect(reuse=auto)`, end-to-end bound health probe; wire-unchanged |
 | [v7.2.0 → v7.3.0](#v720--v730-ssh_sessions-summary-and-probe-flags) | MCP host operators | Opt-in `ssh_sessions` flags `summary` and `probe` for count-only, probe-free listing; wire-additive, defaults unchanged |
+| [v7.3.0 → v8.0.0](#v730--v800-default-summary-listings) | MCP host operators / LLM callers | Breaking default: five listing tools return a bounded grouped summary; pass `summary=false` for the per-entry reply |
 
 The 11 ADRs at [adr/](./adr/) are the canonical source for every design decision. Read in order: [0001 rmcp](./adr/0001-migrate-to-rmcp.md), [0002 hexagonal](./adr/0002-adopt-hexagonal-architecture.md), [0003 lifecycle](./adr/0003-lifecycle-binding.md), [0004 mux+sub_id](./adr/0004-channel-mux-fairness.md), [0005 LLM UX](./adr/0005-llm-ux-priorities.md), [0006 backpressure](./adr/0006-backpressure-policies.md), [0007 errors](./adr/0007-error-taxonomy.md), [0008 daemon](./adr/0008-ndjson-daemon-protocol.md), [0009 serial](./adr/0009-serial-transport.md), [0010 SFTP resume](./adr/0010-sftp-resume.md), [0011 rsync hybrid transport](./adr/0011-rsync-hybrid-transport.md).
 
@@ -880,6 +881,54 @@ Operational follow-on:
 - [DEVELOPMENT.md](./DEVELOPMENT.md) — lock-free invariants enforced by Clippy.
 - [RESOURCES.md](./RESOURCES.md) — resource scheme contract.
 - [CONFIGURATION.md](./CONFIGURATION.md) — full env var table.
+
+## v7.3.0 → v8.0.0 (default summary listings)
+
+For **everyone** on v7.3.0. **One breaking default**: `ssh_sessions`,
+`ssh_commands`, `sub_list`, `serial_scan` and `serial_active` now reply with a
+bounded grouped summary unless the call passes `summary=false`. The per-entry
+reply is byte-identical to v7.3.0 on all five tools, so the migration is one
+argument. The version consequence is a major bump (`8.0.0`).
+
+**Who is affected.** Any client that reads entry lines or the entry array from
+one of these five tools without passing `summary`. A consumer that already
+tolerates an empty list keeps working; one that indexes the first entry or
+counts the array must opt out.
+
+**The fix.** Pass `summary=false` on the call that needs entries:
+
+```json
+{"name": "ssh_sessions", "arguments": {"summary": false}}
+```
+
+The default reply is a total plus one `BY_<KEY>:` line per grouping key, with
+no entries:
+
+| Tool | Summary text | Structured `counts` |
+|---|---|---|
+| `ssh_sessions` | `TOTAL`, `BY_AGENT`, `BY_HOST`, `BY_HEALTH` | `{by_agent, by_host, by_health}` |
+| `ssh_commands` | `TOTAL`, `BY_STATUS` | `{by_status}` |
+| `sub_list` | `SUBS_TOTAL`, `BY_SCHEME`, `BY_STATE` | `{by_scheme, by_state}` |
+| `serial_scan` | `TOTAL`, `BY_DEVICE` | `{by_device}` |
+| `serial_active` | `TOTAL`, `BY_BAUD`, `BY_LABEL` | `{by_baud, by_label}` |
+
+Under summary the structured twin keeps the entry array (`sessions`,
+`commands`, `subs`, `paths`, `ports`) and keeps `count` at `0`; `total` stays
+the full filtered count, the `counts` object is added, and `summary: true` is
+serialized. Counts are taken over the full filtered set before any `max_items`
+truncation, so a summary never under-reports because of a cap. Empty key
+values group under `(none)` (agent) and `(unlabelled)` (label); closed enums
+always render every value, zero included.
+
+`summary` and `probe` stay independent on `ssh_sessions`. The cheapest call is
+`summary=true, probe=false`: fixed-size reply, no health round-trip. Keep
+`probe=true` when the count must exclude dead sessions.
+
+No tool name, resource URI, error code, notification method, environment
+variable or `initialize` payload changes. `ssh_sessions` keeps its field name,
+meaning and structured key; only the default flips. See
+[API.md → ssh_sessions](./API.md#ssh_sessions) and
+[ADR 0023](../doc/arch/adr/0023-default-bounded-summary-listings.md).
 
 ## v7.2.0 → v7.3.0 (ssh_sessions summary and probe flags)
 

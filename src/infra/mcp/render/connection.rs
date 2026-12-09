@@ -12,6 +12,7 @@ use crate::application::connect_outcome::ConnectOutcome;
 use crate::application::disconnect_agent_outcome::DisconnectAgentOutcome;
 use crate::application::disconnect_outcome::DisconnectOutcome;
 use crate::application::list_sessions_outcome::ListSessionsOutcome;
+use crate::application::list_sessions_outcome::SessionCounts;
 use crate::domain::agent_id::AgentId;
 use crate::domain::session::SessionEntity;
 use crate::infra::mcp::helpers::output::sanitize_value;
@@ -19,7 +20,9 @@ use crate::infra::mcp::render::append_next_line;
 use crate::ports::resource_kind::ResourceKind;
 use chrono::{DateTime, Utc};
 use serde_json::{Value, json};
+use std::collections::BTreeMap;
 use std::collections::HashMap;
+use std::fmt;
 use std::time::Duration;
 
 /// Threshold (per-agent session count) above which the list-sessions
@@ -319,6 +322,7 @@ pub fn sessions_warned_render(outcome: ListSessionsOutcome, alerts: &[LeakRiskAl
         healthy,
         removed_dead: _,
         total,
+        counts: _,
     } = outcome;
     if healthy.is_empty() && total == 0 && alerts.is_empty() {
         return format!("SSH_SESSIONS: OK\nCOUNT: 0\nNEXT: {NEXT_CONNECT_HINT}");
@@ -343,17 +347,44 @@ pub fn sessions_warned_render(outcome: ListSessionsOutcome, alerts: &[LeakRiskAl
     out
 }
 
-/// Render a count-only [`ListSessionsOutcome`] block: `TOTAL` and the
+/// Render a grouped [`ListSessionsOutcome`] summary block: `TOTAL`, one
+/// `BY_<KEY>:` line per grouping key, the leak `WARN:` tail and the
 /// successor line, with no per-session entries and no `COUNT` line.
 #[must_use]
 pub fn sessions_summary_render(outcome: &ListSessionsOutcome, alerts: &[LeakRiskAlert]) -> String {
+    let empty = SessionCounts::default();
+    let counts = outcome.counts.as_ref().unwrap_or(&empty);
     let mut out = String::with_capacity(192 + alerts.len() * 96);
     out.push_str("SSH_SESSIONS: OK\nTOTAL: ");
     out.push_str(&outcome.total.to_string());
+    append_count_pairs(&mut out, "\nBY_AGENT:", &counts.by_agent);
+    append_count_pairs(&mut out, "\nBY_HOST:", &counts.by_host);
+    out.push_str("\nBY_HEALTH: healthy=");
+    out.push_str(&counts.by_health.healthy.to_string());
+    out.push_str(" unhealthy=");
+    out.push_str(&counts.by_health.unhealthy.to_string());
+    out.push_str(" unknown=");
+    out.push_str(&counts.by_health.unknown.to_string());
     append_leak_warnings(&mut out, alerts);
     out.push_str("\nNEXT: ");
     out.push_str(NEXT_CONNECT_HINT);
     out
+}
+
+/// Append `<label> <key>=<n> ...` pairs in map order (deterministic for
+/// the `BTreeMap` callers).
+pub(crate) fn append_count_pairs<K: fmt::Display>(
+    out: &mut String,
+    label: &str,
+    counts: &BTreeMap<K, usize>,
+) {
+    out.push_str(label);
+    for (key, count) in counts {
+        out.push(' ');
+        out.push_str(&sanitize_value(&key.to_string()));
+        out.push('=');
+        out.push_str(&count.to_string());
+    }
 }
 
 /// Append one `WARN: SUB_LEAK_RISK <uri> [severity=...]` line per
@@ -708,7 +739,7 @@ pub fn sessions_warned_json(
     })
 }
 
-/// Build the count-only structured payload mirroring
+/// Build the grouped structured payload mirroring
 /// [`sessions_summary_render`]. `count` keeps its meaning (entries in
 /// `sessions`, so `0`); `total` is the pre-cap session count.
 #[must_use]
@@ -717,6 +748,8 @@ pub fn sessions_summary_json(
     filter_agent: Option<&str>,
     alerts: &[LeakRiskAlert],
 ) -> Value {
+    let empty = SessionCounts::default();
+    let counts = outcome.counts.as_ref().unwrap_or(&empty);
     json!({
         "tool":   "ssh_sessions",
         "status": "ok",
@@ -727,7 +760,20 @@ pub fn sessions_summary_json(
         "hint":    Value::Null,
         "next":    Value::Null,
         "warnings": warnings_value(alerts),
+        "counts":  session_counts_json(counts),
         "summary": true,
+    })
+}
+
+fn session_counts_json(counts: &SessionCounts) -> Value {
+    json!({
+        "by_agent":  counts.by_agent,
+        "by_host":   counts.by_host,
+        "by_health": {
+            "healthy":   counts.by_health.healthy,
+            "unhealthy": counts.by_health.unhealthy,
+            "unknown":   counts.by_health.unknown,
+        },
     })
 }
 
@@ -880,7 +926,7 @@ mod tests {
         list_sessions_render,
     };
     use super::{
-        list_sessions_structured, sessions_summary_json, sessions_summary_render,
+        SessionCounts, list_sessions_structured, sessions_summary_json, sessions_summary_render,
         sessions_warned_json, sessions_warned_render,
     };
     use crate::adapters::lifecycle::leak_risk_severity::LeakRiskSeverity;
@@ -931,6 +977,7 @@ mod tests {
             healthy: vec![],
             removed_dead: vec![],
             total: 0,
+            counts: None,
         };
         let body = list_sessions_render(outcome);
         assert!(body.starts_with("SSH_SESSIONS: OK\nCOUNT: 0"));
@@ -938,26 +985,63 @@ mod tests {
         assert!(body.contains("sub_open uri=session://"));
     }
 
-    // --- Feature 031 — summary and probe opt-ins -----------------------
+    // --- Feature 031/032 — summary and probe opt-ins -------------------
+
+    fn n_100_counts() -> SessionCounts {
+        let mut counts = SessionCounts {
+            by_health: crate::application::list_sessions_outcome::HealthCounts {
+                healthy: 70,
+                unhealthy: 20,
+                unknown: 10,
+            },
+            ..SessionCounts::default()
+        };
+        counts.by_agent.insert("agent-A".to_string(), 60);
+        counts.by_agent.insert("agent-B".to_string(), 40);
+        counts.by_host.insert("h1.example.com".to_string(), 50);
+        counts.by_host.insert("h2.example.com".to_string(), 30);
+        counts.by_host.insert("h3.example.com".to_string(), 20);
+        counts
+    }
 
     #[test]
-    fn summary_render_emits_total_and_no_count_line_at_n_100() {
+    fn summary_render_groups_sessions_under_500_bytes_at_n_100() {
         let outcome = ListSessionsOutcome {
             healthy: vec![],
             removed_dead: vec![],
             total: 100,
+            counts: Some(n_100_counts()),
         };
         let body = sessions_summary_render(&outcome, &[]);
-        assert_eq!(
-            body,
-            "SSH_SESSIONS: OK\nTOTAL: 100\nNEXT: ssh_connect(address=..., username=..., agent_id=..., reuse=auto) (then sub_open uri=session://<SESSION_ID>/health for health monitoring)"
-        );
-        assert!(!body.contains("COUNT:"), "summary must omit COUNT: {body}");
         assert!(
             body.len() < 500,
             "summary reply must stay under 500 B, got {}",
             body.len()
         );
+        assert!(
+            body.contains("\nBY_AGENT: agent-A=60 agent-B=40\n"),
+            "{body}"
+        );
+        assert!(
+            body.contains("\nBY_HOST: h1.example.com=50 h2.example.com=30 h3.example.com=20\n"),
+            "{body}"
+        );
+        assert!(
+            body.contains("\nBY_HEALTH: healthy=70 unhealthy=20 unknown=10\n"),
+            "{body}"
+        );
+        assert!(!body.contains("\n- "), "summary must omit entries: {body}");
+        assert!(!body.contains("COUNT:"), "summary must omit COUNT: {body}");
+        let json = sessions_summary_json(&outcome, None, &[]);
+        let counts = &json["counts"];
+        let agents: usize = counts["by_agent"]
+            .as_object()
+            .expect("by_agent")
+            .values()
+            .filter_map(serde_json::Value::as_u64)
+            .map(|n| usize::try_from(n).unwrap_or(0))
+            .sum();
+        assert_eq!(agents, 100);
     }
 
     #[test]
@@ -966,22 +1050,33 @@ mod tests {
             healthy: vec![],
             removed_dead: vec![],
             total: 0,
+            counts: Some(SessionCounts::default()),
         };
         let body = sessions_summary_render(&outcome, &[]);
-        assert!(body.starts_with("SSH_SESSIONS: OK\nTOTAL: 0\n"), "{body}");
+        assert!(
+            body.starts_with(
+                "SSH_SESSIONS: OK\nTOTAL: 0\nBY_AGENT:\nBY_HOST:\nBY_HEALTH: healthy=0 unhealthy=0 unknown=0\n"
+            ),
+            "{body}"
+        );
     }
 
     #[test]
     fn summary_render_at_n_3_is_the_exact_block() {
+        let mut counts = SessionCounts::default();
+        counts.by_agent.insert("(none)".to_string(), 3);
+        counts.by_host.insert("h.example.com".to_string(), 3);
+        counts.by_health.healthy = 3;
         let outcome = ListSessionsOutcome {
             healthy: vec![],
             removed_dead: vec![],
             total: 3,
+            counts: Some(counts),
         };
         let body = sessions_summary_render(&outcome, &[]);
         assert_eq!(
             body,
-            "SSH_SESSIONS: OK\nTOTAL: 3\nNEXT: ssh_connect(address=..., username=..., agent_id=..., reuse=auto) (then sub_open uri=session://<SESSION_ID>/health for health monitoring)"
+            "SSH_SESSIONS: OK\nTOTAL: 3\nBY_AGENT: (none)=3\nBY_HOST: h.example.com=3\nBY_HEALTH: healthy=3 unhealthy=0 unknown=0\nNEXT: ssh_connect(address=..., username=..., agent_id=..., reuse=auto) (then sub_open uri=session://<SESSION_ID>/health for health monitoring)"
         );
     }
 
@@ -991,6 +1086,7 @@ mod tests {
             healthy: vec![],
             removed_dead: vec![],
             total: 1,
+            counts: Some(SessionCounts::default()),
         };
         let alerts = vec![warn_alert(ResourceKind::Shell, "leaky", 2_500)];
         let body = sessions_summary_render(&outcome, &alerts);
@@ -1001,6 +1097,9 @@ mod tests {
         assert!(
             body.ends_with("sub_open uri=session://<SESSION_ID>/health for health monitoring)")
         );
+        let warn = body.find("WARN: SUB_LEAK_RISK").expect("warn line");
+        let next = body.find("NEXT: ").expect("next line");
+        assert!(warn < next, "WARN must precede NEXT: {body}");
     }
 
     #[test]
@@ -1009,6 +1108,7 @@ mod tests {
             healthy: vec![],
             removed_dead: vec![],
             total: 100,
+            counts: Some(n_100_counts()),
         };
         let json = sessions_summary_json(&outcome, Some("agent-A"), &[]);
         assert_eq!(json["tool"], "ssh_sessions");
@@ -1018,6 +1118,7 @@ mod tests {
         assert_eq!(json["count"], 0);
         assert_eq!(json["total"], 100);
         assert_eq!(json["summary"], true);
+        assert_eq!(json["counts"]["by_health"]["unknown"], 10);
         assert!(json["warnings"].as_array().expect("warnings").is_empty());
     }
 
@@ -1029,6 +1130,7 @@ mod tests {
             healthy: vec![session],
             removed_dead: vec![],
             total: 1,
+            counts: None,
         };
         let body = sessions_warned_render(outcome, &[]);
         assert!(body.contains("health: unknown"), "{body}");
@@ -1048,6 +1150,7 @@ mod tests {
             healthy: sessions,
             removed_dead: vec![],
             total: 3,
+            counts: None,
         };
         let body = sessions_warned_render(outcome, &[]);
         assert_eq!(
@@ -1068,6 +1171,7 @@ mod tests {
             healthy: vec![session],
             removed_dead: vec![],
             total: 1,
+            counts: None,
         };
         let json = sessions_warned_json(&outcome, None, &[]);
         let entry = &json["sessions"][0];
@@ -1170,6 +1274,7 @@ mod tests {
             healthy,
             removed_dead: vec![],
             total,
+            counts: None,
         };
         let body = list_sessions_render(outcome);
         assert!(
@@ -1189,6 +1294,7 @@ mod tests {
             healthy,
             removed_dead: vec![],
             total,
+            counts: None,
         };
         let body = list_sessions_render(outcome);
         assert!(
@@ -1207,6 +1313,7 @@ mod tests {
             healthy,
             removed_dead: vec![],
             total,
+            counts: None,
         };
         let body = list_sessions_render(outcome);
         assert!(!body.contains("HINT:"), "body: {body}");
@@ -1277,6 +1384,7 @@ mod tests {
             healthy: healthy.clone(),
             removed_dead: vec![],
             total: 1,
+            counts: None,
         };
         let alerts = vec![
             warn_alert(ResourceKind::Shell, "leaky-shell", 2_500),
@@ -1303,6 +1411,7 @@ mod tests {
             healthy: vec![sample_session("s-1", None)],
             removed_dead: vec![],
             total: 1,
+            counts: None,
         };
         let body = sessions_warned_render(outcome, &[]);
         assert!(
@@ -1317,6 +1426,7 @@ mod tests {
             healthy: vec![sample_session("s-1", None)],
             removed_dead: vec![],
             total: 1,
+            counts: None,
         };
         let json = list_sessions_structured(&outcome, None);
         let arr = json["warnings"].as_array().expect("warnings array");
@@ -1332,6 +1442,7 @@ mod tests {
             healthy: vec![sample_session("s-1", None)],
             removed_dead: vec![],
             total: 1,
+            counts: None,
         };
         let alerts = vec![warn_alert(ResourceKind::Shell, "leaky", 3_500)];
         let json = sessions_warned_json(&outcome, None, &alerts);
@@ -1351,6 +1462,7 @@ mod tests {
             healthy: vec![],
             removed_dead: vec![],
             total: 0,
+            counts: None,
         };
         let alerts = vec![LeakRiskAlert {
             kind: ResourceKind::Shell,
@@ -1378,6 +1490,7 @@ mod tests {
             healthy: vec![],
             removed_dead: vec![],
             total: 0,
+            counts: None,
         };
         let alerts = vec![warn_alert(ResourceKind::Transfer, "stuck", 4_000)];
         let body = sessions_warned_render(outcome, &alerts);

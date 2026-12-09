@@ -7,6 +7,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Breaking changes
+
+- **`ssh_sessions`, `ssh_commands`, `sub_list`, `serial_scan` and
+  `serial_active` now default to a bounded grouped summary.** An omitted
+  `summary` renders a total plus one `BY_<KEY>:` count line per grouping key
+  (agent, host and health; status; scheme and state; device family; baud rate
+  and label), and the structured twin carries an empty entry array, `count: 0`,
+  the full filtered `total`, `summary: true` and a `counts` object. Pass
+  `summary=false` for the v7.3.0 per-entry reply, which stays byte-identical.
+  Counts are taken before any `max_items` truncation. `summary` and `probe`
+  stay independent; `summary=true, probe=false` is the cheapest `ssh_sessions`
+  call. Major bump to `8.0.0` on the next release
+  ([ADR 0023](doc/arch/adr/0023-default-bounded-summary-listings.md),
+  [MIGRATION.md](docs/MIGRATION.md#v730--v800-default-summary-listings)).
+
 ## [7.3.0] — 2026-12-08
 
 Minor release. One additive wire change: the opt-in `ssh_sessions` `summary` and

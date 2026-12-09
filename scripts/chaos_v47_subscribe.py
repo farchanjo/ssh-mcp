@@ -708,7 +708,7 @@ def _scenario_cs7_dead_subscriber_gced(target: ChaosSshTarget) -> dict:
         # hit retry timeouts under macOS port pressure and slow this
         # scenario from 5s to 35s).
         live = _http_client(port)
-        listing = parse_block(call_tool_text(live, "ssh_sessions", {}))
+        listing = parse_block(call_tool_text(live, "ssh_sessions", {"summary": False}))
         live_count = listing.get("count", 0)
         # ssh_list_sessions returning a structured response IS the
         # liveness signal. The full SSH connect path is exercised in

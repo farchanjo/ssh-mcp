@@ -92,7 +92,9 @@ def test_same_key_dedups_ssh_execute(stdio_client: McpClient, ssh_target) -> Non
         assert cid_a == cid_b, (cid_a, cid_b)
         # Verify with ssh_list_commands that only ONE async command was spawned.
         listed = parse_block(
-            call_tool_text(stdio_client, "ssh_commands", {"session_id": sid})
+            call_tool_text(
+                stdio_client, "ssh_commands", {"session_id": sid, "summary": False}
+            )
         )
         # Count from bullet list.
         commands = listed.get("commands") or []
@@ -254,12 +256,12 @@ def test_readonly_list_sessions_ignores_key(stdio_client: McpClient, ssh_target)
     try:
         meta = {"idempotency_key": "ro-key"}
         first = stdio_client.call_tool_with_meta(
-            "ssh_sessions", {"agent_id": "idemp-ro"}, meta=meta
+            "ssh_sessions", {"agent_id": "idemp-ro", "summary": False}, meta=meta
         )
         # Add a second session.
         sid2 = _connect(stdio_client, ssh_target, agent="idemp-ro")
         second = stdio_client.call_tool_with_meta(
-            "ssh_sessions", {"agent_id": "idemp-ro"}, meta=meta
+            "ssh_sessions", {"agent_id": "idemp-ro", "summary": False}, meta=meta
         )
         text_a = ((first.get("content") or [{}])[0].get("text") or "")
         text_b = ((second.get("content") or [{}])[0].get("text") or "")

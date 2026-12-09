@@ -82,7 +82,9 @@ def test_stdio_connect_disconnect_roundtrip(stdio_client: McpClient, ssh_target)
     sid = parsed.get("session_id")
     assert sid
 
-    listed = parse_block(call_tool_text(stdio_client, "ssh_sessions", {"agent_id": "stdio-rt"}))
+    listed = parse_block(
+        call_tool_text(stdio_client, "ssh_sessions", {"agent_id": "stdio-rt", "summary": False})
+    )
     assert listed.get("count", 0) == 1
 
     text = call_tool_text(stdio_client, "ssh_disconnect", {"session_id": sid})
@@ -114,14 +116,16 @@ def _disconnect_sessions(stdio_client: McpClient, session_ids: list[str]) -> Non
 
 
 @pytest.mark.requires_sshd
-def test_stdio_list_sessions_default_shape_keeps_probed_entries(
+def test_stdio_list_sessions_detail_shape_keeps_probed_entries(
     stdio_client: McpClient, ssh_target
 ) -> None:
-    """Feature 031: the default call renders and probes every entry."""
-    session_ids = _open_three_sessions(stdio_client, ssh_target, "stdio-list-default")
+    """Feature 032: ``summary=false`` renders the v7.3.0 detail reply."""
+    session_ids = _open_three_sessions(stdio_client, ssh_target, "stdio-list-detail")
     try:
         text, structured, _ = call_tool_pair(
-            stdio_client, "ssh_sessions", {"agent_id": "stdio-list-default"}
+            stdio_client,
+            "ssh_sessions",
+            {"agent_id": "stdio-list-detail", "summary": False},
         )
         parsed = parse_block(text)
         assert parsed.get("__status") == "OK", text
@@ -134,8 +138,36 @@ def test_stdio_list_sessions_default_shape_keeps_probed_entries(
         assert structured["count"] == 3
         assert structured["total"] == 3
         assert "summary" not in structured
+        assert "counts" not in structured
         assert all(entry.get("healthy") is True for entry in entries), entries
         assert {entry["session_id"] for entry in entries} == set(session_ids)
+    finally:
+        _disconnect_sessions(stdio_client, session_ids)
+
+
+@pytest.mark.requires_sshd
+def test_stdio_list_sessions_default_summary_returns_counts_only(
+    stdio_client: McpClient, ssh_target
+) -> None:
+    """Feature 032: omitting ``summary`` answers the grouped counts by default."""
+    session_ids = _open_three_sessions(stdio_client, ssh_target, "stdio-list-summary-default")
+    try:
+        text, structured, _ = call_tool_pair(
+            stdio_client, "ssh_sessions", {"agent_id": "stdio-list-summary-default"}
+        )
+        assert "TOTAL: 3" in text, text
+        assert "COUNT:" not in text, text
+        assert "BY_AGENT: stdio-list-summary-default=3" in text, text
+        assert "BY_HEALTH: healthy=3 unhealthy=0 unknown=0" in text, text
+        assert structured is not None
+        assert structured["sessions"] == []
+        assert structured["count"] == 0
+        assert structured["total"] == 3
+        assert structured["summary"] is True
+        counts = structured["counts"]
+        assert sum(counts["by_agent"].values()) == structured["total"]
+        assert sum(counts["by_host"].values()) == structured["total"]
+        assert sum(counts["by_health"].values()) == structured["total"]
     finally:
         _disconnect_sessions(stdio_client, session_ids)
 
@@ -173,7 +205,7 @@ def test_stdio_list_sessions_probe_false_reports_unknown_health(
         text, structured, _ = call_tool_pair(
             stdio_client,
             "ssh_sessions",
-            {"agent_id": "stdio-list-noprobe", "probe": False},
+            {"agent_id": "stdio-list-noprobe", "probe": False, "summary": False},
         )
         assert text.count("health: unknown") == 3, text
         assert structured is not None

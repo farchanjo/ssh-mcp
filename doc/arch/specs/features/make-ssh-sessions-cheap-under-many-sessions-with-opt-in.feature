@@ -8,7 +8,7 @@ Feature: Make Ssh Sessions Cheap Under Many Sessions With Opt In
   Scenario: FR-001 summary arg
     Given the feature specification mandates "summary arg"
     When  the implementation satisfies: summary renders SSH_SESSIONS: OK / TOTAL / NEXT under 500 B and the default snapshot is unchanged
-    Then  the observable contract holds: proved by crate::infra::mcp::render::connection::tests::summary_render_emits_total_and_no_count_line_at_n_100
+    Then  the observable contract holds: proved by crate::infra::mcp::render::connection::tests::summary_render_groups_sessions_under_500_bytes_at_n_100
 
   Scenario: FR-002 probe arg
     Given the feature specification mandates "probe arg"
@@ -24,4 +24,4 @@ Feature: Make Ssh Sessions Cheap Under Many Sessions With Opt In
   Scenario: FR-004 gate
     Given the feature specification mandates "gate"
     When  the implementation satisfies: the gate and full verify are green
-    Then  the observable contract holds: proved by crate::infra::mcp::render::connection::tests::summary_render_emits_total_and_no_count_line_at_n_100
+    Then  the observable contract holds: proved by crate::infra::mcp::render::connection::tests::summary_render_groups_sessions_under_500_bytes_at_n_100

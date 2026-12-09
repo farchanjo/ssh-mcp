@@ -976,7 +976,7 @@ class TestDaemonStatsAdversarial:
         # Unsubscribe half before listing.
         for sub_id in sub_ids[:5]:
             call(adv_client, "sub_close", {"sub_id": sub_id})
-        rsp = call(adv_client, "sub_list", {})
+        rsp = call(adv_client, "sub_list", {"summary": False})
         assert rsp.status == "OK"
         body = rsp.parsed.get("__text", "")
         # Remaining 5 sub ids should appear.

@@ -369,7 +369,7 @@ The single most important table. Pick the star-marked path whenever the host adv
 | Forward a TCP port                                 | `ssh_forward` (feature-gated)                                 |
 | Cleanup all sessions for an agent                  | `ssh_disconnect_agent`                                        |
 | Disconnect a single session cleanly                | `ssh_disconnect`                                              |
-| Discover existing SESSION_IDs                      | `ssh_sessions` (`summary=true` for a count)              |
+| Discover existing SESSION_IDs                      | `ssh_sessions` (default reply is a grouped count; `summary=false` for entry ids) |
 | Check what is still running before disconnect      | `ssh_commands`                                           |
 
 \* = preferred path (lowest latency, lowest token cost).
@@ -548,7 +548,7 @@ Pass `agent_id` on every `ssh_connect` to group sessions under a logical owner:
 
 ### `EXPIRES_AT` / `PERSISTENT`
 
-`ssh_connect` and `ssh_sessions` emit one of two mutually exclusive lines per session:
+`ssh_connect` emits one of two mutually exclusive lines per session, and so does `ssh_sessions` in its `summary=false` detail reply:
 
 - `EXPIRES_AT: <RFC3339 UTC>` — deadline at which the inactivity sweeper will reap the session. Clock starts at `connected_at` and resets on activity.
 - `PERSISTENT: true` — the caller passed `persistent=true` on connect; the inactivity sweeper is disabled and `EXPIRES_AT` is omitted.
@@ -557,7 +557,7 @@ Extend a session before `EXPIRES_AT` fires by running any cheap call (a colon pi
 
 ### `HINT:` lines
 
-When more than 5 sessions are owned by the same `agent_id` (anti-leak threshold), `ssh_sessions` and `ssh_connect SUGGESTED` append:
+When more than 5 sessions are owned by the same `agent_id` (anti-leak threshold), `ssh_sessions` (detail reply) and `ssh_connect SUGGESTED` append:
 
 ```
 HINT: agent 'X' owns N sessions; consider ssh_disconnect_agent to bulk-cleanup
@@ -772,7 +772,7 @@ flowchart LR
 - **Use `?cursor=auto`** on `resources/read` so the server tracks the per-peer delta — every read returns just the new bytes.
 - **Tune `max_output_bytes`** when falling back to `ssh_shell_read`. Default is 16 KiB; cap is 1 MiB (`SSH_MCP_OUTPUT_DEFAULT_BYTES` / `SSH_MCP_OUTPUT_MAX_BYTES_CAP`).
 - **Prefer `ssh_shell_wait_for` with multi-pattern** over multiple sequential reads when branching logic depends on which prompt appears. Example: `["password:", "Permission denied", "$ "]` resolves three login outcomes in one tool call.
-- **Use `ssh_sessions` once** at the start of a long task, then trust your `SESSION_ID`s for the rest of the session. When you only need the number, pass `summary=true, probe=false`: the reply is a fixed `TOTAL:` line and no health round-trip runs. Use `summary=true` alone when the count must exclude dead sessions, and `probe=false` alone when you need the entries but can accept `health: unknown`.
+- **Use `ssh_sessions` once** at the start of a long task, then trust your `SESSION_ID`s for the rest of the session. The default reply is already a bounded grouped count (`TOTAL`, `BY_AGENT`, `BY_HOST`, `BY_HEALTH`); pass `summary=false` when you need the entry ids. When you only need the number, add `probe=false`: no health round-trip runs and the reply stays a fixed size. Keep `probe=true` when the count must exclude dead sessions, and use `probe=false` alone with `summary=false` when you need the entries but can accept `health: unknown`.
 - **Filter `ssh_commands` with `status="running"`** when you only care about live work — the response is shorter.
 
 ---
@@ -841,8 +841,8 @@ Drive `ssh_run` with `reuse=auto` and `disconnect_after=true` to execute a short
 Snapshot async commands on a known session, read its health resource, then disconnect.
 
 - **Args**: `session_id` (required).
-- **Sequence**: `ssh_commands` → `resources/read session://<id>/health` → `ssh_disconnect`.
-- **Failure modes**: `[SESSION_NOT_FOUND]` (RESOURCE, never retry; use `ssh_sessions` to find the live id).
+- **Sequence**: `ssh_commands(summary=false)` → `resources/read session://<id>/health` → `ssh_disconnect`.
+- **Failure modes**: `[SESSION_NOT_FOUND]` (RESOURCE, never retry; use `ssh_sessions(summary=false)` to find the live id).
 
 #### `upload_and_verify`
 
@@ -909,7 +909,7 @@ Upload a file with subscription-based progress visibility; verify remotely when 
 Enumerate every active `sub_id`, surface stale subscriptions, unsubscribe the leakers.
 
 - **Args**: `agent_id` (optional — restrict to subs owned by the agent); `stale_threshold_secs` (default 60).
-- **Sequence**: `sub_list` → client filters stale subs → `sub_close(sub_id)` for each.
+- **Sequence**: `sub_list(summary=false)` → client filters stale subs → `sub_close(sub_id)` for each.
 - **Failure modes**: `[SUB_NOT_FOUND]` — sub already cleaned; treat as success.
 
 #### `chaos_resume_after_disconnect`
@@ -1160,7 +1160,7 @@ flowchart LR
 **Symptom.** LLM calls `sub_open` on the same URI for every iteration of an event loop, never tracks the returned `sub_id`, never unsubscribes.
 **Why bad.** Each call mints a fresh `sub_id` with its own state bag (cursor, filter, lag policy, mpsc lane, atomic counters). After 100 iterations the resource has 100 lanes, 100 cursors, 100 sets of stats. Memory grows linearly. Stats become useless because `events_sent` is split across N lanes the client cannot aggregate.
 **Fix.** Subscribe once per resource per workflow. Track the `sub_id` in the model's working state. Unsubscribe at workflow end. If the workflow rebinds the URI to a fresh consumer, call `sub_close(old_sub_id)` before the new `sub_open`.
-**Detection.** `sub_list` returns multiple subs for the same URI under the same agent. `MAX_SUBS_PER_URI_EXCEEDED` fires when the per-URI cap is hit.
+**Detection.** `sub_list(summary=false)` returns multiple subs for the same URI under the same agent. `MAX_SUBS_PER_URI_EXCEEDED` fires when the per-URI cap is hit.
 
 ### #4 — Ignoring `lagged_drops`
 
@@ -1174,7 +1174,7 @@ flowchart LR
 **Symptom.** LLM hits an unrecoverable error mid-workflow and abandons cleanup. Sessions, shells, commands, transfers tied to the agent persist until inactivity TTL fires.
 **Why bad.** Cascade leak. Agent owned multiple resources; abandoning cleanup leaves all of them dangling. Every leaked resource competes for the per-tenant resource cap, eventually triggering `MAX_*_EXCEEDED` on legitimate future calls.
 **Fix.** Wrap every workflow in a structured cleanup boundary. On any error path, call `ssh_disconnect_agent(agent_id)`. Idempotent and cascades through every owned session and resource via the lifecycle layer.
-**Detection.** `ssh_sessions` shows agent-bound sessions older than expected workflow lifetime. Operators set `SSH_SUB_LEAK_RISK_KILL_S` to a non-zero value to convert leaks into hard failures.
+**Detection.** `ssh_sessions(summary=false)` shows agent-bound sessions older than expected workflow lifetime. Operators set `SSH_SUB_LEAK_RISK_KILL_S` to a non-zero value to convert leaks into hard failures.
 
 ### #6 — Confusing unsubscribe with close
 
@@ -1191,7 +1191,7 @@ flowchart LR
 **Symptom.** Subscriber A wants to keep alive a shell that subscriber B opened. A repeatedly calls `sub_open` to bump the refcount.
 **Why bad.** Subscribers should not own resource lifetime. Resource policy (`release_when_no_subs`, `grace_ms`, `cascade_session`) is set by the resource's creator at open time and is not subscriber-controlled.
 **Fix.** If A genuinely owns the lifetime decision, A should be the resource's creator. If multiple observers need to coordinate cleanup, use one shared agent_id for the resource owner and let `ssh_disconnect_agent` orchestrate the close. To extend a lease, use `lifetime=lease` and `sub_resume` from the resource owner — not from a passive observer.
-**Detection.** Long-lived `sub_id`s with low `events_sent` rate; auditable via `sub_list` ordered by age.
+**Detection.** Long-lived `sub_id`s with low `events_sent` rate; auditable via `sub_list(summary=false)` ordered by age.
 
 ### #8 — Mismatched `_meta.idempotency_key`
 
@@ -1411,7 +1411,7 @@ Never retry. The resource is gone or never existed. The cure is to recreate it (
 - **Retryable:** no
 - **When:** A tool call referenced a `session_id` that was never created or has been disconnected.
 - **Why:** Stale ID in the caller's state.
-- **Cure:** `ssh_sessions` to enumerate live sessions; recreate via `ssh_connect` if needed.
+- **Cure:** `ssh_sessions(summary=false)` to enumerate live sessions; recreate via `ssh_connect` if needed.
 - **Prevention:** Track `session_id` lifecycle in the caller's state; clear on disconnect events.
 - **Example:**
 
@@ -1438,7 +1438,7 @@ Never retry. The resource is gone or never existed. The cure is to recreate it (
 - **Retryable:** no
 - **When:** `ssh_exec_output` / `ssh_exec_cancel` or `sub_open` referenced a stale or never-existed `command_id`.
 - **Why:** The command finished and was reaped, or the ID is wrong.
-- **Cure:** `ssh_commands` to enumerate live commands; re-issue `ssh_exec` if needed.
+- **Cure:** `ssh_commands(summary=false)` to enumerate live commands; re-issue `ssh_exec` if needed.
 - **Prevention:** Subscribe to `command://<id>/output` and consume the `completed` event.
 - **Related:** [SESSION_NOT_FOUND].
 
@@ -1478,7 +1478,7 @@ Never retry. The resource is gone or never existed. The cure is to recreate it (
 - **Retryable:** no
 - **When:** `sub_close` / `sub_pause` / `sub_resume` / `sub_filter` / `sub_replay` / `sub_stats` referenced a stale or never-existed `sub_id`.
 - **Why:** The sub was already closed (manual or peer GC), or the ID is wrong.
-- **Cure:** `sub_list` to enumerate active subs; the closest-match suggestion in DETAIL helps with typos.
+- **Cure:** `sub_list(summary=false)` to enumerate active subs; the closest-match suggestion in DETAIL helps with typos.
 - **Prevention:** Track `sub_id` lifetime in the caller's state; consume `resource_closed` events.
 - **Related:** [RESOURCE_GONE].
 
@@ -1504,7 +1504,7 @@ Retry only after changing the operative policy (lag, capacity, cleanup state). T
 - **Retryable:** conditional (after closing a session)
 - **When:** `ssh_connect` would exceed `SSH_MAX_SESSIONS` (or per-agent cap).
 - **Why:** Session leak, or legitimate fan-out beyond the configured budget.
-- **Cure:** `ssh_sessions` to find disposable sessions; `ssh_disconnect` or `ssh_disconnect_agent` and retry.
+- **Cure:** `ssh_sessions(summary=false)` to find disposable sessions; `ssh_disconnect` or `ssh_disconnect_agent` and retry.
 - **Prevention:** Apply Rule 4 (golden rules); raise the cap if the workload requires.
 - **Related:** [MAX_SHELLS_EXCEEDED], [MAX_COMMANDS_EXCEEDED].
 
@@ -1544,7 +1544,7 @@ Retry only after changing the operative policy (lag, capacity, cleanup state). T
 - **Retryable:** conditional
 - **When:** A subscribe would exceed the per-URI sub cap (typical anti-pattern: re-subscribe-on-every-iteration loop).
 - **Why:** Lane explosion under repeat subscribes.
-- **Cure:** `sub_list` to find redundant subs; `sub_close` stale ones; retry.
+- **Cure:** `sub_list(summary=false)` to find redundant subs; `sub_close` stale ones; retry.
 - **Prevention:** Subscribe once per resource; track `sub_id`s in conversation state.
 - **Related:** [MAX_SUBS_TOTAL_EXCEEDED], [SUB_LEAK_RISK].
 
@@ -1554,7 +1554,7 @@ Retry only after changing the operative policy (lag, capacity, cleanup state). T
 - **Retryable:** conditional
 - **When:** A subscribe would exceed the global sub cap (e.g. `SSH_MAX_SUBS_TOTAL`).
 - **Why:** Aggregate sub leak across resources.
-- **Cure:** Audit `sub_list`; close stale subs; retry.
+- **Cure:** Audit `sub_list(summary=false)`; close stale subs; retry.
 - **Prevention:** Apply Rule 2 (golden rules).
 - **Related:** [MAX_SUBS_PER_URI_EXCEEDED].
 

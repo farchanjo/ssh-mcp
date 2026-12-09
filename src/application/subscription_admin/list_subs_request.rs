@@ -8,4 +8,6 @@ pub struct ListSubsRequest {
     /// Optional peer-id filter (currently a no-op — Phase 3 lanes are
     /// not peer-keyed; reserved for future wiring).
     pub peer_id: Option<String>,
+    /// Return a bounded grouped count with no lane entries.
+    pub summary: bool,
 }

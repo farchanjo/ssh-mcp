@@ -109,7 +109,9 @@ def test_connect_disconnect_roundtrip(http_client: McpClient, ssh_target) -> Non
     sid = parsed.get("session_id")
     assert sid
 
-    text = call_tool_text(http_client, "ssh_sessions", {"agent_id": "http-rt"})
+    text = call_tool_text(
+        http_client, "ssh_sessions", {"agent_id": "http-rt", "summary": False}
+    )
     listed = parse_block(text)
     assert listed.get("count", 0) == 1
 
@@ -142,14 +144,16 @@ def _disconnect_sessions(http_client: McpClient, session_ids: list[str]) -> None
 
 
 @pytest.mark.requires_sshd
-def test_list_sessions_default_shape_keeps_probed_entries(
+def test_list_sessions_detail_shape_keeps_probed_entries(
     http_client: McpClient, ssh_target
 ) -> None:
-    """Feature 031: the default call renders and probes every entry."""
-    session_ids = _open_three_sessions(http_client, ssh_target, "http-list-default")
+    """Feature 032: ``summary=false`` renders the v7.3.0 detail reply."""
+    session_ids = _open_three_sessions(http_client, ssh_target, "http-list-detail")
     try:
         text, structured, _ = call_tool_pair(
-            http_client, "ssh_sessions", {"agent_id": "http-list-default"}
+            http_client,
+            "ssh_sessions",
+            {"agent_id": "http-list-detail", "summary": False},
         )
         parsed = parse_block(text)
         assert parsed.get("__status") == "OK", text
@@ -162,8 +166,36 @@ def test_list_sessions_default_shape_keeps_probed_entries(
         assert structured["count"] == 3
         assert structured["total"] == 3
         assert "summary" not in structured
+        assert "counts" not in structured
         assert all(entry.get("healthy") is True for entry in entries), entries
         assert {entry["session_id"] for entry in entries} == set(session_ids)
+    finally:
+        _disconnect_sessions(http_client, session_ids)
+
+
+@pytest.mark.requires_sshd
+def test_list_sessions_default_summary_returns_counts_only(
+    http_client: McpClient, ssh_target
+) -> None:
+    """Feature 032: omitting ``summary`` answers the grouped counts by default."""
+    session_ids = _open_three_sessions(http_client, ssh_target, "http-list-summary-default")
+    try:
+        text, structured, _ = call_tool_pair(
+            http_client, "ssh_sessions", {"agent_id": "http-list-summary-default"}
+        )
+        assert "TOTAL: 3" in text, text
+        assert "COUNT:" not in text, text
+        assert "BY_AGENT: http-list-summary-default=3" in text, text
+        assert "BY_HEALTH: healthy=3 unhealthy=0 unknown=0" in text, text
+        assert structured is not None
+        assert structured["sessions"] == []
+        assert structured["count"] == 0
+        assert structured["total"] == 3
+        assert structured["summary"] is True
+        counts = structured["counts"]
+        assert sum(counts["by_agent"].values()) == structured["total"]
+        assert sum(counts["by_host"].values()) == structured["total"]
+        assert sum(counts["by_health"].values()) == structured["total"]
     finally:
         _disconnect_sessions(http_client, session_ids)
 
@@ -201,7 +233,7 @@ def test_list_sessions_probe_false_reports_unknown_health(
         text, structured, _ = call_tool_pair(
             http_client,
             "ssh_sessions",
-            {"agent_id": "http-list-noprobe", "probe": False},
+            {"agent_id": "http-list-noprobe", "probe": False, "summary": False},
         )
         assert text.count("health: unknown") == 3, text
         assert structured is not None
@@ -309,7 +341,9 @@ def test_execute_polling_and_list_commands(http_client: McpClient, ssh_target) -
     assert parsed.get("__status") == "COMPLETED"
     assert "POLLED" in (parsed.get("stdout") or "")
 
-    listed = parse_block(call_tool_text(http_client, "ssh_commands", {"session_id": sid}))
+    listed = parse_block(
+        call_tool_text(http_client, "ssh_commands", {"session_id": sid, "summary": False})
+    )
     assert listed.get("count", 0) >= 1
 
     call_tool_text(http_client, "ssh_disconnect", {"session_id": sid})

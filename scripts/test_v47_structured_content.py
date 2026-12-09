@@ -137,7 +137,7 @@ def test_ssh_list_sessions_dual_channel(stdio_client: McpClient, ssh_target) -> 
     sid = _connect_session(stdio_client, ssh_target, agent="sc-list")
     try:
         text, structured, _ = call_tool_pair(
-            stdio_client, "ssh_sessions", {"agent_id": "sc-list"}
+            stdio_client, "ssh_sessions", {"agent_id": "sc-list", "summary": False}
         )
         assert structured["tool"] == "ssh_sessions"
         assert structured["status"] == "ok"
@@ -226,7 +226,7 @@ def test_ssh_list_commands_dual_channel(stdio_client: McpClient, ssh_target) -> 
     try:
         call_tool_text(stdio_client, "ssh_exec", {"session_id": sid, "command": "echo X"})
         text, structured, _ = call_tool_pair(
-            stdio_client, "ssh_commands", {"session_id": sid}
+            stdio_client, "ssh_commands", {"session_id": sid, "summary": False}
         )
         assert structured["tool"] == "ssh_commands"
         assert structured["status"] == "ok"

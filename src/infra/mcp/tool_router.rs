@@ -1492,14 +1492,25 @@ async fn run_sub_replay(
 /// always-`Ok` body so the rmcp wrapper can stay symmetric with the
 /// async tools.
 fn run_sub_list(use_case: &ListSubsUseCase, args: SubListArgs) -> CallToolResult {
+    let summary = args.summary.unwrap_or(true);
     let req = ListSubsRequest {
         uri_prefix: args.uri_prefix,
         peer_id: args.peer_id,
+        summary,
     };
     match use_case.execute(&req) {
         Ok(outcome) => {
-            let structured = render::subscription::list_structured(&outcome);
-            let body = render::subscription::list_render(&outcome);
+            let (body, structured) = if summary {
+                (
+                    render::subscription::list_summary_render(&outcome),
+                    render::subscription::list_summary_structured(&outcome),
+                )
+            } else {
+                (
+                    render::subscription::list_render(&outcome),
+                    render::subscription::list_structured(&outcome),
+                )
+            };
             ok_text_structured(body, structured)
         }
         Err(err) => render_error("SUB_LIST", &err),
@@ -1667,7 +1678,7 @@ where
             destructive_hint = false,
             idempotent_hint = true
         ),
-        description = "List active SSH sessions on the server.\n\nWhen to use:\n- One-shot inventory of sessions known to this server (optionally narrowed to one agent).\n- Asking only how many sessions exist: pass `summary=true` for a count with no entries.\n- Just connected and trusting the transport: pass `probe=false` to skip the health round-trip; `summary=true` plus `probe=false` answers instantly.\n- For LIVE health observation prefer `sub_open uri=session://<SESSION_ID>/health` per session — push delivers HealthEvent ticks without poll loops.\n\nWorkflow:\n1. Optional `agent_id` filter to scope the list to sessions tagged with that AGENT_ID.\n2. Optional `max_items` cap (default 500, env `SSH_MCP_LIST_MAX_ITEMS`).\n3. Optional `summary=true` returns counts only; `probe=false` reports health as unknown and skips the dead-session purge.\n4. Each session id can be wrapped in `sub_open uri=session://<id>/health` for live monitoring; cancel via sub_close when done.\n\nStatus values: OK.\n\nErrors: STORAGE_ERROR.\n\nCost: O(N) over current sessions. Constant size under `summary=true`; `probe=false` removes the per-session round-trip.",
+        description = "List active SSH sessions on the server.\n\nWhen to use:\n- One-shot inventory of sessions known to this server (optionally narrowed to one agent).\n- Asking only how many sessions exist: the default summary is a grouped count with no entries.\n- Just connected and trusting the transport: pass `probe=false` to skip the health round-trip; the default summary plus `probe=false` answers instantly.\n- For LIVE health observation prefer `sub_open uri=session://<SESSION_ID>/health` per session — push delivers HealthEvent ticks without poll loops.\n\nSummary (default): `summary` defaults to true and the reply is a bounded grouped count (`TOTAL`, `BY_AGENT`, `BY_HOST`, `BY_HEALTH`) with no entries; sessions without an agent group under `(none)` and health is `unknown` under `probe=false`. Pass `summary=false` when entry identity or per-entry fields (SESSION_ID, host, health) are needed: the detail reply is O(N) over sessions while the summary is bounded by the number of groups.\n\nWorkflow:\n1. Optional `agent_id` filter to scope the list to sessions tagged with that AGENT_ID.\n2. Optional `max_items` cap (default 500, env `SSH_MCP_LIST_MAX_ITEMS`); it truncates detail only.\n3. `probe=false` reports health as unknown and skips the dead-session purge.\n4. Each session id can be wrapped in `sub_open uri=session://<id>/health` for live monitoring; cancel via sub_close when done.\n\nStatus values: OK.\n\nErrors: STORAGE_ERROR.\n\nCost: O(N) over current sessions in detail; constant size under the default `summary=true`, and `probe=false` removes the per-session round-trip.",
         output_schema = schema_for_type::<SshSessionsResult>()
     )]
     async fn ssh_sessions(
@@ -1840,19 +1851,21 @@ where
             destructive_hint = false,
             idempotent_hint = true
         ),
-        description = "List asynchronous commands tracked on the server.\n\nWhen to use:\n- One-shot inventory of every command (optionally filtered by session and/or status).\n- For RUNNING entries the response NEXT line steers you to `sub_open uri=command://<COMMAND_ID>/output` — strictly preferred over chained ssh_exec_output(wait=true) polling.\n\nWorkflow:\n1. Optional `session_id` to narrow to one session.\n2. Optional `status` filter (`running`, `completed`, `cancelled`, `failed`).\n3. Optional `max_items` cap (default 500).\n4. For each running command_id, open a push lane via sub_open before consuming output.\n\nStatus values: OK.\n\nErrors: STORAGE_ERROR.\n\nCost: O(N) over async commands. Cheap.",
+        description = "List asynchronous commands tracked on the server.\n\nWhen to use:\n- One-shot inventory of every command (optionally filtered by session and/or status).\n- For RUNNING entries the response NEXT line steers you to `sub_open uri=command://<COMMAND_ID>/output` — strictly preferred over chained ssh_exec_output(wait=true) polling.\n\nSummary (default): `summary` defaults to true and the reply is a bounded count by status (`TOTAL`, `BY_STATUS`) with no entries; every status renders, zero included. Pass `summary=false` when entry identity or per-entry fields (COMMAND_ID, session, command line, started_at) are needed: the detail reply is O(N) over commands while the summary is bounded by the four statuses.\n\nWorkflow:\n1. Optional `session_id` to narrow to one session.\n2. Optional `status` filter (`running`, `completed`, `cancelled`, `failed`).\n3. Optional `max_items` cap (default 500); it truncates detail only.\n4. For each running command_id, open a push lane via sub_open before consuming output.\n\nStatus values: OK.\n\nErrors: STORAGE_ERROR.\n\nCost: O(N) over async commands in detail; constant size under the default `summary=true`.",
         output_schema = schema_for_type::<SshCommandsResult>()
     )]
     async fn ssh_commands(
         &self,
         Parameters(args): Parameters<SshCommandsArgs>,
     ) -> Result<CallToolResult, McpError> {
+        let summary = args.summary.unwrap_or(true);
         let req = ListCommandsRequest {
             filter_session_id: args.session_id.map(SessionId::new),
             filter_status: args
                 .status
                 .map(super::args::execute::CommandStatus::into_domain),
             max_items: args.max_items,
+            summary,
         };
         match self.use_cases.list_commands.execute(req).await {
             Ok(outcome) => {
@@ -1861,8 +1874,16 @@ where
                     .as_ref()
                     .map(|p| p.current_alerts())
                     .unwrap_or_default();
-                let structured = render::execute::commands_warned_json(&outcome, &alerts);
-                let body = render::execute::commands_warned_render(outcome, &alerts);
+                let (body, structured) = if summary {
+                    (
+                        render::execute::commands_summary_render(&outcome, &alerts),
+                        render::execute::commands_summary_json(&outcome, &alerts),
+                    )
+                } else {
+                    let structured = render::execute::commands_warned_json(&outcome, &alerts);
+                    let body = render::execute::commands_warned_render(outcome, &alerts);
+                    (body, structured)
+                };
                 Ok(ok_text_structured(body, structured))
             }
             Err(err) => Ok(render_error("SSH_COMMANDS", &err)),
@@ -2555,7 +2576,7 @@ where
             destructive_hint = false,
             idempotent_hint = true
         ),
-        description = "Snapshot the per-`SubId` lane registry. Returns sub_id, uri, lag_policy, lifetime, filter (if any), state (active/paused), creation_at, last_push_at.\n\nWhen to use:\n- Discover SubIds on reconnect / debugging.\n- Audit pre-cleanup before sub_close batches.\n- Pair with sub_stats / sub_stats_all for live counters.\n\nOptional `uri_prefix` filter narrows the result (e.g. `shell://` for PTY lanes only).\n\nWorkflow:\n1. sub_list [uri_prefix=<scheme>://] (cheap snapshot, no mutation).\n2. Iterate the response and call sub_close on each leaked SUB_ID.\n3. Pair with sub_stats per-SubId for queue / lag counters.\n\nOverlap guidance:\n- Prefer sub_list for an inventory snapshot. For aggregate counters across all lanes, use sub_stats_all (single tool call, no per-lane fan-out).\n- For per-lane drop / queue diagnostics, use sub_stats sub_id=<id>.\n\nStatus values: OK.\n\nErrors: STORAGE_ERROR.\n\nCost: O(N) over open lanes. Cheap."
+        description = "Snapshot the per-`SubId` lane registry. Detail mode returns sub_id, uri, lag_policy, lifetime, filter (if any), state (active/paused), creation_at, last_push_at.\n\nWhen to use:\n- Discover SubIds on reconnect / debugging.\n- Audit pre-cleanup before sub_close batches.\n- Pair with sub_stats / sub_stats_all for live counters.\n\nSummary (default): `summary` defaults to true and the reply is a bounded count by scheme and state (`SUBS_TOTAL`, `BY_SCHEME`, `BY_STATE`) with no lane entries; every scheme and both states render, zero included. Pass `summary=false` when entry identity or per-entry fields (SUB_ID, uri, lag_policy, paused) are needed: the detail reply is O(N) over lanes while the summary is bounded by scheme and state.\n\nOptional `uri_prefix` filter narrows the counted set (e.g. `shell://` for PTY lanes only).\n\nWorkflow:\n1. sub_list [uri_prefix=<scheme>://] (cheap snapshot, no mutation).\n2. Iterate the response and call sub_close on each leaked SUB_ID.\n3. Pair with sub_stats per-SubId for queue / lag counters.\n\nOverlap guidance:\n- Prefer sub_list for an inventory snapshot. For aggregate counters across all lanes, use sub_stats_all (single tool call, no per-lane fan-out).\n- For per-lane drop / queue diagnostics, use sub_stats sub_id=<id>.\n\nStatus values: OK.\n\nErrors: STORAGE_ERROR.\n\nCost: O(N) over open lanes in detail; constant size under the default `summary=true`."
     )]
     async fn sub_list(
         &self,
@@ -2666,7 +2687,7 @@ where
     #[tool(
         title = "List OS-visible serial devices",
         annotations(read_only_hint = true, destructive_hint = false, idempotent_hint = true),
-        description = "Snapshot the OS-visible serial devices. Returns `path` strings the caller can pass to serial_open. No state mutation.\n\nWhen to use:\n- Discover available UART / TTY / COM ports before serial_open.\n- Diagnose missing-device cases (USB-serial unplugged, permission denied at the kernel layer).\n\nPath format by OS:\n- Linux: `/dev/ttyUSB*`, `/dev/ttyACM*`, `/dev/ttyS*`.\n- macOS: `/dev/tty.usbserial-*`, `/dev/tty.usbmodem*`, `/dev/cu.*` (callout side preferred for clients).\n- Windows: `COM1`, `COM2`, ...\n\nWorkflow:\n1. serial_scan (no args; pure OS enumeration).\n2. Pick a path; serial_open path=... baud_rate=...\n\nOverlap guidance:\n- Prefer serial_scan for discovery (OS-level). For an inventory of ports already opened by this process, use serial_active.\n- serial_scan is read-only; safe to call repeatedly.\n\nStatus values: OK.\n\nErrors: SERIAL_ERROR (rare — OS enumeration failed).\n\nCost: 1 OS enumeration (typically <5 ms).",
+        description = "Snapshot the OS-visible serial devices. Detail mode returns `path` strings the caller can pass to serial_open. No state mutation.\n\nWhen to use:\n- Discover available UART / TTY / COM ports before serial_open.\n- Diagnose missing-device cases (USB-serial unplugged, permission denied at the kernel layer).\n\nSummary (default): `summary` defaults to true and the reply is a bounded count per device family (`TOTAL`, `BY_DEVICE`) with no path entries; every family renders, zero included. Pass `summary=false` when entry identity (the path strings) is needed: the detail reply is O(N) over devices while the summary is bounded by the six families.\n\nPath format by OS:\n- Linux: `/dev/ttyUSB*`, `/dev/ttyACM*`, `/dev/ttyS*`.\n- macOS: `/dev/tty.usbserial-*`, `/dev/tty.usbmodem*`, `/dev/cu.*` (callout side preferred for clients).\n- Windows: `COM1`, `COM2`, ...\n\nWorkflow:\n1. serial_scan (optional `summary`; pure OS enumeration).\n2. Pick a path; serial_open path=... baud_rate=...\n\nOverlap guidance:\n- Prefer serial_scan for discovery (OS-level). For an inventory of ports already opened by this process, use serial_active.\n- serial_scan is read-only; safe to call repeatedly.\n\nStatus values: OK.\n\nErrors: SERIAL_ERROR (rare — OS enumeration failed).\n\nCost: 1 OS enumeration (typically <5 ms) in detail; constant size under the default `summary=true`.",
         output_schema = schema_for_type::<SerialListPortsResult>()
     )]
     async fn serial_scan(
@@ -2679,7 +2700,7 @@ where
     #[tool(
         title = "List currently open serial ports",
         annotations(read_only_hint = true, destructive_hint = false, idempotent_hint = true),
-        description = "Snapshot every serial port currently held by this process. Returns SERIAL_ID, path, baud_rate, optional label, and the subscribe URI (`serial://<SERIAL_ID>/output`) for each. No state mutation.\n\nWhen to use:\n- Inventory before reconnect / cleanup decisions.\n- Pair with sub_list to correlate active ports with their subscription lanes.\n- Detect SUB_LEAK_RISK candidates (active port without a corresponding lane in sub_list).\n\nWorkflow:\n1. serial_active (no args; pure registry snapshot).\n2. Cross-reference returned SERIAL_IDs with sub_list to find leaked ports.\n3. serial_close per SERIAL_ID for cleanup.\n\nOverlap guidance:\n- Prefer serial_active for in-process port inventory. For OS-level discovery (paths not yet opened), use serial_scan.\n- For sub-lane status across all schemes, use sub_list.\n\nStatus values: OK.\n\nErrors: STORAGE_ERROR.\n\nCost: O(N) over the per-process registry.",
+        description = "Snapshot every serial port currently held by this process. Detail mode returns SERIAL_ID, path, baud_rate, optional label, and the subscribe URI (`serial://<SERIAL_ID>/output`) for each. No state mutation.\n\nWhen to use:\n- Inventory before reconnect / cleanup decisions.\n- Pair with sub_list to correlate active ports with their subscription lanes.\n- Detect SUB_LEAK_RISK candidates (active port without a corresponding lane in sub_list).\n\nSummary (default): `summary` defaults to true and the reply is a bounded count per baud rate and label (`TOTAL`, `BY_BAUD`, `BY_LABEL`) with no port entries; unlabelled ports group under `(unlabelled)`. Pass `summary=false` when entry identity or per-entry fields (SERIAL_ID, path, baud, label, uri) are needed: the detail reply is O(N) over open ports while the summary is bounded by the distinct baud rates and labels.\n\nWorkflow:\n1. serial_active (optional `summary`; pure registry snapshot).\n2. Cross-reference returned SERIAL_IDs with sub_list to find leaked ports.\n3. serial_close per SERIAL_ID for cleanup.\n\nOverlap guidance:\n- Prefer serial_active for in-process port inventory. For OS-level discovery (paths not yet opened), use serial_scan.\n- For sub-lane status across all schemes, use sub_list.\n\nStatus values: OK.\n\nErrors: STORAGE_ERROR.\n\nCost: O(N) over the per-process registry in detail; constant size under the default `summary=true`.",
         output_schema = schema_for_type::<SerialListOpenResult>()
     )]
     async fn serial_active(
@@ -2772,12 +2793,12 @@ where
 }
 
 /// Map the `ssh_sessions` wire args onto the application request, applying
-/// the documented opt-in defaults (`summary=false`, `probe=true`).
+/// the documented defaults (`summary=true`, `probe=true`).
 fn list_sessions_request(args: SshSessionsArgs) -> ListSessionsRequest {
     ListSessionsRequest {
         filter_agent_id: args.agent_id.map(AgentId::new),
         max_items: args.max_items,
-        summary: args.summary.unwrap_or(false),
+        summary: args.summary.unwrap_or(true),
         probe: args.probe.unwrap_or(true),
     }
 }
@@ -3176,13 +3197,20 @@ mod serial_tool_helpers {
         payload
     }
 
-    pub fn run_list_ports(_args: &SerialListPortsArgs) -> CallToolResult {
+    pub fn run_list_ports(args: &SerialListPortsArgs) -> CallToolResult {
         let paths = state::available_ports();
+        if args.summary.unwrap_or(true) {
+            let body = render_serial::serial_list_ports_summary_render(&paths);
+            let structured = render_serial::serial_list_ports_summary_json(&paths);
+            return ok_text_structured(body, structured);
+        }
         let result = SerialListPortsResult {
             tool: "serial_scan".to_string(),
             status: "ok".to_string(),
             paths: paths.clone(),
             total: paths.len(),
+            summary: None,
+            counts: None,
         };
         let body = render_serial::serial_list_ports_render(&result.paths);
         let structured = json!({
@@ -3194,17 +3222,24 @@ mod serial_tool_helpers {
         ok_text_structured(body, structured)
     }
 
-    pub fn run_list_open(_args: &SerialListOpenArgs) -> CallToolResult {
+    pub fn run_list_open(args: &SerialListOpenArgs) -> CallToolResult {
         let entries: Vec<_> = SERIAL_REGISTRY
             .snapshot()
             .iter()
             .map(|s| render_serial::entry_from_state(s))
             .collect();
+        if args.summary.unwrap_or(true) {
+            let body = render_serial::serial_list_open_summary_render(&entries);
+            let structured = render_serial::serial_list_open_summary_json(&entries);
+            return ok_text_structured(body, structured);
+        }
         let result = SerialListOpenResult {
             tool: "serial_active".to_string(),
             status: "ok".to_string(),
             ports: entries.clone(),
             total: entries.len(),
+            summary: None,
+            counts: None,
         };
         let body = render_serial::serial_list_open_render(&result.ports);
         let structured = json!({
@@ -4402,11 +4437,15 @@ mod tests {
     use crate::application::open_shell_outcome::OpenShellOutcome;
     use crate::application::resource_guard::RepositoryGuard;
     use crate::application::resource_guard::ResourceGuard;
+    use crate::application::subscription_admin::query::ListSubsUseCase;
     use crate::domain::error::DomainError as DomErr;
     use crate::domain::session::SessionEntity;
     use crate::domain::shell::ShellEntity;
     use crate::domain::shell_terminal::ShellTerminal;
     use crate::infra::mcp::args::connection::SshSessionsArgs;
+    use crate::infra::mcp::args::serial_list_open_args::SerialListOpenArgs;
+    use crate::infra::mcp::args::serial_list_ports_args::SerialListPortsArgs;
+    use crate::infra::mcp::args::sub_list_args::SubListArgs;
     use crate::infra::mcp::noop_id_lister::NoopIdLister;
     use crate::infra::mcp::render;
     use crate::infra::mcp::tool_router::Address;
@@ -5686,7 +5725,7 @@ mod tests {
     fn list_sessions_request_defaults_match_todays_behaviour() {
         let args: SshSessionsArgs = serde_json::from_value(json!({})).expect("parse");
         let req = super::list_sessions_request(args);
-        assert!(!req.summary, "summary defaults to false");
+        assert!(req.summary, "summary defaults to true");
         assert!(req.probe, "probe defaults to true");
         assert!(req.filter_agent_id.is_none());
         assert!(req.max_items.is_none());
@@ -5717,7 +5756,98 @@ mod tests {
             .split("fn ssh_sessions(")
             .next()
             .expect("ssh_sessions block");
-        assert!(description.contains("`summary=true`"));
+        assert!(description.contains("`summary=false`"));
         assert!(description.contains("`probe=false`"));
+    }
+
+    fn lane_admin() -> Arc<dyn LaneAdmin> {
+        SubscriberLaneAdapter::new(Arc::new(UuidIds), 16, 8, 64)
+    }
+
+    #[test]
+    fn sub_list_defaults_to_the_summary_body() {
+        let uc = ListSubsUseCase::new(lane_admin());
+        let args: SubListArgs = serde_json::from_value(json!({})).expect("parse");
+        let result = super::run_sub_list(&uc, args);
+        let text = first_text(&result);
+        assert!(text.contains("SUBS_TOTAL: 0"), "{text}");
+        assert!(text.contains("BY_SCHEME:"), "{text}");
+        assert!(text.contains("BY_STATE: active=0 paused=0"), "{text}");
+        assert!(!text.contains("\nSUB "), "{text}");
+    }
+
+    #[test]
+    fn sub_list_summary_false_returns_the_detail_shape() {
+        let uc = ListSubsUseCase::new(lane_admin());
+        let args: SubListArgs = serde_json::from_value(json!({"summary": false})).expect("parse");
+        let result = super::run_sub_list(&uc, args);
+        let text = first_text(&result);
+        assert!(text.contains("SUBS_TOTAL: 0"), "{text}");
+        assert!(!text.contains("BY_SCHEME:"), "{text}");
+    }
+
+    #[test]
+    fn serial_scan_defaults_to_the_summary_body() {
+        let args: SerialListPortsArgs = serde_json::from_value(json!({})).expect("parse");
+        let text = first_text(&super::serial_tool_helpers::run_list_ports(&args));
+        assert!(text.starts_with("SERIAL_SCAN: OK\nTOTAL: "), "{text}");
+        assert!(text.contains("BY_DEVICE:"), "{text}");
+        assert!(!text.contains("\nPORT: "), "{text}");
+    }
+
+    #[test]
+    fn serial_scan_summary_false_returns_the_detail_shape() {
+        let args: SerialListPortsArgs =
+            serde_json::from_value(json!({"summary": false})).expect("parse");
+        let text = first_text(&super::serial_tool_helpers::run_list_ports(&args));
+        assert!(text.starts_with("SERIAL_SCAN: OK\nTOTAL: "), "{text}");
+        assert!(!text.contains("BY_DEVICE:"), "{text}");
+    }
+
+    #[test]
+    fn serial_active_defaults_to_the_summary_body() {
+        let args: SerialListOpenArgs = serde_json::from_value(json!({})).expect("parse");
+        let text = first_text(&super::serial_tool_helpers::run_list_open(&args));
+        assert!(text.starts_with("SERIAL_ACTIVE: OK\nTOTAL: "), "{text}");
+        assert!(text.contains("BY_BAUD:"), "{text}");
+        assert!(text.contains("BY_LABEL:"), "{text}");
+    }
+
+    #[test]
+    fn serial_active_summary_false_returns_the_detail_shape() {
+        let args: SerialListOpenArgs =
+            serde_json::from_value(json!({"summary": false})).expect("parse");
+        let text = first_text(&super::serial_tool_helpers::run_list_open(&args));
+        assert!(text.starts_with("SERIAL_ACTIVE: OK\nTOTAL: "), "{text}");
+        assert!(!text.contains("BY_BAUD:"), "{text}");
+    }
+
+    #[test]
+    fn all_five_descriptions_document_summary_default() {
+        let source = include_str!("tool_router.rs");
+        for (tool, marker) in [
+            ("ssh_sessions", "fn ssh_sessions("),
+            ("ssh_commands", "fn ssh_commands("),
+            ("sub_list", "fn sub_list("),
+            ("serial_scan", "fn serial_scan("),
+            ("serial_active", "fn serial_active("),
+        ] {
+            let block = source
+                .split("#[tool(")
+                .find(|segment| segment.contains(marker))
+                .unwrap_or_else(|| panic!("{tool} descriptor block"));
+            for needle in [
+                "`summary` defaults to true",
+                "`summary=false`",
+                "entry identity",
+                "bounded",
+                "O(N)",
+            ] {
+                assert!(
+                    block.contains(needle),
+                    "{tool} description must state {needle}"
+                );
+            }
+        }
     }
 }

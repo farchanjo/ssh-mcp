@@ -476,16 +476,18 @@ async fn t11_list_sessions_includes_warn() {
     // produced from the same probe surface — exercises the end-to-end
     // contract that this test covers.
     use ssh_mcp::application::list_sessions_outcome::ListSessionsOutcome;
-    use ssh_mcp::infra::mcp::render::connection::sessions_warned_render;
+    use ssh_mcp::application::list_sessions_outcome::SessionCounts;
+    use ssh_mcp::infra::mcp::render::connection::sessions_summary_render;
     let outcome = ListSessionsOutcome {
         healthy: vec![],
         removed_dead: vec![],
         total: 0,
+        counts: Some(SessionCounts::default()),
     };
-    let body = sessions_warned_render(outcome, &alerts);
+    let body = sessions_summary_render(&outcome, &alerts);
     assert!(
         body.contains("WARN: SUB_LEAK_RISK shell://leaky-t11/output"),
-        "ssh_sessions response body must include WARN line, body: {body}"
+        "ssh_sessions summary response body must include WARN line, body: {body}"
     );
 
     leak_handle.cancel.cancel();

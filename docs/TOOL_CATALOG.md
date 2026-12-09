@@ -4,17 +4,17 @@ Exported from a live `tools/list` handshake by `scripts/export_tool_catalog.py`.
 
 - Server: `ssh-mcp` 7.3.0
 - Tools: 39
-- Parameter descriptions: 143
+- Parameter descriptions: 147
 
 | Tool | Title | Params | Description bytes |
 | --- | --- | --- | --- |
-| `serial_active` | List currently open serial ports | 0 | 886 |
+| `serial_active` | List currently open serial ports | 1 | 1389 |
 | `serial_close` | Close a serial port | 1 | 953 |
 | `serial_open` | Open a serial port | 11 | 1585 |
 | `serial_press` | Send a named keystroke to a serial port | 3 | 1458 |
-| `serial_scan` | List OS-visible serial devices | 0 | 923 |
+| `serial_scan` | List OS-visible serial devices | 1 | 1343 |
 | `serial_write` | Write to a serial port | 3 | 1502 |
-| `ssh_commands` | List async commands | 3 | 676 |
+| `ssh_commands` | List async commands | 4 | 1131 |
 | `ssh_connect` | Connect to SSH server | 13 | 1708 |
 | `ssh_disconnect` | Disconnect SSH session | 1 | 1218 |
 | `ssh_disconnect_agent` | Disconnect all agent sessions | 1 | 675 |
@@ -29,7 +29,7 @@ Exported from a live `tools/list` handshake by `scripts/export_tool_catalog.py`.
 | `ssh_rsync_cancel` | Cancel an in-flight rsync session | 1 | 875 |
 | `ssh_rsync_stats` | Get rsync session stats | 1 | 1101 |
 | `ssh_run` | Run remote command (one-shot) | 10 | 2071 |
-| `ssh_sessions` | List SSH sessions | 4 | 1112 |
+| `ssh_sessions` | List SSH sessions | 4 | 1567 |
 | `ssh_shell_close` | Close PTY shell | 1 | 1108 |
 | `ssh_shell_open` | Open PTY shell | 8 | 1501 |
 | `ssh_shell_press` | Send keystroke to PTY | 6 | 1670 |
@@ -40,7 +40,7 @@ Exported from a live `tools/list` handshake by `scripts/export_tool_catalog.py`.
 | `ssh_upload` | Upload file via SFTP | 7 | 1787 |
 | `sub_close` | Unsubscribe from a resource lane | 1 | 1408 |
 | `sub_filter` | Hot-reload a subscription filter | 2 | 1200 |
-| `sub_list` | List active subscription lanes | 2 | 913 |
+| `sub_list` | List active subscription lanes | 3 | 1388 |
 | `sub_open` | Subscribe to a resource lane | 7 | 2557 |
 | `sub_pause` | Pause a subscription lane | 1 | 1172 |
 | `sub_replay` | Replay a subscription lane from cursor | 2 | 1276 |
@@ -56,15 +56,17 @@ Exported from a live `tools/list` handshake by `scripts/export_tool_catalog.py`.
 
 ### Description
 
-Snapshot every serial port currently held by this process. Returns SERIAL_ID, path, baud_rate, optional label, and the subscribe URI (`serial://<SERIAL_ID>/output`) for each. No state mutation.
+Snapshot every serial port currently held by this process. Detail mode returns SERIAL_ID, path, baud_rate, optional label, and the subscribe URI (`serial://<SERIAL_ID>/output`) for each. No state mutation.
 
 When to use:
 - Inventory before reconnect / cleanup decisions.
 - Pair with sub_list to correlate active ports with their subscription lanes.
 - Detect SUB_LEAK_RISK candidates (active port without a corresponding lane in sub_list).
 
+Summary (default): `summary` defaults to true and the reply is a bounded count per baud rate and label (`TOTAL`, `BY_BAUD`, `BY_LABEL`) with no port entries; unlabelled ports group under `(unlabelled)`. Pass `summary=false` when entry identity or per-entry fields (SERIAL_ID, path, baud, label, uri) are needed: the detail reply is O(N) over open ports while the summary is bounded by the distinct baud rates and labels.
+
 Workflow:
-1. serial_active (no args; pure registry snapshot).
+1. serial_active (optional `summary`; pure registry snapshot).
 2. Cross-reference returned SERIAL_IDs with sub_list to find leaked ports.
 3. serial_close per SERIAL_ID for cleanup.
 
@@ -76,11 +78,13 @@ Status values: OK.
 
 Errors: STORAGE_ERROR.
 
-Cost: O(N) over the per-process registry.
+Cost: O(N) over the per-process registry in detail; constant size under the default `summary=true`.
 
 ### Parameters
 
-No parameters.
+| Name | Type | Required | Values | Description |
+| --- | --- | --- | --- | --- |
+| `summary` | `['boolean', 'null']` | no | — | Return a bounded count per baud rate and label instead of the port entries. Default: true. Pass `false` when entry identity or per-entry fields (`SERIAL_ID`, path, baud, label, uri) are needed; the detail reply is O(N) over open ports while the summary is bounded by the distinct baud rates and labels. |
 
 ## `serial_close`
 
@@ -218,11 +222,13 @@ Cost: O(repeat).
 
 ### Description
 
-Snapshot the OS-visible serial devices. Returns `path` strings the caller can pass to serial_open. No state mutation.
+Snapshot the OS-visible serial devices. Detail mode returns `path` strings the caller can pass to serial_open. No state mutation.
 
 When to use:
 - Discover available UART / TTY / COM ports before serial_open.
 - Diagnose missing-device cases (USB-serial unplugged, permission denied at the kernel layer).
+
+Summary (default): `summary` defaults to true and the reply is a bounded count per device family (`TOTAL`, `BY_DEVICE`) with no path entries; every family renders, zero included. Pass `summary=false` when entry identity (the path strings) is needed: the detail reply is O(N) over devices while the summary is bounded by the six families.
 
 Path format by OS:
 - Linux: `/dev/ttyUSB*`, `/dev/ttyACM*`, `/dev/ttyS*`.
@@ -230,7 +236,7 @@ Path format by OS:
 - Windows: `COM1`, `COM2`, ...
 
 Workflow:
-1. serial_scan (no args; pure OS enumeration).
+1. serial_scan (optional `summary`; pure OS enumeration).
 2. Pick a path; serial_open path=... baud_rate=...
 
 Overlap guidance:
@@ -241,11 +247,13 @@ Status values: OK.
 
 Errors: SERIAL_ERROR (rare — OS enumeration failed).
 
-Cost: 1 OS enumeration (typically <5 ms).
+Cost: 1 OS enumeration (typically <5 ms) in detail; constant size under the default `summary=true`.
 
 ### Parameters
 
-No parameters.
+| Name | Type | Required | Values | Description |
+| --- | --- | --- | --- | --- |
+| `summary` | `['boolean', 'null']` | no | — | Return a bounded count per device family instead of the device paths. Default: true. Pass `false` when entry identity (the path strings) is needed; the detail reply is O(N) over devices while the summary is bounded by the six families. |
 
 ## `serial_write`
 
@@ -305,17 +313,19 @@ When to use:
 - One-shot inventory of every command (optionally filtered by session and/or status).
 - For RUNNING entries the response NEXT line steers you to `sub_open uri=command://<COMMAND_ID>/output` — strictly preferred over chained ssh_exec_output(wait=true) polling.
 
+Summary (default): `summary` defaults to true and the reply is a bounded count by status (`TOTAL`, `BY_STATUS`) with no entries; every status renders, zero included. Pass `summary=false` when entry identity or per-entry fields (COMMAND_ID, session, command line, started_at) are needed: the detail reply is O(N) over commands while the summary is bounded by the four statuses.
+
 Workflow:
 1. Optional `session_id` to narrow to one session.
 2. Optional `status` filter (`running`, `completed`, `cancelled`, `failed`).
-3. Optional `max_items` cap (default 500).
+3. Optional `max_items` cap (default 500); it truncates detail only.
 4. For each running command_id, open a push lane via sub_open before consuming output.
 
 Status values: OK.
 
 Errors: STORAGE_ERROR.
 
-Cost: O(N) over async commands. Cheap.
+Cost: O(N) over async commands in detail; constant size under the default `summary=true`.
 
 ### Parameters
 
@@ -324,6 +334,7 @@ Cost: O(N) over async commands. Cheap.
 | `max_items` | `['integer', 'null']` | no | — | Maximum entries returned. Default: 500. Cap: 10000. Env: `SSH_MCP_LIST_MAX_ITEMS` / `SSH_MCP_LIST_MAX_ITEMS_CAP`. |
 | `session_id` | `['string', 'null']` | no | — | `SESSION_ID` returned from `ssh_connect`. Optional filter; when omitted returns commands across all sessions. |
 | `status` | `CommandStatus (via $ref) \| null` | no | `running`, `completed`, `cancelled`, `failed` | Filter by command status. Values: `running`, `completed`, `cancelled`, `failed`. When omitted returns every status. |
+| `summary` | `['boolean', 'null']` | no | — | Return a bounded count per status instead of the per-command entries. Default: true. Pass `false` when entry identity or per-entry fields (`COMMAND_ID`, session, command line, `started_at`) are needed; the detail reply is O(N) over commands while the summary is bounded by the four statuses. |
 
 ## `ssh_connect`
 
@@ -928,21 +939,23 @@ List active SSH sessions on the server.
 
 When to use:
 - One-shot inventory of sessions known to this server (optionally narrowed to one agent).
-- Asking only how many sessions exist: pass `summary=true` for a count with no entries.
-- Just connected and trusting the transport: pass `probe=false` to skip the health round-trip; `summary=true` plus `probe=false` answers instantly.
+- Asking only how many sessions exist: the default summary is a grouped count with no entries.
+- Just connected and trusting the transport: pass `probe=false` to skip the health round-trip; the default summary plus `probe=false` answers instantly.
 - For LIVE health observation prefer `sub_open uri=session://<SESSION_ID>/health` per session — push delivers HealthEvent ticks without poll loops.
+
+Summary (default): `summary` defaults to true and the reply is a bounded grouped count (`TOTAL`, `BY_AGENT`, `BY_HOST`, `BY_HEALTH`) with no entries; sessions without an agent group under `(none)` and health is `unknown` under `probe=false`. Pass `summary=false` when entry identity or per-entry fields (SESSION_ID, host, health) are needed: the detail reply is O(N) over sessions while the summary is bounded by the number of groups.
 
 Workflow:
 1. Optional `agent_id` filter to scope the list to sessions tagged with that AGENT_ID.
-2. Optional `max_items` cap (default 500, env `SSH_MCP_LIST_MAX_ITEMS`).
-3. Optional `summary=true` returns counts only; `probe=false` reports health as unknown and skips the dead-session purge.
+2. Optional `max_items` cap (default 500, env `SSH_MCP_LIST_MAX_ITEMS`); it truncates detail only.
+3. `probe=false` reports health as unknown and skips the dead-session purge.
 4. Each session id can be wrapped in `sub_open uri=session://<id>/health` for live monitoring; cancel via sub_close when done.
 
 Status values: OK.
 
 Errors: STORAGE_ERROR.
 
-Cost: O(N) over current sessions. Constant size under `summary=true`; `probe=false` removes the per-session round-trip.
+Cost: O(N) over current sessions in detail; constant size under the default `summary=true`, and `probe=false` removes the per-session round-trip.
 
 ### Parameters
 
@@ -951,7 +964,7 @@ Cost: O(N) over current sessions. Constant size under `summary=true`; `probe=fal
 | `agent_id` | `['string', 'null']` | no | — | `AGENT_ID` returned from `ssh_connect`. Optional filter; when omitted returns sessions from every agent on this server. |
 | `max_items` | `['integer', 'null']` | no | — | Maximum entries returned. Default: 500. Cap: 10000. Env: `SSH_MCP_LIST_MAX_ITEMS` / `SSH_MCP_LIST_MAX_ITEMS_CAP`. |
 | `probe` | `['boolean', 'null']` | no | — | Run the per-session health probe before listing. When false, every session is reported with health unknown and dead sessions are not purged. Default: true. |
-| `summary` | `['boolean', 'null']` | no | — | Return the total session count only, with no per-session entries. Default: false. |
+| `summary` | `['boolean', 'null']` | no | — | Return a bounded grouped summary (total plus counts by agent, host and health) instead of the per-session entries. Default: true. Pass `false` when entry identity or per-entry fields (`SESSION_ID`, host, health) are needed; the detail reply is O(N) over sessions while the summary is bounded by the number of groups. |
 
 ## `ssh_shell_close`
 
@@ -1396,14 +1409,16 @@ Idempotency: pass `_meta.idempotency_key` to dedup retries.
 
 ### Description
 
-Snapshot the per-`SubId` lane registry. Returns sub_id, uri, lag_policy, lifetime, filter (if any), state (active/paused), creation_at, last_push_at.
+Snapshot the per-`SubId` lane registry. Detail mode returns sub_id, uri, lag_policy, lifetime, filter (if any), state (active/paused), creation_at, last_push_at.
 
 When to use:
 - Discover SubIds on reconnect / debugging.
 - Audit pre-cleanup before sub_close batches.
 - Pair with sub_stats / sub_stats_all for live counters.
 
-Optional `uri_prefix` filter narrows the result (e.g. `shell://` for PTY lanes only).
+Summary (default): `summary` defaults to true and the reply is a bounded count by scheme and state (`SUBS_TOTAL`, `BY_SCHEME`, `BY_STATE`) with no lane entries; every scheme and both states render, zero included. Pass `summary=false` when entry identity or per-entry fields (SUB_ID, uri, lag_policy, paused) are needed: the detail reply is O(N) over lanes while the summary is bounded by scheme and state.
+
+Optional `uri_prefix` filter narrows the counted set (e.g. `shell://` for PTY lanes only).
 
 Workflow:
 1. sub_list [uri_prefix=<scheme>://] (cheap snapshot, no mutation).
@@ -1418,13 +1433,14 @@ Status values: OK.
 
 Errors: STORAGE_ERROR.
 
-Cost: O(N) over open lanes. Cheap.
+Cost: O(N) over open lanes in detail; constant size under the default `summary=true`.
 
 ### Parameters
 
 | Name | Type | Required | Values | Description |
 | --- | --- | --- | --- | --- |
 | `peer_id` | `['string', 'null']` | no | — | Optional peer-id filter. Currently a placeholder — lanes are not peer-keyed today; reserved for future peer-aware filtering. |
+| `summary` | `['boolean', 'null']` | no | — | Return a bounded count per scheme and state instead of the lane entries. Default: true. Pass `false` when entry identity or per-entry fields (`SUB_ID`, uri, `lag_policy`, paused) are needed; the detail reply is O(N) over lanes while the summary is bounded by scheme and state. |
 | `uri_prefix` | `['string', 'null']` | no | — | Optional URI prefix filter. Returns only subs whose canonical URI starts with this prefix. |
 
 ## `sub_open`

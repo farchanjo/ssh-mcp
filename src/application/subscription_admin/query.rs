@@ -1,6 +1,7 @@
 //! `sub_list`, `sub_stats` and `sub_stats_all` read-only use cases.
 
 use crate::application::subscription_admin::list_subs_outcome::ListSubsOutcome;
+use crate::application::subscription_admin::list_subs_outcome::SubCounts;
 use crate::application::subscription_admin::list_subs_request::ListSubsRequest;
 use crate::domain::error::DomainError;
 use crate::ports::lane_admin::LaneAdmin;
@@ -37,8 +38,39 @@ impl ListSubsUseCase {
         // callers can roll forward into a future peer-aware filter
         // without a wire-format break.
         let _ = &req.peer_id;
-        Ok(ListSubsOutcome { subs })
+        let total = subs.len();
+        let counts = req.summary.then(|| sub_counts(&subs));
+        if req.summary {
+            subs.clear();
+        }
+        Ok(ListSubsOutcome {
+            subs,
+            total,
+            counts,
+        })
     }
+}
+
+/// Count the filtered set per scheme and state.
+fn sub_counts(subs: &[SubSummary]) -> SubCounts {
+    let mut counts = SubCounts::default();
+    for summary in subs {
+        match summary.kind {
+            ResourceKind::Shell => counts.by_scheme.shell += 1,
+            ResourceKind::Command => counts.by_scheme.command += 1,
+            ResourceKind::Transfer => counts.by_scheme.transfer += 1,
+            ResourceKind::Session => counts.by_scheme.session += 1,
+            ResourceKind::Forward => counts.by_scheme.forward += 1,
+            ResourceKind::Serial => counts.by_scheme.serial += 1,
+            ResourceKind::Rsync => counts.by_scheme.rsync += 1,
+        }
+        if summary.paused {
+            counts.paused += 1;
+        } else {
+            counts.active += 1;
+        }
+    }
+    counts
 }
 
 /// Resource-aware view useful when rendering markdown — exposes the
@@ -152,6 +184,7 @@ pub(crate) mod tests {
             .execute(&ListSubsRequest {
                 uri_prefix: Some("shell://".to_string()),
                 peer_id: None,
+                summary: false,
             })
             .unwrap();
         assert_eq!(outcome.subs.len(), 2);
@@ -254,9 +287,77 @@ pub(crate) mod tests {
             .execute(&ListSubsRequest {
                 uri_prefix: Some("transfer://".to_string()),
                 peer_id: None,
+                summary: false,
             })
             .unwrap();
         assert!(outcome.subs.is_empty());
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn list_subs_summary_counts_schemes_and_states() {
+        let adapter = lane_admin_concrete();
+        let lane: Arc<dyn LaneAdmin> = Arc::clone(&adapter) as Arc<dyn LaneAdmin>;
+        let paused = adapter
+            .open_lane(
+                "shell://a/output".to_string(),
+                ResourceKind::Shell,
+                "a".to_string(),
+                LanePolicy::default(),
+            )
+            .await
+            .unwrap();
+        adapter.pause(&paused).await.unwrap();
+        adapter
+            .open_lane(
+                "command://b/output".to_string(),
+                ResourceKind::Command,
+                "b".to_string(),
+                LanePolicy::default(),
+            )
+            .await
+            .unwrap();
+        let uc = ListSubsUseCase::new(lane);
+        let outcome = uc
+            .execute(&ListSubsRequest {
+                summary: true,
+                ..ListSubsRequest::default()
+            })
+            .unwrap();
+        let counts = outcome.counts.expect("summary carries counts");
+        assert_eq!(counts.paused, 1);
+        assert_eq!(counts.active, 1);
+        assert_eq!(counts.by_scheme.shell, 1);
+        assert_eq!(counts.by_scheme.command, 1);
+        assert!(outcome.subs.is_empty());
+        assert_eq!(outcome.total, 2);
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn list_subs_summary_prefix_narrows_the_counted_set() {
+        let adapter = lane_admin_concrete();
+        let lane: Arc<dyn LaneAdmin> = Arc::clone(&adapter) as Arc<dyn LaneAdmin>;
+        for (kind, uri, id) in [
+            (ResourceKind::Shell, "shell://a/output", "a"),
+            (ResourceKind::Command, "command://c/output", "c"),
+        ] {
+            adapter
+                .open_lane(uri.to_string(), kind, id.to_string(), LanePolicy::default())
+                .await
+                .unwrap();
+        }
+        let uc = ListSubsUseCase::new(lane);
+        let outcome = uc
+            .execute(&ListSubsRequest {
+                uri_prefix: Some("shell://".to_string()),
+                peer_id: None,
+                summary: true,
+            })
+            .unwrap();
+        let counts = outcome.counts.expect("summary carries counts");
+        assert_eq!(outcome.total, 1);
+        assert_eq!(counts.by_scheme.shell, 1);
+        assert_eq!(counts.by_scheme.command, 0);
+        assert_eq!(counts.active, 1);
     }
 
     #[test]

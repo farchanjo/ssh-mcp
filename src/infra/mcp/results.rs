@@ -80,6 +80,28 @@ pub struct CommandEntry {
     pub started_at: String,
 }
 
+/// Status grouping of a command summary. Closed set: every key renders.
+#[derive(Debug, Clone, Serialize, JsonSchema)]
+#[non_exhaustive]
+pub struct CommandStatusCountsEntry {
+    /// Commands still executing.
+    pub running: usize,
+    /// Commands that terminated successfully.
+    pub completed: usize,
+    /// Commands cancelled by the caller.
+    pub cancelled: usize,
+    /// Commands that failed.
+    pub failed: usize,
+}
+
+/// Grouped counts of a command summary.
+#[derive(Debug, Clone, Serialize, JsonSchema)]
+#[non_exhaustive]
+pub struct CommandCountsEntry {
+    /// Count per status.
+    pub by_status: CommandStatusCountsEntry,
+}
+
 /// `ssh_commands` payload — async command inventory snapshot.
 #[derive(Debug, Clone, Serialize, JsonSchema)]
 #[non_exhaustive]
@@ -95,6 +117,13 @@ pub struct SshCommandsResult {
     /// Total count before the request `max_items` cap was applied
     /// (may exceed `count`).
     pub total: usize,
+    /// `true` when the reply is a grouped summary; absent otherwise.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub summary: Option<bool>,
+    /// Grouped counts over the full filtered set; absent on the detail
+    /// path.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub counts: Option<CommandCountsEntry>,
 }
 
 /// One per-id entry surfaced by [`SshDisconnectManyResult`].

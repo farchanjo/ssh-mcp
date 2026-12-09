@@ -114,3 +114,12 @@ Related: P-04, P-05, D-11, ADR 0011. Program entry: none. Sites:
 `src/application/list_sessions.rs`,
 `src/infra/mcp/render/connection.rs:312-339`, `:680-699`,
 `src/infra/mcp/ssh_sessions_result.rs`.
+
+## Refinement 2026-12-09
+
+ADR 0023 supersedes the total-only summary shape and the "no per-agent
+breakdown in v1" decision. `summary` becomes the default on `ssh_sessions`
+and the four other listing tools, and its reply carries grouped `counts`
+instead of a bare total. The flag names, the `probe` flag and the
+independence of the two stand; the reply under `summary=false` is unchanged.
+See `doc/arch/adr/0023-default-bounded-summary-listings.md`.

@@ -73,7 +73,7 @@ def test_ssh_run_disconnect_after_false_keeps_session(
     assert sid
     # Session must still appear in ssh_list_sessions.
     listed = parse_block(
-        call_tool_text(stdio_client, "ssh_sessions", {"agent_id": "run-test"})
+        call_tool_text(stdio_client, "ssh_sessions", {"agent_id": "run-test", "summary": False})
     )
     assert listed.get("count", 0) >= 1, listed
     # Cleanup.
@@ -105,7 +105,9 @@ def test_ssh_run_reused_session_stays_connected(
     assert "NEXT:" in text, text
     assert structured.get("session_id") == sid, (structured, sid)
 
-    listed_text = call_tool_text(stdio_client, "ssh_sessions", {"agent_id": "run-test"})
+    listed_text = call_tool_text(
+        stdio_client, "ssh_sessions", {"agent_id": "run-test", "summary": False}
+    )
     listed = parse_block(listed_text)
     assert listed.get("count", 0) >= 1, listed
     assert sid in listed_text, listed
