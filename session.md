@@ -1,9 +1,10 @@
-# Session resume — ssh-mcp v7.3.0 release preparation
+# Session resume — ssh-mcp v8.0.0 release preparation
 
-**Last touched:** 2026-12-08
+**Last touched:** 2026-12-09
 **Repo:** `/root/dev/ssh-mcp`
 **Branch:** `master` (in sync with `origin/master` at `5f10e3c` before the v7.1.5 release commit)
 **Latest tag:** `v7.3.0`
+**Release state:** v8.0.0 is committed but not tagged.
 
 ## Session 2026-11-21: speckit adoption and update plan
 
@@ -694,7 +695,7 @@ dev-only loop; CHANGELOG `[Unreleased]` entry added.
 
 | key | value | source |
 |---|---|---|
-| version | 7.3.0 | Cargo.toml |
+| version | 8.0.0 | Cargo.toml |
 | lib_tests_passed | 2310 | `cargo nextest run --lib` on the feature-009 tree |
 | total_tests_passed | 2487 across 24 binaries (177 beyond lib) | `cargo nextest run --tests --features test-fixtures` on the feature-009 tree |
 | loom_invariants | 32 across 3 files | tests/lockfree_invariants*.rs |

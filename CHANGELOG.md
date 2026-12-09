@@ -7,6 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [8.0.0] — 2026-12-09
+
+Major release. One breaking default: the five listing tools `ssh_sessions`,
+`ssh_commands`, `sub_list`, `serial_scan` and `serial_active` now answer with a
+bounded grouped summary unless the call passes `summary=false`. The per-entry
+reply is byte-identical to `[7.3.0]` on all five tools, so the migration is one
+argument. **A client that reads entry lines or the entry array without passing
+`summary` must opt out with `summary=false`.** No tool name, resource URI,
+error code, notification method, env-var default or `initialize` payload
+changes. The `[Cargo.toml]` package version is bumped from `7.3.0` to `8.0.0`;
+`[Cargo.lock]` is refreshed in lockstep.
+
 ### Breaking changes
 
 - **`ssh_sessions`, `ssh_commands`, `sub_list`, `serial_scan` and
@@ -15,11 +27,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   (agent, host and health; status; scheme and state; device family; baud rate
   and label), and the structured twin carries an empty entry array, `count: 0`,
   the full filtered `total`, `summary: true` and a `counts` object. Pass
-  `summary=false` for the v7.3.0 per-entry reply, which stays byte-identical.
+  `summary=false` for the `[7.3.0]` per-entry reply, which stays byte-identical.
   Counts are taken before any `max_items` truncation. `summary` and `probe`
   stay independent; `summary=true, probe=false` is the cheapest `ssh_sessions`
-  call. Major bump to `8.0.0` on the next release
-  ([ADR 0023](doc/arch/adr/0023-default-bounded-summary-listings.md),
+  call ([ADR 0023](doc/arch/adr/0023-default-bounded-summary-listings.md),
   [MIGRATION.md](docs/MIGRATION.md#v730--v800-default-summary-listings)).
 
 ## [7.3.0] — 2026-12-08

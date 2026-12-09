@@ -28,7 +28,7 @@ fn the_catalogue_is_unchanged() {
     let markdown = include_str!("../docs/TOOL_CATALOG.md");
     assert_eq!(catalogue.matches("\n      \"name\": \"").count(), 39);
     assert_eq!(markdown.matches("\n## ").count(), 39);
-    assert!(catalogue.contains("\"version\": \"7.3.0\""));
+    assert!(catalogue.contains("\"version\": \"8.0.0\""));
 }
 
 #[test]

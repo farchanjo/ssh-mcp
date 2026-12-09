@@ -2,7 +2,7 @@
 
 Exported from a live `tools/list` handshake by `scripts/export_tool_catalog.py`. Regenerate with `make tools-export`.
 
-- Server: `ssh-mcp` 7.3.0
+- Server: `ssh-mcp` 8.0.0
 - Tools: 39
 - Parameter descriptions: 147
 
